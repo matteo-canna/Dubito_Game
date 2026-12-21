@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Liar's Bar — 3D Multiplayer Demo</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- Fullscreen 3D Canvas -->
+  <canvas id="scene-canvas"></canvas>
+
+  <!-- Subtle vignette & blood/flash FX overlays -->
+  <div id="vignette"></div>
+  <div id="screen-flash"></div>
+
+  <!-- Floating 3D-projected player labels -->
+  <div id="seat-labels"></div>
+
+  <!-- START / LOBBY OVERLAY -->
+  <div id="lobby-overlay" class="overlay visible">
+    <div class="lobby-card">
+      <div class="brand">
+        <div class="brand-badge">3D MULTIPLAYER • LIAR'S DECK</div>
+        <h1>LIAR'S <span>BAR</span></h1>
+        <p class="subtitle">Bluffa, guarda negli occhi i tuoi amici e sopravvivi al tamburo.</p>
+      </div>
+
+      <!-- View 1: Entry (Create or Join) -->
+      <div id="entry-panel">
+        <div class="field-group">
+          <label for="player-name-input">IL TUO NOME AL TAVOLO</label>
+          <input id="player-name-input" type="text" maxlength="18" placeholder="Es. Matteo" autocomplete="off" />
+        </div>
+
+        <div class="entry-actions">
+          <div class="action-box">
+            <h3>Crea Tavolo Multiplayer</h3>
+            <label class="toggle-row">
+              <input id="create-devil-toggle" type="checkbox" />
+              <span>Attiva <strong>Devil's Deck</strong> (Carta del Diavolo)</span>
+            </label>
+            <button id="btn-create-room" class="btn btn-primary">CREA STANZA AMICI</button>
+          </div>
+
+          <div class="action-box solo-box">
+            <h3>Giocatore Singolo (Bot IA)</h3>
+            <p class="box-desc">Sfida subito 3 Bot intelligenti in locale al tavolo.</p>
+            <button id="btn-play-solo" class="btn btn-danger">GIOCA VS 3 BOT</button>
+          </div>
+
+          <div class="action-box">
+            <h3>Unisciti a un Amico</h3>
+            <div class="join-row">
+              <input id="room-code-input" type="text" maxlength="4" placeholder="CODICE" autocomplete="off" />
+              <button id="btn-join-room" class="btn btn-secondary">ENTRA</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="entry-error" class="error-banner hidden"></div>
+      </div>
+
+      <!-- View 2: Room Waiting Lobby -->
+      <div id="room-panel" class="hidden">
+        <div class="room-header">
+          <div>
+            <span class="label-small">CODICE STANZA</span>
+            <div class="room-code-display">
+              <span id="lobby-room-code">----</span>
+              <button id="btn-copy-invite" class="btn-chip" title="Copia link invito">Copia Link Invito</button>
+            </div>
+          </div>
+          <div class="lan-info" id="lan-info-box"></div>
+        </div>
+
+        <div class="lobby-section">
+          <div class="section-head">
+            <span>SCEGLI IL TUO PERSONAGGIO</span>
+            <span id="lobby-player-count" class="muted">1 / 4 al tavolo</span>
+          </div>
+          <div id="character-grid" class="character-grid"></div>
+        </div>
+
+        <div class="lobby-section players-list-wrap">
+          <div class="section-head">
+            <span>GIOCATORI SEDUTI</span>
+            <div class="bot-controls-wrap">
+              <button id="btn-add-bot" class="btn-chip hidden">+ Aggiungi Bot</button>
+              <button id="btn-remove-bot" class="btn-chip hidden">− Rimuovi Bot</button>
+              <label id="lobby-devil-wrap" class="toggle-row compact hidden">
+                <input id="lobby-devil-toggle" type="checkbox" />
+                <span>Devil's Deck</span>
+              </label>
+              <span id="lobby-devil-badge" class="badge-devil hidden">DEVIL'S DECK ATTIVO</span>
+            </div>
+          </div>
+          <div id="lobby-players" class="lobby-players"></div>
+        </div>
+
+        <div id="lobby-error" class="error-banner hidden"></div>
+
+        <div class="lobby-footer">
+          <button id="btn-leave-room" class="btn btn-ghost">ESCI</button>
+          <button id="btn-enable-mic-lobby" class="btn btn-ghost">🎙️ ATTIVA VOCE 3D</button>
+          <button id="btn-start-match" class="btn btn-primary hidden" disabled>AVVIA PARTITA (servono 2+)</button>
+          <div id="waiting-host-msg" class="waiting-msg hidden">In attesa che l'host avvii la partita…</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- IN-GAME HUD -->
+  <div id="game-hud" class="hidden">
+    <!-- Top Bar -->
+    <div class="hud-top">
+      <div class="hud-pill room-pill">
+        <span class="muted">STANZA</span>
+        <strong id="hud-room-code">----</strong>
+        <span class="sep">•</span>
+        <span id="hud-round">ROUND 1</span>
+      </div>
+
+      <div id="table-card-banner" class="table-card-banner">
+        <span class="table-label">TAVOLO ATTUALE</span>
+        <strong id="hud-table-card">TAVOLO DEI RE</strong>
+        <span id="hud-devil-pill" class="devil-mini hidden">Ψ DIAVOLO IN GIOCO</span>
+      </div>
+
+      <div class="hud-controls">
+        <button id="btn-fps-badge" class="icon-btn fps-badge" title="Mostra/Nascondi FPS (F)">60 FPS</button>
+        <button id="btn-quality-toggle" class="icon-btn" title="Cambia qualità grafica (Alta / 60 FPS / Turbo)">✨ Alta</button>
+        <button id="btn-mic-toggle" class="icon-btn" title="Attiva/Disattiva Microfono (V)">🎙️ <span id="mic-status-text">Voce OFF</span></button>
+        <button id="btn-sfx-toggle" class="icon-btn" title="Attiva/Disattiva Effetti Sonori">🔊</button>
+        <button id="btn-chat-toggle" class="icon-btn" title="Apri Chat del Tavolo">💬</button>
+        <button id="btn-hud-leave" class="icon-btn danger-ghost" title="Esci dal tavolo">✕</button>
+      </div>
+    </div>
+
+    <!-- Turn & Last Play Status -->
+    <div id="turn-indicator" class="turn-indicator">
+      <span id="turn-text">In attesa…</span>
+      <span id="last-play-text" class="last-play-sub"></span>
+    </div>
+
+    <!-- Dramatic Center Announcement -->
+    <div id="center-banner" class="center-banner hidden">
+      <div id="center-banner-title" class="banner-title"></div>
+      <div id="center-banner-sub" class="banner-sub"></div>
+    </div>
+
+    <!-- Roster sidebar (compact) -->
+    <div id="hud-roster" class="hud-roster"></div>
+
+    <!-- Quick Chat Drawer -->
+    <div id="chat-drawer" class="chat-drawer hidden">
+      <div class="chat-header">
+        <span>CHAT DEL TAVOLO</span>
+        <button id="btn-chat-close" class="btn-chip">✕</button>
+      </div>
+      <div id="chat-messages" class="chat-messages"></div>
+      <div class="quick-taunts">
+        <button class="taunt-btn" data-text="Giuro che sono tutte vere.">Giuro!</button>
+        <button class="taunt-btn" data-text="Stai bluffando alla grande…">Bluffi!</button>
+        <button class="taunt-btn" data-text="Guarda che ti conviene non chiamare.">Attento…</button>
+        <button class="taunt-btn" data-text="Tira quel grilletto!">Grilletto!</button>
+      </div>
+      <form id="chat-form" class="chat-form">
+        <input id="chat-input" type="text" maxlength="140" placeholder="Scrivi un bluff…" autocomplete="off" />
+        <button type="submit" class="btn-chip">Invia</button>
+      </form>
+    </div>
+
+    <!-- Toast notification -->
+    <div id="toast-box" class="toast-box hidden"></div>
+
+    <!-- Bottom Action Bar -->
+    <div class="hud-bottom">
+      <div id="hud-hand-tray" class="hud-hand-tray"></div>
+      <div id="action-hint" class="action-hint">Clicca sulle tue carte (in 3D o qui sotto) per selezionarle (1–3)</div>
+      <div id="action-buttons" class="action-buttons">
+        <button id="btn-play-cards" class="btn btn-primary" disabled>GIOCA CARTE (0)</button>
+        <button id="btn-call-liar" class="btn btn-danger" disabled>CHIAMA LIAR!</button>
+      </div>
+      <div class="controls-legend">
+        <span>Mouse: guarda intorno</span>
+        <span>•</span>
+        <span>Tasto Destro + Trascina: gira la testa</span>
+        <span>•</span>
+        <span>Click carte: seleziona</span>
+        <span>•</span>
+        <span>V: Microfono</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- MATCH OVER OVERLAY -->
+  <div id="match-over-overlay" class="overlay hidden">
+    <div class="match-over-card">
+      <div class="brand-badge">PARTITA CONCLUSA</div>
+      <h2 id="winner-title">SOPRAVVISSUTO</h2>
+      <p id="winner-subtitle" class="subtitle"></p>
+      <div class="match-over-actions">
+        <button id="btn-rematch" class="btn btn-primary hidden">RIVINCITA</button>
+        <button id="btn-back-lobby" class="btn btn-secondary hidden">TORNA IN LOBBY</button>
+        <button id="btn-exit-match" class="btn btn-ghost">ESCI</button>
+      </div>
+      <div id="match-over-wait" class="waiting-msg hidden">In attesa della decisione dell'host…</div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,476 @@
+import * as THREE from 'three';
+
+const cardCache = new Map();
+
+function makeCanvas(w, h) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  return { canvas, ctx: canvas.getContext('2d') };
+}
+
+function addParchmentNoise(ctx, w, h, alpha = 0.08) {
+  for (let i = 0; i < 1600; i++) {
+    const x = Math.random() * w;
+    const y = Math.random() * h;
+    const r = Math.random() * 2.2;
+    ctx.fillStyle = Math.random() > 0.5 ? `rgba(60,35,15,${alpha})` : `rgba(255,245,220,${alpha * 0.7})`;
+    ctx.fillRect(x, y, r, r);
+  }
+}
+
+// Convert a grayscale height canvas into a tangent-space Normal Map (zero external files!)
+function heightCanvasToNormalTexture(heightCanvas, strength = 2.0, repeat = 1) {
+  const w = heightCanvas.width;
+  const h = heightCanvas.height;
+  const srcCtx = heightCanvas.getContext('2d');
+  const src = srcCtx.getImageData(0, 0, w, h).data;
+
+  const { canvas: dstCanvas, ctx: dstCtx } = makeCanvas(w, h);
+  const dstImg = dstCtx.createImageData(w, h);
+  const dst = dstImg.data;
+
+  const sample = (x, y) => {
+    const cx = (x + w) % w;
+    const cy = (y + h) % h;
+    return src[(cy * w + cx) * 4] / 255;
+  };
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = (sample(x + 1, y) - sample(x - 1, y)) * strength;
+      const dy = (sample(x, y + 1) - sample(x, y - 1)) * strength;
+      const dz = 1.0;
+      const invLen = 1 / Math.sqrt(dx * dx + dy * dy + dz * dz);
+      const idx = (y * w + x) * 4;
+      dst[idx] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
+      dst[idx + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255);
+      dst[idx + 2] = Math.round((dz * invLen * 0.5 + 0.5) * 255);
+      dst[idx + 3] = 255;
+    }
+  }
+  dstCtx.putImageData(dstImg, 0, 0);
+
+  const tex = new THREE.CanvasTexture(dstCanvas);
+  if (repeat > 1) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeat, repeat);
+  }
+  return tex;
+}
+
+export function getCardBackTexture() {
+  if (cardCache.has('BACK')) return cardCache.get('BACK');
+  const { canvas, ctx } = makeCanvas(512, 720);
+
+  const grad = ctx.createRadialGradient(256, 360, 40, 256, 360, 420);
+  grad.addColorStop(0, '#5e1414');
+  grad.addColorStop(1, '#1d0707');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 720);
+
+  addParchmentNoise(ctx, 512, 720, 0.1);
+
+  ctx.strokeStyle = '#d4a054';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(22, 22, 468, 676);
+
+  ctx.strokeStyle = 'rgba(212,160,84,0.55)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(42, 42, 428, 636);
+
+  ctx.strokeStyle = 'rgba(212,160,84,0.14)';
+  ctx.lineWidth = 2;
+  for (let i = -720; i < 720; i += 36) {
+    ctx.beginPath();
+    ctx.moveTo(i, 44);
+    ctx.lineTo(i + 640, 676);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(i + 640, 44);
+    ctx.lineTo(i, 676);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#180707';
+  ctx.beginPath();
+  ctx.arc(256, 360, 96, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#e0a958';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+
+  ctx.fillStyle = '#e0a958';
+  ctx.font = 'bold 46px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText("LIAR'S", 256, 336);
+  ctx.font = 'bold 34px Georgia, serif';
+  ctx.fillStyle = '#ef4444';
+  ctx.fillText('BAR', 256, 386);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  cardCache.set('BACK', tex);
+  return tex;
+}
+
+export function getCardFaceTexture(type) {
+  if (cardCache.has(type)) return cardCache.get(type);
+  const { canvas, ctx } = makeCanvas(512, 720);
+
+  const isDevil = type === 'DEVIL';
+  const isJoker = type === 'JOKER';
+
+  if (isDevil) {
+    const g = ctx.createRadialGradient(256, 360, 30, 256, 360, 420);
+    g.addColorStop(0, '#520808');
+    g.addColorStop(1, '#120303');
+    ctx.fillStyle = g;
+  } else if (isJoker) {
+    const g = ctx.createRadialGradient(256, 360, 30, 256, 360, 420);
+    g.addColorStop(0, '#2e1645');
+    g.addColorStop(1, '#11091c');
+    ctx.fillStyle = g;
+  } else {
+    const g = ctx.createRadialGradient(256, 360, 50, 256, 360, 460);
+    g.addColorStop(0, '#efe0c0');
+    g.addColorStop(0.75, '#d5bd91');
+    g.addColorStop(1, '#ae9264');
+    ctx.fillStyle = g;
+  }
+  ctx.fillRect(0, 0, 512, 720);
+  addParchmentNoise(ctx, 512, 720, isDevil ? 0.14 : 0.11);
+
+  // Subtle aged thumb smudge near corners for worn pub deck realism
+  if (!isDevil && !isJoker) {
+    const smudge = ctx.createRadialGradient(420, 620, 10, 420, 620, 110);
+    smudge.addColorStop(0, 'rgba(82,52,24,0.18)');
+    smudge.addColorStop(1, 'rgba(82,52,24,0)');
+    ctx.fillStyle = smudge;
+    ctx.fillRect(280, 480, 232, 240);
+  }
+
+  const frameColor = isDevil ? '#ef4444' : isJoker ? '#c084fc' : '#2a1d14';
+  ctx.strokeStyle = frameColor;
+  ctx.lineWidth = 12;
+  ctx.strokeRect(24, 24, 464, 672);
+
+  ctx.strokeStyle = isDevil ? 'rgba(239,68,68,0.45)' : isJoker ? 'rgba(192,132,252,0.45)' : 'rgba(130,85,35,0.45)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(42, 42, 428, 636);
+
+  const config = {
+    ACE: { corner: 'A', emblem: '♠', label: 'ASSO', color: '#1b1614', accent: '#991b1b' },
+    KING: { corner: 'K', emblem: '♚', label: 'RE', color: '#8f1d1d', accent: '#b45309' },
+    QUEEN: { corner: 'Q', emblem: '♛', label: 'REGINA', color: '#991b1b', accent: '#be185d' },
+    JOKER: { corner: '★', emblem: '🃏', label: 'JOLLY', color: '#e9d5ff', accent: '#a855f7' },
+    DEVIL: { corner: 'Ψ', emblem: '☠', label: 'DIAVOLO', color: '#fca5a5', accent: '#dc2626' }
+  }[type] || { corner: '?', emblem: '?', label: type, color: '#111', accent: '#333' };
+
+  ctx.fillStyle = config.color;
+  ctx.font = 'bold 80px Georgia, serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(config.corner, 56, 52);
+
+  ctx.save();
+  ctx.translate(512 - 56, 720 - 52);
+  ctx.rotate(Math.PI);
+  ctx.fillText(config.corner, 0, 0);
+  ctx.restore();
+
+  ctx.save();
+  ctx.strokeStyle = config.accent;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(256, 330, 128, 0, Math.PI * 2);
+  ctx.stroke();
+
+  if (isDevil) {
+    ctx.fillStyle = 'rgba(220,38,38,0.22)';
+    ctx.fill();
+  } else if (isJoker) {
+    ctx.fillStyle = 'rgba(168,85,247,0.2)';
+    ctx.fill();
+  }
+
+  ctx.fillStyle = config.color;
+  ctx.font = '155px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(config.emblem, 256, 338);
+  ctx.restore();
+
+  ctx.fillStyle = config.accent;
+  ctx.font = 'bold 46px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(config.label, 256, 520);
+
+  if (isJoker) {
+    ctx.fillStyle = 'rgba(233,213,255,0.85)';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText('VALE COME QUALSIASI CARTA', 256, 566);
+  } else if (isDevil) {
+    ctx.fillStyle = '#fecaca';
+    ctx.font = 'bold 21px sans-serif';
+    ctx.fillText('GIOCA DA SOLA • TRAPPOLA MORTALE', 256, 566);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  cardCache.set(type, tex);
+  return tex;
+}
+
+// Rich PBR Green Baize Felt with whiskey glass rings, burns, wear, Normal + Roughness maps
+export function createFeltMaps() {
+  const size = 512;
+  const { canvas: albedoCanvas, ctx } = makeCanvas(size, size);
+  const { canvas: heightCanvas, ctx: hCtx } = makeCanvas(size, size);
+  const { canvas: roughCanvas, ctx: rCtx } = makeCanvas(size, size);
+
+  const g = ctx.createRadialGradient(256, 256, 24, 256, 256, 260);
+  g.addColorStop(0, '#205239');
+  g.addColorStop(0.65, '#153a27');
+  g.addColorStop(1, '#091a11');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+
+  hCtx.fillStyle = '#808080';
+  hCtx.fillRect(0, 0, size, size);
+
+  rCtx.fillStyle = '#dcdcdc'; // High roughness baize cloth
+  rCtx.fillRect(0, 0, size, size);
+
+  // Woven baize micro-grain
+  for (let i = 0; i < 12000; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const bright = Math.random() > 0.5;
+    ctx.fillStyle = bright ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.075)';
+    ctx.fillRect(x, y, 2, 2);
+
+    const hv = bright ? 155 : 100;
+    hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
+    hCtx.fillRect(x, y, 2, 2);
+  }
+
+  // Whiskey glass wet ring stains (darker albedo + lower roughness = subtle wet sheen!)
+  const stains = [
+    [135, 160, 22],
+    [378, 175, 20],
+    [350, 355, 23],
+    [172, 368, 19]
+  ];
+  for (const [sx, sy, sr] of stains) {
+    ctx.strokeStyle = 'rgba(20, 14, 8, 0.28)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.stroke();
+
+    rCtx.strokeStyle = 'rgb(115, 115, 115)';
+    rCtx.lineWidth = 5;
+    rCtx.beginPath();
+    rCtx.arc(sx, sy, sr, 0, Math.PI * 2);
+    rCtx.stroke();
+  }
+
+  // Subtle cigarette burn mark
+  const burn = ctx.createRadialGradient(318, 212, 1, 318, 212, 9);
+  burn.addColorStop(0, 'rgba(12,8,5,0.75)');
+  burn.addColorStop(0.5, 'rgba(42,26,12,0.4)');
+  burn.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = burn;
+  ctx.fillRect(306, 200, 24, 24);
+
+  // Ornate faded gold betting rings
+  ctx.strokeStyle = 'rgba(218, 168, 92, 0.34)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(256, 256, 178, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(218, 168, 92, 0.22)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(256, 256, 170, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(256, 256, 82, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const map = new THREE.CanvasTexture(albedoCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, 1.4, 1);
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+
+  return { map, normalMap, roughnessMap };
+}
+
+// Rich PBR Dark Walnut Wood with grain relief Normal Map + Roughness Map
+export function createWoodMaps(repeat = 5) {
+  const size = 512;
+  const { canvas: albedoCanvas, ctx } = makeCanvas(size, size);
+  const { canvas: heightCanvas, ctx: hCtx } = makeCanvas(size, size);
+  const { canvas: roughCanvas, ctx: rCtx } = makeCanvas(size, size);
+
+  ctx.fillStyle = '#2a1910';
+  ctx.fillRect(0, 0, size, size);
+  hCtx.fillStyle = '#808080';
+  hCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#9c9c9c';
+  rCtx.fillRect(0, 0, size, size);
+
+  for (let y = 0; y < size; y += 2) {
+    const wave = Math.sin(y * 0.06) * 11 + Math.sin(y * 0.23) * 5 + (Math.random() - 0.5) * 7;
+    const base = 28 + wave;
+    ctx.fillStyle = `rgb(${Math.round(base + 24)}, ${Math.round(base + 8)}, ${Math.round(Math.max(4, base - 4))})`;
+    ctx.fillRect(0, y, size, 2);
+
+    const hv = Math.max(0, Math.min(255, Math.round(128 + wave * 3.5)));
+    hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
+    hCtx.fillRect(0, y, size, 2);
+
+    const rv = Math.max(70, Math.min(220, Math.round(145 - wave * 2.5)));
+    rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+    rCtx.fillRect(0, y, size, 2);
+  }
+
+  // Plank seams
+  for (let py = 0; py < size; py += 128) {
+    ctx.fillStyle = 'rgba(8, 4, 2, 0.72)';
+    ctx.fillRect(0, py, size, 3);
+    hCtx.fillStyle = 'rgb(20, 20, 20)';
+    hCtx.fillRect(0, py, size, 3);
+    rCtx.fillStyle = 'rgb(240, 240, 240)';
+    rCtx.fillRect(0, py, size, 3);
+  }
+
+  const map = new THREE.CanvasTexture(albedoCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(repeat, repeat);
+  map.anisotropy = 4;
+
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, 2.2, repeat);
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(repeat, repeat);
+
+  return { map, normalMap, roughnessMap };
+}
+
+export function createNeonSignTexture() {
+  const { canvas, ctx } = makeCanvas(1024, 256);
+  ctx.fillStyle = '#080505';
+  ctx.fillRect(0, 0, 1024, 256);
+
+  ctx.strokeStyle = '#ff3b3b';
+  ctx.lineWidth = 10;
+  ctx.shadowColor = '#ef4444';
+  ctx.shadowBlur = 32;
+  ctx.strokeRect(20, 20, 984, 216);
+
+  ctx.font = 'bold 120px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff3c4';
+  ctx.shadowColor = '#f59e0b';
+  ctx.shadowBlur = 38;
+  ctx.fillText("LIAR'S BAR", 512, 134);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Soft translucent radial cloud for volumetric smoke billboards
+export function createSmokeCloudTexture() {
+  const { canvas, ctx } = makeCanvas(256, 256);
+  ctx.clearRect(0, 0, 256, 256);
+
+  const puffs = [
+    [128, 128, 110, 0.24],
+    [98, 118, 72, 0.16],
+    [156, 136, 76, 0.16],
+    [124, 96, 64, 0.14]
+  ];
+  for (const [x, y, r, alpha] of puffs) {
+    const g = ctx.createRadialGradient(x, y, 4, x, y, r);
+    g.addColorStop(0, `rgba(225, 215, 202, ${alpha})`);
+    g.addColorStop(0.55, `rgba(190, 178, 165, ${alpha * 0.45})`);
+    g.addColorStop(1, 'rgba(180, 170, 160, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Fake static Ambient Occlusion contact shadow disc (0.0 ms runtime cost!)
+export function createContactShadowTexture() {
+  const { canvas, ctx } = makeCanvas(128, 128);
+  const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+  g.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
+  g.addColorStop(0.55, 'rgba(0, 0, 0, 0.34)');
+  g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(canvas);
+}
+
+// Vintage framed noir pub posters for the background walls
+export function createNoirPosterTexture(variant = 0) {
+  const { canvas, ctx } = makeCanvas(384, 512);
+  const themes = [
+    { bg: '#261a12', accent: '#d97706', title: 'OLD BOURBON', sub: 'DISTILLED 1924', icon: '🥃' },
+    { bg: '#241214', accent: '#dc2626', title: 'NO CHEATING', sub: 'HOUSE RULES', icon: '☠' },
+    { bg: '#161b24', accent: '#e0a958', title: 'LAST CALL', sub: 'MIDNIGHT BLUES', icon: '♠' },
+    { bg: '#1f1610', accent: '#b45309', title: "DEVIL'S DECK", sub: 'TRUST NO ONE', icon: 'Ψ' }
+  ];
+  const th = themes[variant % themes.length];
+
+  ctx.fillStyle = th.bg;
+  ctx.fillRect(0, 0, 384, 512);
+  addParchmentNoise(ctx, 384, 512, 0.11);
+
+  ctx.strokeStyle = th.accent;
+  ctx.lineWidth = 8;
+  ctx.strokeRect(20, 20, 344, 472);
+  ctx.lineWidth = 2;
+  ctx.strokeRect(34, 34, 316, 444);
+
+  ctx.fillStyle = th.accent;
+  ctx.font = '128px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(th.icon, 192, 225);
+
+  ctx.fillStyle = '#efe2c8';
+  ctx.font = 'bold 34px Georgia, serif';
+  ctx.fillText(th.title, 192, 365);
+
+  ctx.fillStyle = th.accent;
+  ctx.font = 'bold 18px sans-serif';
+  ctx.fillText(th.sub, 192, 412);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
