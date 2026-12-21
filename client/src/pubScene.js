@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SEAT_POSITIONS } from '../../shared/constants.js';
 import {
@@ -9,15 +10,22 @@ import {
   getCardFaceTexture,
   createFeltMaps,
   createWoodMaps,
+  createBrickMaps,
+  createLeatherMaps,
   createNeonSignTexture,
+  createSecondaryNeonTexture,
   createSmokeCloudTexture,
   createContactShadowTexture,
-  createNoirPosterTexture
+  createNoirPosterTexture,
+  createDartboardTexture,
+  createMirrorTexture
 } from './cardTextures.js';
 import {
   CharacterAvatar,
   createRevolverMesh,
   createFirstPersonHands,
+  createBackgroundPatron,
+  createBartender,
   cloneBlenderProp,
   preloadBlenderProps
 } from './characterBuilder.js';
@@ -27,9 +35,63 @@ const CARD_H = 0.248;
 const CARD_THICK = 0.006;
 
 export const QUALITY_PRESETS = {
-  high: { label: 'Alta (Bloom)', maxPixelRatio: 1.5, bloom: true },
-  balanced: { label: '60 FPS', maxPixelRatio: 1.25, bloom: false },
-  turbo: { label: 'Turbo', maxPixelRatio: 1.0, bloom: false }
+  high: { label: 'Alta (Noir+Bloom)', maxPixelRatio: 1.5, bloom: true, noirGrade: true },
+  balanced: { label: '60 FPS (Noir)', maxPixelRatio: 1.25, bloom: false, noirGrade: true },
+  turbo: { label: 'Turbo', maxPixelRatio: 1.0, bloom: false, noirGrade: false }
+};
+
+// Single ultra-fast Noir Cinema Shader: Filmic S-Curve + Teal/Orange Grading + 35mm Grain + Tension Chromatic Aberration
+const NoirGradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uGrain: { value: 0.036 },
+    uChromatic: { value: 0.0 }
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uGrain;
+    uniform float uChromatic;
+    varying vec2 vUv;
+
+    float rand(vec2 co) {
+      return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
+    }
+
+    void main() {
+      vec2 dir = vUv - 0.5;
+      float dist = length(dir);
+      vec2 shift = dir * uChromatic * 0.018;
+
+      float r = texture2D(tDiffuse, vUv + shift).r;
+      float g = texture2D(tDiffuse, vUv).g;
+      float b = texture2D(tDiffuse, vUv - shift).b;
+      vec3 col = vec3(r, g, b);
+
+      // Subtle Teal shadows & Warm Amber highlights (Film Noir split-tone)
+      float luma = dot(col, vec3(0.299, 0.587, 0.114));
+      vec3 shadowTint = vec3(0.92, 0.98, 1.08);
+      vec3 highlightTint = vec3(1.06, 0.99, 0.90);
+      col *= mix(shadowTint, highlightTint, smoothstep(0.12, 0.72, luma));
+
+      // Filmic S-curve contrast punch
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.18);
+
+      // Subtle 35mm film grain
+      float grain = (rand(vUv * vec2(800.0, 450.0) + fract(uTime * 17.3)) - 0.5) * uGrain;
+      col += grain * (0.65 + dist * 0.7);
+
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }
+  `
 };
 
 function createCardMesh(cardType) {
@@ -68,7 +130,7 @@ function createVolumetricCone() {
     uniforms: {
       uColor: { value: new THREE.Color(0xffbe6b) },
       uTime: { value: 0 },
-      uOpacity: { value: 0.13 }
+      uOpacity: { value: 0.14 }
     },
     vertexShader: `
       varying vec2 vUv;
@@ -91,11 +153,8 @@ function createVolumetricCone() {
       varying vec3 vViewPos;
       void main() {
         vec3 viewDir = normalize(vViewPos);
-        // Smooth edge fade (stronger in center of cone, zero at silhouette edges)
         float fresnel = pow(abs(dot(normalize(vNormal), viewDir)), 1.75);
-        // Vertical attenuation (bright near bulb at vUv.y=1, fades smoothly toward table at vUv.y=0)
         float vertical = smoothstep(0.0, 0.72, vUv.y) * smoothstep(1.0, 0.88, vUv.y);
-        // Subtle drifting smoke wisps inside light shaft
         float wisp = 0.85 + 0.15 * sin(vUv.x * 18.85 + uTime * 0.65) * cos(vUv.y * 9.0 - uTime * 0.45);
         float alpha = fresnel * vertical * wisp * uOpacity;
         gl_FragColor = vec4(uColor, alpha);
@@ -108,46 +167,41 @@ function createVolumetricCone() {
   return { mesh, mat };
 }
 
-// Bake a dark moody pub environment map once at startup for crisp metallic PBR reflections (0 ms runtime!)
 function buildDarkPubEnvMap(renderer) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x0c0a0b);
+  envScene.background = new THREE.Color(0x0a090b);
 
-  // Overhead warm lamp strip
   const topLight = new THREE.Mesh(
     new THREE.CircleGeometry(1.8, 16),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.2, 1.2) })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 2.3, 1.2) })
   );
   topLight.position.set(0, 4, 0);
   topLight.rotation.x = Math.PI / 2;
   envScene.add(topLight);
 
-  // Cool noir side bounce panel
   const coolPanel = new THREE.Mesh(
     new THREE.PlaneGeometry(5, 3),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.32, 0.44, 0.65) })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.38, 0.58, 0.92) })
   );
-  coolPanel.position.set(5, 1.5, 0);
+  coolPanel.position.set(5, 1.8, 0);
   coolPanel.rotation.y = -Math.PI / 2;
   envScene.add(coolPanel);
 
-  // Red back-bar neon bounce panel
   const redPanel = new THREE.Mesh(
     new THREE.PlaneGeometry(4, 1.6),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(2.0, 0.35, 0.25) })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 0.35, 0.25) })
   );
   redPanel.position.set(0, 2.5, -5);
   envScene.add(redPanel);
 
-  // Warm amber bounce on opposite wall
-  const warmPanel = new THREE.Mesh(
+  const coolLeft = new THREE.Mesh(
     new THREE.PlaneGeometry(4, 2.5),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.62, 0.28) })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.32, 0.48, 0.78) })
   );
-  warmPanel.position.set(-5, 1.8, 1);
-  warmPanel.rotation.y = Math.PI / 2;
-  envScene.add(warmPanel);
+  coolLeft.position.set(-5, 2.0, 0.5);
+  coolLeft.rotation.y = Math.PI / 2;
+  envScene.add(coolLeft);
 
   const envTex = pmrem.fromScene(envScene, 0.04).texture;
   pmrem.dispose();
@@ -166,11 +220,11 @@ export class PubScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.14;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0c0908);
-    this.scene.fog = new THREE.FogExp2(0x0c0908, 0.044);
+    this.scene.background = new THREE.Color(0x0b0807);
+    this.scene.fog = new THREE.FogExp2(0x0b0807, 0.045);
     this.scene.environment = buildDarkPubEnvMap(this.renderer);
 
     this.baseFov = 58;
@@ -178,16 +232,18 @@ export class PubScene {
     this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.08, 42);
     this.camera.position.set(0, 2.2, 3.8);
 
-    // Post-processing pipeline (selective Bloom on emissives only!)
+    // Post-processing: RenderPass -> UnrealBloomPass -> NoirGradeShader (Grain + Color Grading + CA) -> OutputPass
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
-      0.34, // strength
-      0.45, // radius
-      0.82  // threshold: only bright neon, bulb, embers & muzzle flash bloom!
+      0.34,
+      0.45,
+      0.82
     );
     this.composer.addPass(this.bloomPass);
+    this.noirPass = new ShaderPass(NoirGradeShader);
+    this.composer.addPass(this.noirPass);
     this.composer.addPass(new OutputPass());
 
     this.clock = new THREE.Clock();
@@ -196,12 +252,10 @@ export class PubScene {
     this.tmpVec3 = new THREE.Vector3();
     this.tmpFwd = new THREE.Vector3();
 
-    // FPS tracking
     this.fpsFrames = 0;
     this.fpsLastSample = performance.now();
     this.currentFps = 60;
 
-    // Camera & look state
     this.mode = 'LOBBY';
     this.mySeatIndex = 0;
     this.myCharacterId = 'scubby';
@@ -214,16 +268,15 @@ export class PubScene {
     this.lastMouse = { x: 0, y: 0 };
     this.lastLookSentAt = 0;
     this.cameraShake = 0;
+    this.chromaticBurst = 0;
     this.focusOverride = null;
 
-    // First-person revolver (shown during YOUR Russian Roulette)
     this.fpRevolver = createRevolverMesh();
     this.fpRevolver.group.visible = false;
     this.fpRevolverAnim = null;
     this.camera.add(this.fpRevolver.group);
     this.scene.add(this.camera);
 
-    // Dynamic entities
     this.avatars = new Map();
     this.handGroup = new THREE.Group();
     this.scene.add(this.handGroup);
@@ -234,7 +287,6 @@ export class PubScene {
     this.hoveredCardId = null;
     this.canSelectCards = false;
 
-    // Subtle warm local fill on player's hand cards
     this.handLight = new THREE.PointLight(0xffe4b8, 1.5, 2.0);
     this.handLight.position.set(0, 1.45, 0.36);
     this.handGroup.add(this.handLight);
@@ -246,9 +298,13 @@ export class PubScene {
 
     this.tablePropsGroup = new THREE.Group();
     this.scene.add(this.tablePropsGroup);
+    this.lampShadeSlot = new THREE.Group();
     this.contactShadowTex = createContactShadowTexture();
 
     this.smokeSprites = [];
+    this.ashtraySmokeSprites = [];
+    this.bgPatrons = [];
+    this.bartender = null;
     this.lampPivot = null;
     this.lampLight = null;
     this.volumetricCone = null;
@@ -258,10 +314,13 @@ export class PubScene {
     this.buildPubEnvironment();
     this.bindInputEvents();
 
-    // Load Blender 4.5 .glb props asynchronously and upgrade tabletop props seamlessly!
+    // Load all 9 Blender 4.5 .glb assets (props + 4 organic characters!) and swap seamlessly
     preloadBlenderProps().then(() => {
       this.populateTableProps();
-      // Refresh first-person revolver with Blender .glb model
+      this.mountBlenderCageLamp();
+      for (const entry of this.avatars.values()) {
+        entry.avatar.refreshBlenderAssets();
+      }
       this.camera.remove(this.fpRevolver.group);
       this.fpRevolver = createRevolverMesh();
       this.fpRevolver.group.visible = false;
@@ -275,6 +334,8 @@ export class PubScene {
     if (!QUALITY_PRESETS[key]) return;
     this.qualityKey = key;
     const preset = QUALITY_PRESETS[key];
+    this.bloomPass.enabled = preset.bloom;
+    this.noirPass.enabled = preset.noirGrade;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.maxPixelRatio));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.composer.setSize(window.innerWidth, window.innerHeight);
@@ -288,7 +349,7 @@ export class PubScene {
         map: this.contactShadowTex,
         transparent: true,
         depthWrite: false,
-        opacity: 0.72
+        opacity: 0.75
       })
     );
     disc.rotation.x = -Math.PI / 2;
@@ -296,17 +357,43 @@ export class PubScene {
     parent.add(disc);
   }
 
+  mountBlenderCageLamp() {
+    while (this.lampShadeSlot.children.length) {
+      this.lampShadeSlot.remove(this.lampShadeSlot.children[0]);
+    }
+    const glbLamp = cloneBlenderProp('cage_lamp');
+    if (glbLamp) {
+      glbLamp.position.set(0, -1.92, 0);
+      this.lampShadeSlot.add(glbLamp);
+    } else {
+      const shade = new THREE.Mesh(
+        new THREE.ConeGeometry(0.5, 0.32, 24, 1, true),
+        new THREE.MeshStandardMaterial({ color: 0x26201c, roughness: 0.35, metalness: 0.82, side: THREE.DoubleSide })
+      );
+      shade.position.set(0, -1.85, 0);
+      this.lampShadeSlot.add(shade);
+    }
+  }
+
   populateTableProps() {
     while (this.tablePropsGroup.children.length > 0) {
       this.tablePropsGroup.remove(this.tablePropsGroup.children[0]);
     }
+    this.ashtraySmokeSprites = [];
 
-    // 4 Whiskey glasses around the circular table (from Blender 4.5 .glb!)
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0x997333, roughness: 0.28, metalness: 0.92 });
+
+    // 4 Recessed Brass Cup-Holder Rings + Blender Whiskey Glasses
     const glassAngles = [0.65, 2.2, 3.85, 5.4];
     for (const ang of glassAngles) {
       const gx = Math.cos(ang) * 0.96;
       const gz = Math.sin(ang) * 0.96;
-      this.addContactShadow(this.tablePropsGroup, gx, 0.763, gz, 0.085);
+      this.addContactShadow(this.tablePropsGroup, gx, 0.762, gz, 0.088);
+
+      const holder = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.007, 8, 20), brassMat);
+      holder.rotation.x = Math.PI / 2;
+      holder.position.set(gx, 0.764, gz);
+      this.tablePropsGroup.add(holder);
 
       const glbGlass = cloneBlenderProp('whiskey_glass');
       if (glbGlass) {
@@ -323,8 +410,17 @@ export class PubScene {
       }
     }
 
-    // Aged Brass Ashtray with resting glowing cigarette (from Blender 4.5 .glb!)
-    this.addContactShadow(this.tablePropsGroup, 0.46, 0.763, -0.34, 0.13);
+    // Center Bourbon Bottle (Blender 4.5 whiskey_bottle.glb!)
+    this.addContactShadow(this.tablePropsGroup, -0.44, 0.762, -0.32, 0.11);
+    const glbBottle = cloneBlenderProp('whiskey_bottle');
+    if (glbBottle) {
+      glbBottle.position.set(-0.44, 0.762, -0.32);
+      glbBottle.rotation.y = 0.45;
+      this.tablePropsGroup.add(glbBottle);
+    }
+
+    // Aged Brass Ashtray + Rising Smoke Wisp (Blender 4.5 ashtray.glb!)
+    this.addContactShadow(this.tablePropsGroup, 0.46, 0.762, -0.34, 0.13);
     const glbAshtray = cloneBlenderProp('ashtray');
     if (glbAshtray) {
       glbAshtray.position.set(0.46, 0.762, -0.34);
@@ -333,51 +429,90 @@ export class PubScene {
     } else {
       const ashtray = new THREE.Mesh(
         new THREE.CylinderGeometry(0.088, 0.076, 0.025, 16),
-        new THREE.MeshStandardMaterial({ color: 0x8a7042, roughness: 0.3, metalness: 0.85 })
+        brassMat
       );
       ashtray.position.set(0.46, 0.775, -0.34);
       this.tablePropsGroup.add(ashtray);
     }
+
+    const smokeTex = createSmokeCloudTexture();
+    for (let s = 0; s < 3; s++) {
+      const sp = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: smokeTex, transparent: true, opacity: 0.15, depthWrite: false, color: 0xddd2c6 })
+      );
+      sp.position.set(0.46, 0.84 + s * 0.16, -0.34);
+      sp.scale.set(0.11, 0.11, 1);
+      this.tablePropsGroup.add(sp);
+      this.ashtraySmokeSprites.push({ sprite: sp, phase: s / 3 });
+    }
+
+    // 18 Scattered Poker Chips / Tarnished Coins via InstancedMesh (1 draw call!)
+    const chipGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.006, 14);
+    const chipMat = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.35 });
+    const chips = new THREE.InstancedMesh(chipGeo, chipMat, 18);
+    const dummy = new THREE.Object3D();
+    const chipPalette = [0x991b1b, 0xd97706, 0x1e3a5f, 0xd6ccb8];
+    const tmpCol = new THREE.Color();
+    const stacks = [
+      [-0.54, 0.36, 5],
+      [0.52, 0.42, 4],
+      [-0.36, -0.52, 5],
+      [0.34, -0.50, 4]
+    ];
+    let idx = 0;
+    for (const [sx, sz, count] of stacks) {
+      for (let k = 0; k < count && idx < 18; k++) {
+        dummy.position.set(
+          sx + (Math.random() - 0.5) * 0.012,
+          0.765 + k * 0.0065,
+          sz + (Math.random() - 0.5) * 0.012
+        );
+        dummy.rotation.set(0, Math.random() * Math.PI, 0);
+        dummy.updateMatrix();
+        chips.setMatrixAt(idx, dummy.matrix);
+        tmpCol.setHex(chipPalette[(idx + k) % chipPalette.length]);
+        chips.setColorAt(idx, tmpCol);
+        idx++;
+      }
+    }
+    chips.instanceMatrix.needsUpdate = true;
+    chips.instanceColor.needsUpdate = true;
+    this.tablePropsGroup.add(chips);
   }
 
   buildPubEnvironment() {
     const woodMaps = createWoodMaps(5);
     const feltMaps = createFeltMaps();
+    const brickMaps = createBrickMaps(4, 2);
+    const leatherMaps = createLeatherMaps();
 
-    // 1. TEAL & ORANGE NOIR LIGHTING RIG (only 1 shadow caster for 60 FPS!)
-    // Cool dark steel-blue ambient fill creates dramatic cinema contrast against the warm table spot
-    const hemi = new THREE.HemisphereLight(0x4c6387, 0x1a110d, 0.72);
+    // 1. TEAL & ORANGE UNDERGROUND NOIR LIGHTING (1 shadow caster for 60 FPS!)
+    const hemi = new THREE.HemisphereLight(0x4b658c, 0x18100c, 0.68);
     this.scene.add(hemi);
 
-    // Swaying Hanging Pendant Lamp Pivot anchored at ceiling (y = 5.2)
+    // Swaying Industrial Wire-Cage Pendant Lamp
     this.lampPivot = new THREE.Group();
     this.lampPivot.position.set(0, 5.2, 0);
     this.scene.add(this.lampPivot);
 
     const cord = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.014, 0.014, 1.85, 8),
+      new THREE.CylinderGeometry(0.014, 0.014, 1.82, 8),
       new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.8 })
     );
-    cord.position.set(0, -0.925, 0);
+    cord.position.set(0, -0.91, 0);
     this.lampPivot.add(cord);
 
-    const shade = new THREE.Mesh(
-      new THREE.ConeGeometry(0.5, 0.32, 24, 1, true),
-      new THREE.MeshStandardMaterial({ color: 0x26201c, roughness: 0.35, metalness: 0.82, side: THREE.DoubleSide })
-    );
-    shade.position.set(0, -1.85, 0);
-    this.lampPivot.add(shade);
+    this.lampPivot.add(this.lampShadeSlot);
+    this.mountBlenderCageLamp();
 
-    // Bright emissive bulb (picked up cleanly by UnrealBloomPass!)
     const bulb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.09, 12, 12),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.9, 1.1) })
+      new THREE.SphereGeometry(0.085, 12, 12),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 1.9, 1.1) })
     );
     bulb.position.set(0, -1.96, 0);
     this.lampPivot.add(bulb);
 
-    // Single shadow-casting warm SpotLight over the table
-    this.lampLight = new THREE.SpotLight(0xffc36e, 34, 15, Math.PI * 0.42, 0.58, 1.25);
+    this.lampLight = new THREE.SpotLight(0xffc36e, 36, 15, Math.PI * 0.42, 0.56, 1.25);
     this.lampLight.position.set(0, -1.96, 0);
     this.lampLight.castShadow = true;
     this.lampLight.shadow.mapSize.set(1024, 1024);
@@ -389,33 +524,34 @@ export class PubScene {
     this.lampPivot.add(lampTarget);
     this.lampLight.target = lampTarget;
 
-    // Soft warm bounce light right below the shade to sculpt faces softly
-    const faceFill = new THREE.PointLight(0xffb85c, 2.8, 7.5, 1.6);
-    faceFill.position.set(0, -2.6, 0);
+    const faceFill = new THREE.PointLight(0xffb85c, 2.7, 7.5, 1.6);
+    faceFill.position.set(0, -2.58, 0);
     this.lampPivot.add(faceFill);
 
-    // Fake Volumetric Light Cone hanging right below the lamp shade!
     this.volumetricCone = createVolumetricCone();
     this.volumetricCone.mesh.position.set(0, -1.96, 0);
     this.lampPivot.add(this.volumetricCone.mesh);
 
-    // Back-bar crimson neon rim light (casts dramatic red rim highlights on characters!)
+    // Crimson back-bar neon rim light + cool blue window moonlight rim!
     this.neonLight = new THREE.PointLight(0xef4444, 6.2, 12, 1.4);
     this.neonLight.position.set(0, 2.9, -5.0);
     this.scene.add(this.neonLight);
 
-    // Subtle warm bar counter under-shelf glow
-    const shelfGlow = new THREE.PointLight(0xf59e0b, 3.2, 8.5, 1.5);
+    const shelfGlow = new THREE.PointLight(0xf59e0b, 3.0, 8.5, 1.5);
     shelfGlow.position.set(0, 2.05, -5.6);
     this.scene.add(shelfGlow);
 
-    // 2. ROOM ARCHITECTURE (Floor, Ceiling, Walls, Wainscoting, Corner Pillars)
+    const moonlightL = new THREE.PointLight(0x38bdf8, 3.4, 10, 1.5);
+    moonlightL.position.set(-5.4, 3.1, 0.2);
+    this.scene.add(moonlightL);
+
+    // 2. UNDERGROUND BRICK PUB ARCHITECTURE + HEAVY CEILING TIMBER BEAMS
     const floorMat = new THREE.MeshStandardMaterial({
       map: woodMaps.map,
       normalMap: woodMaps.normalMap,
-      normalScale: new THREE.Vector2(0.75, 0.75),
+      normalScale: new THREE.Vector2(0.8, 0.8),
       roughnessMap: woodMaps.roughnessMap,
-      roughness: 0.85,
+      roughness: 0.82,
       metalness: 0.06
     });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), floorMat);
@@ -425,14 +561,29 @@ export class PubScene {
 
     const ceil = new THREE.Mesh(
       new THREE.PlaneGeometry(16, 16),
-      new THREE.MeshStandardMaterial({ color: 0x140e0c, roughness: 0.95 })
+      new THREE.MeshStandardMaterial({ color: 0x120c0a, roughness: 0.95 })
     );
     ceil.position.y = 5.25;
     ceil.rotation.x = Math.PI / 2;
     this.scene.add(ceil);
 
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x2a1d17, roughness: 0.9 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x1d120c, roughness: 0.72, metalness: 0.05 });
+    // Heavy dark wooden ceiling beams
+    const beamMat = new THREE.MeshStandardMaterial({ color: 0x1e110a, roughness: 0.78 });
+    for (const bz of [-4.4, -2.2, 0, 2.2, 4.4]) {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(13.2, 0.28, 0.26), beamMat);
+      beam.position.set(0, 5.12, bz);
+      this.scene.add(beam);
+    }
+
+    // Exposed weathered brick walls + dark wood wainscoting
+    const brickWallMat = new THREE.MeshStandardMaterial({
+      map: brickMaps.map,
+      normalMap: brickMaps.normalMap,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: brickMaps.roughnessMap,
+      roughness: 0.92
+    });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e120b, roughness: 0.68, metalness: 0.06 });
     const walls = [
       { pos: [0, 2.65, -6.4], rot: 0 },
       { pos: [0, 2.65, 6.4], rot: Math.PI },
@@ -440,80 +591,168 @@ export class PubScene {
       { pos: [6.4, 2.65, 0], rot: -Math.PI / 2 }
     ];
     for (const w of walls) {
-      const wall = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 5.5), wallMat);
+      const wall = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 5.5), brickWallMat);
       wall.position.set(...w.pos);
       wall.rotation.y = w.rot;
       wall.receiveShadow = true;
       this.scene.add(wall);
 
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(13.0, 1.35, 0.08), trimMat);
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(13.0, 1.35, 0.09), trimMat);
       panel.position.set(w.pos[0], 0.68, w.pos[2]);
       panel.rotation.y = w.rot;
       this.scene.add(panel);
     }
 
-    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x21140d, roughness: 0.7 });
     for (const [px, pz] of [[-6.2, -6.2], [6.2, -6.2], [-6.2, 6.2], [6.2, 6.2]]) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.4, 0.45), pillarMat);
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.4, 0.45), beamMat);
       pillar.position.set(px, 2.7, pz);
       this.scene.add(pillar);
     }
 
-    // 4 Framed Noir Pub Posters + glowing brass wall sconces
-    const posterPlacements = [
-      { pos: [-6.32, 2.55, -2.2], rotY: Math.PI / 2 },
-      { pos: [-6.32, 2.55, 2.2], rotY: Math.PI / 2 },
-      { pos: [6.32, 2.55, -2.2], rotY: -Math.PI / 2 },
-      { pos: [6.32, 2.55, 2.2], rotY: -Math.PI / 2 }
-    ];
+    // 3. TALL PUB WINDOWS WITH VENETIAN BLINDS & COOL BLUE STREETLIGHT SHAFTS!
+    const winGlassMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.32, 0.56, 0.92) });
+    const shaftMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.055,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    for (const side of [-1, 1]) {
+      const winGroup = new THREE.Group();
+      winGroup.position.set(side * 6.32, 3.05, 0.0);
+      winGroup.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+
+      const winFrame = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.05, 0.08), beamMat);
+      winGroup.add(winFrame);
+
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 1.85), winGlassMat);
+      pane.position.z = 0.045;
+      winGroup.add(pane);
+
+      // Horizontal Venetian Blind Slats
+      for (let s = 0; s < 10; s++) {
+        const slat = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.045, 0.06), beamMat);
+        slat.position.set(0, -0.78 + s * 0.175, 0.065);
+        slat.rotation.x = 0.42;
+        winGroup.add(slat);
+      }
+
+      // Diagonal cool moonlight shaft angling down into the smoky room
+      const shaft = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 4.2), shaftMat);
+      shaft.position.set(0, -1.0, 1.75);
+      shaft.rotation.x = -0.95;
+      winGroup.add(shaft);
+
+      this.scene.add(winGroup);
+    }
+
+    // 4. WALL DETAILS: 2 NOIR POSTERS + BRISTLE DARTBOARD + SECONDARY NEON SIGN + JUKEBOX
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x26160c, roughness: 0.5, metalness: 0.25 });
     const bulbGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.4, 0.7) });
-    posterPlacements.forEach((p, idx) => {
-      const posterGroup = new THREE.Group();
-      posterGroup.position.set(...p.pos);
-      posterGroup.rotation.y = p.rotY;
 
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.02, 1.32, 0.05), frameMat);
-      posterGroup.add(frame);
-
+    [
+      { pos: [-6.32, 2.55, -2.9], rotY: Math.PI / 2, idx: 0 },
+      { pos: [-6.32, 2.55, 2.9], rotY: Math.PI / 2, idx: 2 },
+      { pos: [6.32, 2.55, -2.9], rotY: -Math.PI / 2, idx: 3 }
+    ].forEach((p) => {
+      const pg = new THREE.Group();
+      pg.position.set(...p.pos);
+      pg.rotation.y = p.rotY;
+      pg.add(new THREE.Mesh(new THREE.BoxGeometry(1.02, 1.32, 0.05), frameMat));
       const art = new THREE.Mesh(
         new THREE.PlaneGeometry(0.92, 1.22),
-        new THREE.MeshStandardMaterial({ map: createNoirPosterTexture(idx), roughness: 0.72 })
+        new THREE.MeshStandardMaterial({ map: createNoirPosterTexture(p.idx), roughness: 0.72 })
       );
       art.position.z = 0.03;
-      posterGroup.add(art);
-
-      // Tiny warm sconce bulb next to each poster (emissive -> blooms!)
+      pg.add(art);
       const sconce = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), bulbGlowMat);
       sconce.position.set(0, 0.85, 0.1);
-      posterGroup.add(sconce);
-
-      this.scene.add(posterGroup);
+      pg.add(sconce);
+      this.scene.add(pg);
     });
 
-    // 3. BACK BAR COUNTER + 36 INSTANCED LIQUOR BOTTLES + NEON SIGN (1 draw call!)
-    const barWood = new THREE.MeshStandardMaterial({ color: 0x361e11, roughness: 0.52, metalness: 0.08 });
+    // Bristle Pub Dartboard + 3 Darts on Right Brick Wall!
+    const dartGroup = new THREE.Group();
+    dartGroup.position.set(6.32, 2.35, 2.65);
+    dartGroup.rotation.y = -Math.PI / 2;
+    const board = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.42, 0.05, 28),
+      new THREE.MeshStandardMaterial({ map: createDartboardTexture(), roughness: 0.9 })
+    );
+    board.rotation.x = Math.PI / 2;
+    dartGroup.add(board);
+    const dartMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4, metalness: 0.6 });
+    for (const [dx, dy] of [[0.03, 0.02], [-0.08, 0.12], [0.14, -0.05]]) {
+      const dart = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.14, 6), dartMat);
+      dart.rotation.x = -Math.PI / 2;
+      dart.position.set(dx, dy, 0.09);
+      dartGroup.add(dart);
+    }
+    this.scene.add(dartGroup);
+
+    // Secondary Blue Neon Sign on left wall
+    const openNeon = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.5, 0.46),
+      new THREE.MeshBasicMaterial({ map: createSecondaryNeonTexture('OPEN • DRINKS', '#38bdf8'), color: new THREE.Color(1.2, 1.3, 1.5) })
+    );
+    openNeon.position.set(-6.32, 3.85, -2.9);
+    openNeon.rotation.y = Math.PI / 2;
+    this.scene.add(openNeon);
+
+    // Retro Glowing Jukebox tucked in the back-right corner
+    const jukeGroup = new THREE.Group();
+    jukeGroup.position.set(4.9, 0, -5.3);
+    jukeGroup.rotation.y = -0.45;
+    const jukeBody = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.65, 0.62), new THREE.MeshStandardMaterial({ color: 0x3b1a10, roughness: 0.45, metalness: 0.2 }));
+    jukeBody.position.y = 0.825;
+    jukeGroup.add(jukeBody);
+    const jukeArch = new THREE.Mesh(new THREE.CylinderGeometry(0.47, 0.47, 0.60, 18, 1, false, 0, Math.PI), new THREE.MeshStandardMaterial({ color: 0x2b120b, roughness: 0.4 }));
+    jukeArch.rotation.x = Math.PI / 2;
+    jukeArch.rotation.z = Math.PI / 2;
+    jukeArch.position.y = 1.65;
+    jukeGroup.add(jukeArch);
+    // Glowing amber/teal jukebox neon tubes (bloom!)
+    const jukeGlowAmber = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.55, 0.04), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.1, 0.35) }));
+    jukeGlowAmber.position.set(0, 1.28, 0.31);
+    jukeGroup.add(jukeGlowAmber);
+    const jukeGlowTeal = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.12, 0.04), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.5, 1.8) }));
+    jukeGlowTeal.position.set(0, 0.85, 0.31);
+    jukeGroup.add(jukeGlowTeal);
+    this.scene.add(jukeGroup);
+
+    // 5. BACK BAR COUNTER + SMUDGED ANTIQUE MIRROR + 36 INSTANCED BOTTLES + BARTENDER!
+    const barWood = new THREE.MeshStandardMaterial({ color: 0x341c10, roughness: 0.52, metalness: 0.08 });
     const counter = new THREE.Mesh(new THREE.BoxGeometry(6.2, 1.12, 0.9), barWood);
-    counter.position.set(0, 0.56, -5.15);
+    counter.position.set(0, 0.56, -5.05);
     this.scene.add(counter);
 
-    // Bright emissive LIAR'S BAR neon sign (blooms nicely!)
+    // Smudged antique mirror behind shelves
+    const mirror = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.1, 1.65),
+      new THREE.MeshStandardMaterial({ map: createMirrorTexture(), roughness: 0.22, metalness: 0.82 })
+    );
+    mirror.position.set(0, 2.25, -6.34);
+    this.scene.add(mirror);
+
+    // Main LIAR'S BAR neon sign
     const neonSign = new THREE.Mesh(
       new THREE.PlaneGeometry(3.1, 0.78),
       new THREE.MeshBasicMaterial({ map: createNeonSignTexture(), color: new THREE.Color(1.5, 1.4, 1.4) })
     );
-    neonSign.position.set(0, 3.25, -6.32);
+    neonSign.position.set(0, 3.55, -6.32);
     this.scene.add(neonSign);
 
     for (const sy of [1.85, 2.38]) {
       const shelf = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.07, 0.38), barWood);
-      shelf.position.set(0, sy, -6.12);
+      shelf.position.set(0, sy, -6.1);
       this.scene.add(shelf);
     }
 
-    // 36 Liquor Bottles via InstancedMesh (1 draw call total!)
+    // 36 Backlit Liquor Bottles via InstancedMesh (1 draw call!)
     const bottleGeo = new THREE.CylinderGeometry(0.036, 0.052, 0.32, 10);
-    const bottleMat = new THREE.MeshStandardMaterial({ roughness: 0.16, metalness: 0.15, transparent: true, opacity: 0.9 });
+    const bottleMat = new THREE.MeshStandardMaterial({ roughness: 0.14, metalness: 0.16, transparent: true, opacity: 0.9 });
     const bottleInst = new THREE.InstancedMesh(bottleGeo, bottleMat, 36);
     const dummy = new THREE.Object3D();
     const palette = [0x15803d, 0xd97706, 0x991b1b, 0xf59e0b, 0x0f766e, 0x7c2d12];
@@ -521,7 +760,7 @@ export class PubScene {
     for (let i = 0; i < 36; i++) {
       const row = i < 18 ? 0 : 1;
       const col = i % 18;
-      dummy.position.set(-2.35 + col * 0.275, row === 0 ? 2.05 : 2.58, -6.12 + (col % 2) * 0.04);
+      dummy.position.set(-2.35 + col * 0.275, row === 0 ? 2.05 : 2.58, -6.1 + (col % 2) * 0.04);
       dummy.scale.set(1, 0.85 + (col % 3) * 0.12, 1);
       dummy.updateMatrix();
       bottleInst.setMatrixAt(i, dummy.matrix);
@@ -532,17 +771,29 @@ export class PubScene {
     bottleInst.instanceColor.needsUpdate = true;
     this.scene.add(bottleInst);
 
-    // 4. BACKGROUND PUB TABLES & BARSTOOLS VIA INSTANCEDMESH (2 draw calls total, no shadow overhead!)
+    // Living Bartender behind the bar!
+    this.bartender = createBartender();
+    this.bartender.group.position.set(0.85, 0, -5.68);
+    this.scene.add(this.bartender.group);
+
+    // 6. BACKGROUND TABLES, STOOLS & 3 SHADOWY PATRONS
     const bgTableTopGeo = new THREE.CylinderGeometry(0.65, 0.65, 0.05, 16);
     const bgWoodMat = new THREE.MeshStandardMaterial({ color: 0x2b180e, roughness: 0.72 });
     const bgTables = new THREE.InstancedMesh(bgTableTopGeo, bgWoodMat, 3);
-    const bgTableCoords = [[-4.2, -3.5], [4.2, -3.5], [-4.3, 3.6]];
+    const bgTableCoords = [[-4.3, -3.5], [4.3, -3.3], [-4.3, 3.6]];
     bgTableCoords.forEach(([tx, tz], i) => {
       dummy.position.set(tx, 0.74, tz);
       dummy.scale.set(1, 1, 1);
       dummy.rotation.set(0, 0, 0);
       dummy.updateMatrix();
       bgTables.setMatrixAt(i, dummy.matrix);
+
+      // Seat a shadowy patron at each background pub table!
+      const patron = createBackgroundPatron(i);
+      patron.group.position.set(tx + (tx < 0 ? -0.65 : 0.65), 0, tz - 0.35);
+      patron.group.rotation.y = tx < 0 ? 1.15 : -1.15;
+      this.scene.add(patron.group);
+      this.bgPatrons.push(patron);
     });
     bgTables.instanceMatrix.needsUpdate = true;
     this.scene.add(bgTables);
@@ -551,7 +802,7 @@ export class PubScene {
     const stoolMat = new THREE.MeshStandardMaterial({ color: 0x3a1c17, roughness: 0.75 });
     const stools = new THREE.InstancedMesh(stoolGeo, stoolMat, 6);
     for (let i = 0; i < 6; i++) {
-      dummy.position.set(-2.2 + i * 0.88, 0.36, -4.25);
+      dummy.position.set(-2.2 + i * 0.88, 0.36, -4.18);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       stools.setMatrixAt(i, dummy.matrix);
@@ -559,13 +810,12 @@ export class PubScene {
     stools.instanceMatrix.needsUpdate = true;
     this.scene.add(stools);
 
-    // 5. SLOWLY SPINNING CEILING FAN OVER THE BACK BAR
+    // 7. SLOWLY SPINNING CEILING FAN
     this.ceilingFan = new THREE.Group();
-    this.ceilingFan.position.set(0, 4.9, -3.6);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.18, 12), trimMat);
-    this.ceilingFan.add(hub);
+    this.ceilingFan.position.set(0, 4.88, -3.5);
+    this.ceilingFan.add(new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.18, 12), trimMat));
     for (let i = 0; i < 4; i++) {
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.025, 0.18), barWood);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.025, 0.18), barWood);
       const ang = (i * Math.PI) / 2;
       blade.position.set(Math.cos(ang) * 0.62, -0.02, Math.sin(ang) * 0.62);
       blade.rotation.y = -ang;
@@ -574,7 +824,7 @@ export class PubScene {
     }
     this.scene.add(this.ceilingFan);
 
-    // 6. MAIN CIRCULAR POKER TABLE WITH PBR NORMAL/ROUGHNESS MAPS
+    // 8. CINEMA POKER TABLE WITH PADDED LEATHER ARMREST + 24 BRASS TACKS!
     const tableGroup = new THREE.Group();
     const feltTop = new THREE.Mesh(
       new THREE.CylinderGeometry(1.18, 1.18, 0.04, 52),
@@ -591,37 +841,51 @@ export class PubScene {
     feltTop.receiveShadow = true;
     tableGroup.add(feltTop);
 
-    const rimMaps = createWoodMaps(3);
-    const woodRim = new THREE.Mesh(
-      new THREE.TorusGeometry(1.22, 0.074, 18, 56),
+    // Padded dark burgundy leather armrest rail
+    const leatherRail = new THREE.Mesh(
+      new THREE.TorusGeometry(1.22, 0.082, 18, 56),
       new THREE.MeshStandardMaterial({
-        map: rimMaps.map,
-        normalMap: rimMaps.normalMap,
-        normalScale: new THREE.Vector2(0.45, 0.45),
-        roughnessMap: rimMaps.roughnessMap,
-        roughness: 0.36,
-        metalness: 0.14
+        map: leatherMaps.map,
+        normalMap: leatherMaps.normalMap,
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        roughnessMap: leatherMaps.roughnessMap,
+        roughness: 0.42,
+        metalness: 0.12
       })
     );
-    woodRim.rotation.x = Math.PI / 2;
-    woodRim.position.y = 0.745;
-    woodRim.castShadow = true;
-    woodRim.receiveShadow = true;
-    tableGroup.add(woodRim);
+    leatherRail.rotation.x = Math.PI / 2;
+    leatherRail.position.y = 0.75;
+    leatherRail.castShadow = true;
+    leatherRail.receiveShadow = true;
+    tableGroup.add(leatherRail);
+
+    // 24 Brass Upholstery Studs around the leather rail via InstancedMesh (1 draw call!)
+    const studGeo = new THREE.SphereGeometry(0.014, 8, 8);
+    const studMat = new THREE.MeshStandardMaterial({ color: 0xc29340, roughness: 0.24, metalness: 0.94 });
+    const studs = new THREE.InstancedMesh(studGeo, studMat, 24);
+    for (let i = 0; i < 24; i++) {
+      const ang = (i / 24) * Math.PI * 2;
+      dummy.position.set(Math.cos(ang) * 1.295, 0.76, Math.sin(ang) * 1.295);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      studs.setMatrixAt(i, dummy.matrix);
+    }
+    studs.instanceMatrix.needsUpdate = true;
+    tableGroup.add(studs);
 
     const tableBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.44, 0.72, 16),
-      new THREE.MeshStandardMaterial({ color: 0x26150c, roughness: 0.72 })
+      new THREE.CylinderGeometry(0.18, 0.46, 0.72, 16),
+      new THREE.MeshStandardMaterial({ color: 0x24130a, roughness: 0.72 })
     );
     tableBase.position.y = 0.36;
     tableBase.castShadow = true;
     tableGroup.add(tableBase);
-    this.addContactShadow(tableGroup, 0, 0.008, 0, 1.15);
+    this.addContactShadow(tableGroup, 0, 0.008, 0, 1.18);
 
     this.scene.add(tableGroup);
     this.populateTableProps();
 
-    // 7. SOFT VOLUMETRIC BILLBOARD SMOKE CLOUDS (replaces harsh square dots!)
+    // 9. SOFT VOLUMETRIC BILLBOARD SMOKE CLOUDS
     const smokeTex = createSmokeCloudTexture();
     for (let i = 0; i < 18; i++) {
       const sMat = new THREE.SpriteMaterial({
@@ -735,10 +999,8 @@ export class PubScene {
     const modeChanged = this.mode !== mode || this.mySeatIndex !== mySeatIndex;
     this.mode = mode;
     this.mySeatIndex = mySeatIndex;
-    this.camBaseYaw = Math.atan2(
-      (SEAT_POSITIONS[mySeatIndex] || SEAT_POSITIONS[0]).x,
-      (SEAT_POSITIONS[mySeatIndex] || SEAT_POSITIONS[0]).z
-    );
+    const seat = SEAT_POSITIONS[mySeatIndex] || SEAT_POSITIONS[0];
+    this.camBaseYaw = Math.atan2(seat.x, seat.z);
 
     if (myCharacterId && myCharacterId !== this.myCharacterId) {
       this.myCharacterId = myCharacterId;
@@ -763,7 +1025,6 @@ export class PubScene {
       this.fpHandsMesh.visible = true;
 
       if (modeChanged) {
-        const seat = SEAT_POSITIONS[mySeatIndex] || SEAT_POSITIONS[0];
         this.dragYawOffset = 0;
         this.dragPitchOffset = 0;
         this.parallaxYaw = 0;
@@ -810,6 +1071,8 @@ export class PubScene {
       entry.avatar.root.rotation.y = seat.yaw;
       entry.avatar.root.visible = !(this.mode === 'SEATED' && p.id === yourId);
       entry.avatar.setAlive(p.alive);
+      // Sync real 3D fanned cards held in each opponent's left hand!
+      entry.avatar.setCardCount(this.mode === 'SEATED' ? p.cardCount : 0);
     }
   }
 
@@ -824,6 +1087,7 @@ export class PubScene {
   }
 
   triggerPlayerAccuse(playerId) {
+    this.chromaticBurst = 0.7;
     const entry = this.avatars.get(playerId);
     if (entry) entry.avatar.triggerAccuse();
   }
@@ -945,7 +1209,7 @@ export class PubScene {
       });
     });
 
-    this.targetFov = 50; // Thriller Dolly-Zoom!
+    this.targetFov = 50;
     this.focusOverride = {
       targetPos: new THREE.Vector3(seat.x * 0.55, 1.54, seat.z * 0.55),
       lookAt: new THREE.Vector3(0, 0.78, 0),
@@ -956,7 +1220,7 @@ export class PubScene {
   animateRoulette(targetId, seatIndex, fired, onTriggerPull) {
     const entry = this.avatars.get(targetId);
     const seat = SEAT_POSITIONS[seatIndex] || SEAT_POSITIONS[0];
-    this.targetFov = 48; // Dramatic tight tension FOV!
+    this.targetFov = 48;
 
     if (seatIndex === this.mySeatIndex) {
       this.fpRevolver.group.visible = true;
@@ -974,12 +1238,18 @@ export class PubScene {
 
     if (entry) {
       entry.avatar.triggerRoulette(fired, (didFire) => {
-        if (didFire) this.cameraShake = 0.42;
+        if (didFire) {
+          this.cameraShake = 0.45;
+          this.chromaticBurst = 1.4;
+        }
         onTriggerPull?.(didFire);
       });
     } else {
       setTimeout(() => {
-        if (fired) this.cameraShake = 0.42;
+        if (fired) {
+          this.cameraShake = 0.45;
+          this.chromaticBurst = 1.4;
+        }
         onTriggerPull?.(fired);
       }, 1950);
     }
@@ -1038,7 +1308,6 @@ export class PubScene {
       const elapsed = this.clock.elapsedTime;
       const now = performance.now();
 
-      // FPS sampling (twice per second)
       this.fpsFrames += 1;
       if (now - this.fpsLastSample >= 500) {
         this.currentFps = Math.round((this.fpsFrames * 1000) / (now - this.fpsLastSample));
@@ -1047,34 +1316,50 @@ export class PubScene {
         this.callbacks.onFpsUpdate?.(this.currentFps);
       }
 
-      // Gently sway the hanging pendant lamp & volumetric light cone
+      // Gently sway pendant cage lamp & volumetric light cone
       if (this.lampPivot) {
         this.lampPivot.rotation.z = Math.sin(elapsed * 0.72) * 0.022;
         this.lampPivot.rotation.x = Math.cos(elapsed * 0.54) * 0.014;
       }
       if (this.lampLight) {
-        this.lampLight.intensity = 33.5 + Math.sin(elapsed * 7.3) * 0.65 + Math.sin(elapsed * 19.1) * 0.3;
+        this.lampLight.intensity = 35.5 + Math.sin(elapsed * 7.3) * 0.65 + Math.sin(elapsed * 19.1) * 0.3;
       }
       if (this.volumetricCone) {
         this.volumetricCone.mat.uniforms.uTime.value = elapsed;
       }
       if (this.neonLight) {
-        // Subtle moody neon hum/flicker
         const buzz = Math.sin(elapsed * 31.0) > 0.985 ? 0.6 : 1.0;
-        this.neonLight.intensity = 6.0 * buzz;
+        this.neonLight.intensity = 6.2 * buzz;
       }
       if (this.ceilingFan) {
         this.ceilingFan.rotation.y += dt * 0.75;
       }
 
-      // Drift soft smoke cloud sprites upward
+      // Living Pub animations: Bartender wiping glasses & shadowy patrons drinking/nodding
+      if (this.bartender) {
+        this.bartender.wipeArm.rotation.z = Math.sin(elapsed * 3.2) * 0.22;
+        this.bartender.head.rotation.y = Math.sin(elapsed * 0.6) * 0.35;
+      }
+      for (const p of this.bgPatrons) {
+        p.head.rotation.y = Math.sin(elapsed * 0.75 + p.phase) * 0.25;
+        const sip = Math.max(0, Math.sin(elapsed * 0.55 + p.phase) - 0.72) * 2.4;
+        p.armPivot.rotation.x = -sip * 0.55;
+      }
+
+      // Soft smoke clouds & ashtray wisps
       for (const s of this.smokeSprites) {
         s.sprite.position.y += dt * s.speed;
         s.sprite.position.x += Math.sin(elapsed * 0.5 + s.driftPhase) * dt * 0.035;
         s.sprite.material.rotation += dt * s.rotSpeed;
-        if (s.sprite.position.y > 3.55) {
-          s.sprite.position.y = 0.92;
-        }
+        if (s.sprite.position.y > 3.55) s.sprite.position.y = 0.92;
+      }
+      for (const a of this.ashtraySmokeSprites) {
+        a.phase = (a.phase + dt * 0.32) % 1;
+        a.sprite.position.y = 0.81 + a.phase * 0.42;
+        a.sprite.position.x = 0.46 + Math.sin(elapsed * 1.4 + a.phase * 5) * 0.03;
+        const sc = 0.06 + a.phase * 0.16;
+        a.sprite.scale.set(sc, sc, 1);
+        a.sprite.material.opacity = (1 - a.phase) * 0.15;
       }
 
       for (const entry of this.avatars.values()) {
@@ -1101,6 +1386,7 @@ export class PubScene {
             this.fpRevolverAnim.pulled = true;
             if (this.fpRevolverAnim.fired) {
               this.cameraShake = 0.55;
+              this.chromaticBurst = 1.6;
               this.fpRevolver.flashMat.opacity = 1;
               this.fpRevolver.flashLight.intensity = 12;
             }
@@ -1116,7 +1402,6 @@ export class PubScene {
         this.fpRevolver.flashLight.intensity = Math.max(0, this.fpRevolver.flashLight.intensity - dt * 80);
       }
 
-      // Hand card hover/selection lift + warm gold glow
       this.updateHover();
       for (const item of this.handMeshes) {
         const isSelected = this.selectedCardIds.has(item.card.id);
@@ -1140,7 +1425,6 @@ export class PubScene {
         }
       }
 
-      // Flying cards
       for (const fc of this.flyingCards) {
         fc.elapsed += dt;
         const t = Math.max(0, Math.min(1, (fc.elapsed - fc.delay) / fc.duration));
@@ -1151,7 +1435,6 @@ export class PubScene {
         }
       }
 
-      // Revealed cards
       for (const rc of this.revealCards) {
         rc.elapsed += dt;
         if (rc.elapsed >= rc.delay) {
@@ -1165,7 +1448,7 @@ export class PubScene {
         }
       }
 
-      // Camera & smooth Dolly-Zoom FOV
+      // Camera & subtle first-person chest breathing
       if (this.mode === 'LOBBY') {
         const orbitAngle = elapsed * 0.15;
         this.camera.position.set(Math.sin(orbitAngle) * 3.6, 2.05, Math.cos(orbitAngle) * 3.6);
@@ -1181,7 +1464,8 @@ export class PubScene {
             this.targetFov = this.baseFov;
           }
           const seat = SEAT_POSITIONS[this.mySeatIndex] || SEAT_POSITIONS[0];
-          const targetCamPos = new THREE.Vector3(seat.x, 1.52, seat.z);
+          const camBreath = Math.sin(elapsed * 1.65) * 0.008;
+          const targetCamPos = new THREE.Vector3(seat.x, 1.52 + camBreath, seat.z);
           this.camera.position.lerp(targetCamPos, Math.min(1, dt * 8));
 
           const totalYaw = this.camBaseYaw + this.dragYawOffset + this.parallaxYaw;
@@ -1209,10 +1493,16 @@ export class PubScene {
         this.camera.updateProjectionMatrix();
       }
 
+      // Noir Film Grain & Chromatic Aberration burst decay
+      this.chromaticBurst = Math.max(0, this.chromaticBurst - dt * 2.2);
+      this.noirPass.uniforms.uTime.value = elapsed;
+      this.noirPass.uniforms.uChromatic.value = this.chromaticBurst;
+
       this.camera.getWorldDirection(this.tmpFwd);
       onFrame?.(this.camera, this.tmpFwd);
 
-      if (QUALITY_PRESETS[this.qualityKey].bloom) {
+      const preset = QUALITY_PRESETS[this.qualityKey];
+      if (preset.bloom || preset.noirGrade) {
         this.composer.render();
       } else {
         this.renderer.render(this.scene, this.camera);
