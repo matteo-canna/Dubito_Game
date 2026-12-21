@@ -474,3 +474,264 @@ export function createNoirPosterTexture(variant = 0) {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+// Weathered Underground Pub Exposed Brick Wall (Albedo + Normal + Roughness)
+export function createBrickMaps(repeatX = 4, repeatY = 2) {
+  const size = 512;
+  const { canvas: albedoCanvas, ctx } = makeCanvas(size, size);
+  const { canvas: heightCanvas, ctx: hCtx } = makeCanvas(size, size);
+  const { canvas: roughCanvas, ctx: rCtx } = makeCanvas(size, size);
+
+  // Dark aged mortar base
+  ctx.fillStyle = '#1b1411';
+  ctx.fillRect(0, 0, size, size);
+  hCtx.fillStyle = 'rgb(40,40,40)';
+  hCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(235,235,235)';
+  rCtx.fillRect(0, 0, size, size);
+
+  const rows = 8;
+  const cols = 4;
+  const bh = size / rows;
+  const bw = size / cols;
+  const mortar = 5;
+
+  for (let r = 0; r < rows; r++) {
+    const offset = (r % 2) * (bw * 0.5);
+    for (let c = -1; c <= cols; c++) {
+      const x = c * bw + offset + mortar * 0.5;
+      const y = r * bh + mortar * 0.5;
+      const w = bw - mortar;
+      const h = bh - mortar;
+
+      const tone = 42 + Math.floor(Math.random() * 28);
+      const red = tone + 28 + Math.floor(Math.random() * 14);
+      const green = tone + 2;
+      const blue = Math.max(12, tone - 8);
+      ctx.fillStyle = `rgb(${red},${green},${blue})`;
+      ctx.fillRect(x, y, w, h);
+
+      // Subtle grime/scorch variation inside brick
+      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(0,0,0,0.22)' : 'rgba(220,175,130,0.08)';
+      ctx.fillRect(x + 3, y + 3, w - 6, h - 6);
+
+      const hv = 175 + Math.floor(Math.random() * 45);
+      hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
+      hCtx.fillRect(x + 2, y + 2, w - 4, h - 4);
+
+      const rv = 170 + Math.floor(Math.random() * 55);
+      rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+      rCtx.fillRect(x, y, w, h);
+    }
+  }
+
+  // Fine brick grit
+  for (let i = 0; i < 4500; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(0,0,0,0.12)' : 'rgba(255,215,180,0.05)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const map = new THREE.CanvasTexture(albedoCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(repeatX, repeatY);
+  map.anisotropy = 4;
+
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, 2.8, 1);
+  normalMap.wrapS = THREE.RepeatWrapping;
+  normalMap.wrapT = THREE.RepeatWrapping;
+  normalMap.repeat.set(repeatX, repeatY);
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(repeatX, repeatY);
+
+  return { map, normalMap, roughnessMap };
+}
+
+// Dark Worn Padded Leather (Albedo + Normal + Roughness) for poker table armrest
+export function createLeatherMaps() {
+  const size = 256;
+  const { canvas: albedoCanvas, ctx } = makeCanvas(size, size);
+  const { canvas: heightCanvas, ctx: hCtx } = makeCanvas(size, size);
+  const { canvas: roughCanvas, ctx: rCtx } = makeCanvas(size, size);
+
+  ctx.fillStyle = '#2d1310';
+  ctx.fillRect(0, 0, size, size);
+  hCtx.fillStyle = 'rgb(128,128,128)';
+  hCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(108,108,108)'; // Glossy worn leather sheen
+  rCtx.fillRect(0, 0, size, size);
+
+  // Organic pebble leather cells
+  for (let i = 0; i < 1800; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const rad = 2 + Math.random() * 4;
+    const shade = Math.random() > 0.5 ? 1 : -1;
+    ctx.fillStyle = shade > 0 ? 'rgba(95,40,30,0.22)' : 'rgba(12,4,3,0.26)';
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+
+    const hv = shade > 0 ? 168 : 92;
+    hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
+    hCtx.beginPath();
+    hCtx.arc(x, y, rad, 0, Math.PI * 2);
+    hCtx.fill();
+
+    const rv = shade > 0 ? 92 : 148;
+    rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+    rCtx.fillRect(x, y, rad, rad);
+  }
+
+  const map = new THREE.CanvasTexture(albedoCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(8, 2);
+
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, 1.9, 1);
+  normalMap.wrapS = THREE.RepeatWrapping;
+  normalMap.wrapT = THREE.RepeatWrapping;
+  normalMap.repeat.set(8, 2);
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(8, 2);
+
+  return { map, normalMap, roughnessMap };
+}
+
+// Vintage Bristle Pub Dartboard
+export function createDartboardTexture() {
+  const { canvas, ctx } = makeCanvas(512, 512);
+  const cx = 256;
+  const cy = 256;
+
+  ctx.fillStyle = '#0e0c0a';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 250, 0, Math.PI * 2);
+  ctx.fill();
+
+  const segs = 20;
+  for (let i = 0; i < segs; i++) {
+    const a0 = (i / segs) * Math.PI * 2 - Math.PI / 2 - Math.PI / segs;
+    const a1 = a0 + (Math.PI * 2) / segs;
+    const even = i % 2 === 0;
+
+    // Main pie wedge
+    ctx.fillStyle = even ? '#141210' : '#dfd2b3';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, 195, a0, a1);
+    ctx.closePath();
+    ctx.fill();
+
+    // Double ring
+    ctx.strokeStyle = even ? '#b91c1c' : '#15803d';
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 188, a0, a1);
+    ctx.stroke();
+
+    // Triple ring
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 118, a0, a1);
+    ctx.stroke();
+  }
+
+  // Bullseye
+  ctx.fillStyle = '#15803d';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 28, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Wire numbers
+  const nums = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+  ctx.fillStyle = '#e7dac2';
+  ctx.font = 'bold 22px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  nums.forEach((n, i) => {
+    const a = (i / segs) * Math.PI * 2 - Math.PI / 2;
+    ctx.fillText(String(n), cx + Math.cos(a) * 222, cy + Math.sin(a) * 222);
+  });
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Smudged Foggy Antique Back-Bar Mirror
+export function createMirrorTexture() {
+  const { canvas, ctx } = makeCanvas(512, 256);
+  const g = ctx.createLinearGradient(0, 0, 512, 256);
+  g.addColorStop(0, '#221c18');
+  g.addColorStop(0.35, '#3b2e26');
+  g.addColorStop(0.55, '#1e1917');
+  g.addColorStop(0.8, '#362620');
+  g.addColorStop(1, '#181412');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Dusty foggy streaks
+  for (let i = 0; i < 45; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 256;
+    const r = 18 + Math.random() * 44;
+    const sm = ctx.createRadialGradient(x, y, 2, x, y, r);
+    sm.addColorStop(0, 'rgba(210,185,155,0.09)');
+    sm.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = sm;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  // Hairline crack on corner
+  ctx.strokeStyle = 'rgba(255,245,230,0.28)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(430, 0);
+  ctx.lineTo(458, 48);
+  ctx.lineTo(492, 82);
+  ctx.lineTo(512, 95);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createSecondaryNeonTexture(text = 'OPEN • DRINKS', glowColor = '#38bdf8') {
+  const { canvas, ctx } = makeCanvas(512, 160);
+  ctx.fillStyle = '#07080a';
+  ctx.fillRect(0, 0, 512, 160);
+
+  ctx.strokeStyle = glowColor;
+  ctx.lineWidth = 6;
+  ctx.shadowColor = glowColor;
+  ctx.shadowBlur = 22;
+  ctx.strokeRect(14, 14, 484, 132);
+
+  ctx.font = 'bold 54px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#e0f2fe';
+  ctx.shadowColor = glowColor;
+  ctx.shadowBlur = 26;
+  ctx.fillText(text, 256, 82);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
