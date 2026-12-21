@@ -1,4 +1,5 @@
 import { io } from 'socket.io-client';
+import QRCode from 'qrcode';
 import { CHARACTERS, CARD_LABELS, GAME_PHASES, SEAT_POSITIONS } from '../../shared/constants.js';
 import { SoundEngine } from './soundEngine.js';
 import { SpatialVoiceChat } from './voiceChat.js';
@@ -36,6 +37,12 @@ const el = {
 
   lobbyOverlay: document.getElementById('lobby-overlay'),
   entryPanel: document.getElementById('entry-panel'),
+  inviteWelcomeBox: document.getElementById('invite-welcome-box'),
+  inviteRoomBadge: document.getElementById('invite-room-badge'),
+  inviteNameInput: document.getElementById('invite-name-input'),
+  btnInviteQuickJoin: document.getElementById('btn-invite-quick-join'),
+  btnInviteDismiss: document.getElementById('btn-invite-dismiss'),
+  entryStandardWrap: document.getElementById('entry-standard-wrap'),
   roomPanel: document.getElementById('room-panel'),
   playerNameInput: document.getElementById('player-name-input'),
   createDevilToggle: document.getElementById('create-devil-toggle'),
@@ -47,7 +54,22 @@ const el = {
 
   lobbyRoomCode: document.getElementById('lobby-room-code'),
   btnCopyInvite: document.getElementById('btn-copy-invite'),
+  btnJumpQr: document.getElementById('btn-jump-qr'),
   lanInfoBox: document.getElementById('lan-info-box'),
+  tabBtnTable: document.getElementById('tab-btn-table'),
+  tabBtnQr: document.getElementById('tab-btn-qr'),
+  tabPanelTable: document.getElementById('tab-panel-table'),
+  tabPanelQr: document.getElementById('tab-panel-qr'),
+  lobbyQrCanvas: document.getElementById('lobby-qr-canvas'),
+  btnQrModeLan: document.getElementById('btn-qr-mode-lan'),
+  btnQrModeOnline: document.getElementById('btn-qr-mode-online'),
+  qrLanControls: document.getElementById('qr-lan-controls'),
+  qrOnlineControls: document.getElementById('qr-online-controls'),
+  qrIpSelect: document.getElementById('qr-ip-select'),
+  qrPublicUrlInput: document.getElementById('qr-public-url-input'),
+  qrOnlineHelp: document.getElementById('qr-online-help'),
+  qrActiveUrl: document.getElementById('qr-active-url'),
+  btnCopyQrUrl: document.getElementById('btn-copy-qr-url'),
   lobbyPlayerCount: document.getElementById('lobby-player-count'),
   characterGrid: document.getElementById('character-grid'),
   lobbyPlayers: document.getElementById('lobby-players'),
@@ -67,7 +89,14 @@ const el = {
   hudRound: document.getElementById('hud-round'),
   hudTableCard: document.getElementById('hud-table-card'),
   hudDevilPill: document.getElementById('hud-devil-pill'),
+  btnHudQr: document.getElementById('btn-hud-qr'),
   btnFpsBadge: document.getElementById('btn-fps-badge'),
+  qrModal: document.getElementById('qr-modal'),
+  modalRoomCode: document.getElementById('modal-room-code'),
+  modalQrCanvas: document.getElementById('modal-qr-canvas'),
+  modalQrUrl: document.getElementById('modal-qr-url'),
+  btnModalCopyUrl: document.getElementById('btn-modal-copy-url'),
+  btnQrModalClose: document.getElementById('btn-qr-modal-close'),
   btnQualityToggle: document.getElementById('btn-quality-toggle'),
   btnMicToggle: document.getElementById('btn-mic-toggle'),
   micStatusText: document.getElementById('mic-status-text'),
@@ -137,31 +166,191 @@ el.btnFpsBadge.addEventListener('click', () => {
   el.btnFpsBadge.classList.toggle('hidden');
 });
 
-// Pre-fill saved player name & URL ?room=XXXX
+// Pre-fill saved player name & URL ?room=XXXX (QR code direct invite experience!)
 const savedName = localStorage.getItem('liarsbar_name');
-if (savedName) el.playerNameInput.value = savedName;
-
-const urlParams = new URLSearchParams(window.location.search);
-const inviteRoom = urlParams.get('room');
-if (inviteRoom) {
-  el.roomCodeInput.value = inviteRoom.toUpperCase().slice(0, 4);
+if (savedName) {
+  el.playerNameInput.value = savedName;
+  el.inviteNameInput.value = savedName;
 }
 
-// Fetch LAN info for friend invitations
+const urlParams = new URLSearchParams(window.location.search);
+const inviteRoom = (urlParams.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+if (inviteRoom.length >= 2) {
+  el.roomCodeInput.value = inviteRoom;
+  el.inviteRoomBadge.textContent = inviteRoom;
+  el.inviteWelcomeBox.classList.remove('hidden');
+  el.entryStandardWrap.classList.add('hidden');
+  setTimeout(() => el.inviteNameInput.focus(), 120);
+}
+
+el.btnInviteQuickJoin.addEventListener('click', () => {
+  sound.startAmbience();
+  const playerName = el.inviteNameInput.value.trim() || 'Amico';
+  localStorage.setItem('liarsbar_name', playerName);
+  el.playerNameInput.value = playerName;
+  socket.emit('room:join', { roomCode: inviteRoom, playerName }, (res) => {
+    if (!res?.ok) showError(el.entryError, res?.error || 'Impossibile entrare nella stanza.');
+  });
+});
+
+el.inviteNameInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') el.btnInviteQuickJoin.click();
+});
+
+el.btnInviteDismiss.addEventListener('click', () => {
+  el.inviteWelcomeBox.classList.add('hidden');
+  el.entryStandardWrap.classList.remove('hidden');
+});
+
+// QR Code & Invite URL Management (Smart LAN IP + Public Online URL)
+let serverLanIps = [];
+let serverPort = window.location.port || '3000';
+const isCurrentHostLocal = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i.test(window.location.hostname);
+let qrMode = isCurrentHostLocal ? 'lan' : 'online';
+let activeInviteUrl = '';
+
+const savedPublicUrl = localStorage.getItem('liarsbar_public_url');
+if (!isCurrentHostLocal) {
+  el.qrPublicUrlInput.value = window.location.origin;
+} else if (savedPublicUrl) {
+  el.qrPublicUrlInput.value = savedPublicUrl;
+}
+
+function setLobbyTab(tabName) {
+  const isQr = tabName === 'qr';
+  el.tabBtnTable.classList.toggle('active', !isQr);
+  el.tabBtnTable.setAttribute('aria-selected', String(!isQr));
+  el.tabBtnQr.classList.toggle('active', isQr);
+  el.tabBtnQr.setAttribute('aria-selected', String(isQr));
+  el.tabPanelTable.classList.toggle('hidden', isQr);
+  el.tabPanelQr.classList.toggle('hidden', !isQr);
+  if (isQr) renderQrCodes();
+}
+
+function setQrMode(mode) {
+  qrMode = mode;
+  el.btnQrModeLan.classList.toggle('active', mode === 'lan');
+  el.btnQrModeOnline.classList.toggle('active', mode === 'online');
+  el.qrLanControls.classList.toggle('hidden', mode !== 'lan');
+  el.qrOnlineControls.classList.toggle('hidden', mode !== 'online');
+  renderQrCodes();
+}
+
+function computeInviteUrl(roomCode) {
+  if (!roomCode) return '';
+  if (qrMode === 'online') {
+    const raw = (el.qrPublicUrlInput.value || '').trim().replace(/\/+$/, '');
+    if (raw) {
+      const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+      return `${normalized}/?room=${roomCode}`;
+    }
+    if (!isCurrentHostLocal) {
+      return `${window.location.origin}/?room=${roomCode}`;
+    }
+  }
+
+  // LAN mode (or fallback): use selected Mac LAN IP so phones on Wi-Fi can reach it!
+  const chosenIp = el.qrIpSelect.value || serverLanIps[0];
+  if (chosenIp && isCurrentHostLocal) {
+    const portPart = serverPort ? `:${serverPort}` : '';
+    return `http://${chosenIp}${portPart}/?room=${roomCode}`;
+  }
+  return `${window.location.origin}/?room=${roomCode}`;
+}
+
+async function renderQrCodes() {
+  if (!currentState?.code) return;
+  activeInviteUrl = computeInviteUrl(currentState.code);
+  el.qrActiveUrl.textContent = activeInviteUrl;
+  el.modalQrUrl.textContent = activeInviteUrl;
+  el.modalRoomCode.textContent = currentState.code;
+
+  const opts = {
+    width: 230,
+    margin: 2,
+    errorCorrectionLevel: 'M',
+    color: { dark: '#140c08', light: '#ffffff' }
+  };
+
+  try {
+    await QRCode.toCanvas(el.lobbyQrCanvas, activeInviteUrl, opts);
+    await QRCode.toCanvas(el.modalQrCanvas, activeInviteUrl, { ...opts, width: 240 });
+  } catch (err) {
+    console.warn('[QR] Render error:', err);
+  }
+}
+
+el.tabBtnTable.addEventListener('click', () => setLobbyTab('table'));
+el.tabBtnQr.addEventListener('click', () => setLobbyTab('qr'));
+el.btnJumpQr.addEventListener('click', () => setLobbyTab('qr'));
+el.btnQrModeLan.addEventListener('click', () => setQrMode('lan'));
+el.btnQrModeOnline.addEventListener('click', () => setQrMode('online'));
+el.qrIpSelect.addEventListener('change', () => renderQrCodes());
+el.qrPublicUrlInput.addEventListener('input', () => {
+  localStorage.setItem('liarsbar_public_url', el.qrPublicUrlInput.value.trim());
+  renderQrCodes();
+});
+
+async function copyCurrentInviteUrl(btnEl, defaultLabel) {
+  if (!currentState) return;
+  const link = computeInviteUrl(currentState.code);
+  try {
+    await navigator.clipboard.writeText(link);
+    btnEl.textContent = 'Copiato ✓';
+    setTimeout(() => (btnEl.textContent = defaultLabel), 1800);
+  } catch {
+    showToast(`Link invito: ${link}`);
+  }
+}
+
+el.btnCopyQrUrl.addEventListener('click', () => copyCurrentInviteUrl(el.btnCopyQrUrl, 'Copia'));
+el.btnModalCopyUrl.addEventListener('click', () => copyCurrentInviteUrl(el.btnModalCopyUrl, 'Copia'));
+
+el.btnHudQr.addEventListener('click', () => {
+  renderQrCodes();
+  el.qrModal.classList.remove('hidden');
+});
+el.btnQrModalClose.addEventListener('click', () => el.qrModal.classList.add('hidden'));
+el.qrModal.addEventListener('click', (e) => {
+  if (e.target === el.qrModal) el.qrModal.classList.add('hidden');
+});
+
+// Fetch LAN info for friend invitations & QR Code
 async function refreshServerInfo(roomCode) {
   try {
     const res = await fetch('/api/server-info');
     if (!res.ok) return;
     const data = await res.json();
-    const port = window.location.port || data.port;
-    if (data.ips?.length) {
-      const lanUrl = `http://${data.ips[0]}:${port}/?room=${roomCode}`;
+    serverPort = window.location.port || String(data.port || '3000');
+    serverLanIps = Array.isArray(data.ips) ? data.ips : [];
+
+    // Populate LAN IP dropdown
+    el.qrIpSelect.innerHTML = '';
+    if (serverLanIps.length > 0) {
+      for (const ip of serverLanIps) {
+        const opt = document.createElement('option');
+        opt.value = ip;
+        opt.textContent = `http://${ip}:${serverPort}`;
+        el.qrIpSelect.appendChild(opt);
+      }
+      const lanUrl = `http://${serverLanIps[0]}:${serverPort}/?room=${roomCode}`;
       el.lanInfoBox.innerHTML = `Rete locale (Wi-Fi):<br/><code>${lanUrl}</code>`;
     } else {
-      el.lanInfoBox.textContent = `Locale: ${window.location.origin}/?room=${roomCode}`;
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = window.location.origin;
+      el.qrIpSelect.appendChild(opt);
+      el.lanInfoBox.textContent = `Indirizzo: ${window.location.origin}/?room=${roomCode}`;
     }
+
+    if (!isCurrentHostLocal) {
+      el.qrOnlineHelp.innerHTML = `Sei già collegato tramite <strong>URL pubblico</strong> (${window.location.origin}): i tuoi amici possono inquadrare il QR da ovunque!`;
+    }
+
+    setQrMode(qrMode);
   } catch {
     el.lanInfoBox.textContent = '';
+    renderQrCodes();
   }
 }
 
@@ -282,17 +471,7 @@ el.roomCodeInput.addEventListener('keydown', (e) => {
 });
 
 // Lobby Controls
-el.btnCopyInvite.addEventListener('click', async () => {
-  if (!currentState) return;
-  const link = `${window.location.origin}/?room=${currentState.code}`;
-  try {
-    await navigator.clipboard.writeText(link);
-    el.btnCopyInvite.textContent = 'Copiato ✓';
-    setTimeout(() => (el.btnCopyInvite.textContent = 'Copia Link Invito'), 1800);
-  } catch {
-    showToast(`Codice stanza: ${currentState.code}`);
-  }
-});
+el.btnCopyInvite.addEventListener('click', () => copyCurrentInviteUrl(el.btnCopyInvite, 'Copia Link'));
 
 el.lobbyDevilToggle.addEventListener('change', () => {
   socket.emit('room:toggleDevilMode', { devilMode: el.lobbyDevilToggle.checked });

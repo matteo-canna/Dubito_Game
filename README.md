@@ -16,19 +16,22 @@ Poi apri nel browser: **http://localhost:3000**
 
 Per testare subito da solo sul tuo Mac, apri **2 o 3 schede** di `http://localhost:3000`, crea una stanza nella prima scheda ed entra con il codice nelle altre!
 
-## Giocare con Amici
+## Giocare con Amici (anche via QR Code 📱)
 
-### Sulla stessa rete Wi-Fi (LAN)
-Avvia `npm start`: nel terminale e dentro la Lobby comparirà l'indirizzo locale del tuo Mac (es. `http://192.168.1.42:3000/?room=ABCD`). Invialo ai tuoi amici su Mac, Windows o iPad: entrano subito dal browser!
+Dentro la Lobby trovi la scheda **📱 Invita con QR Code** (e il tasto **📱 QR** anche durante la partita): i tuoi amici inquadrano il QR con la fotocamera del telefono/tablet/PC e accedono subito al tuo tavolo!
 
-### Online con amici a distanza (senza aprire porte sul router)
-Puoi esporre temporaneamente la porta `3000` con un tunnel HTTPS gratuito (necessario anche affinché i browser remoti attivino il microfono WebRTC):
-```bash
-# Con Cloudflare Tunnel (gratuito, senza account)
-brew install cloudflared
-cloudflared tunnel --url http://localhost:3000
-```
-Condividi il link `https://xxxx.trycloudflare.com` generato da Cloudflare con i tuoi amici!
+### 1. Sulla stessa rete Wi-Fi (LAN — pronto subito)
+Avvia `npm start`: la scheda **📱 Invita con QR Code** rileva automaticamente l'indirizzo IP Wi-Fi del tuo Mac (`http://192.168.x.x:3000/?room=ABCD`) e genera il QR Code scansionabile da qualsiasi telefono sullo stesso Wi-Fi.
+
+### 2. Online con amici a distanza (4G/5G / Internet)
+Hai due modi semplicissimi:
+- **Deploy gratuito da GitHub su Render.com** (il file `render.yaml` è già pronto nella repo): collega questa repo su [render.com](https://render.com) → ottieni un link HTTPS fisso `https://liars-bar-3d-demo.onrender.com` che genera automaticamente il QR Code online per tutti!
+- **Oppure Tunnel temporaneo dal tuo Mac** (senza aprire porte sul router):
+  ```bash
+  # Con Cloudflare Tunnel (gratuito, senza account)
+  cloudflared tunnel --url http://localhost:3000
+  ```
+  Incolla il link `https://xxxx.trycloudflare.com` nella tab **🌐 Online** della scheda QR Code: il QR si aggiorna all'istante!
 
 ## Comandi di Gioco
 - **Muovi il mouse**: guarda naturalmente intorno al tavolo (gli amici vedono la tua testa girarsi in 3D!)

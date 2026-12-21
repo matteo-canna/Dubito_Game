@@ -651,7 +651,7 @@ export class PubScene {
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     this.canvas.addEventListener('pointerdown', (e) => {
-      if (e.button === 2) {
+      if (e.button === 2 || e.pointerType === 'touch') {
         this.isRightDragging = true;
         this.lastMouse = { x: e.clientX, y: e.clientY };
         return;
@@ -662,7 +662,7 @@ export class PubScene {
     });
 
     window.addEventListener('pointerup', (e) => {
-      if (e.button === 2) this.isRightDragging = false;
+      if (e.button === 2 || e.pointerType === 'touch') this.isRightDragging = false;
     });
 
     window.addEventListener('pointermove', (e) => {

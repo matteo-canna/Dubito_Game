@@ -28,32 +28,46 @@
 
       <!-- View 1: Entry (Create or Join) -->
       <div id="entry-panel">
-        <div class="field-group">
-          <label for="player-name-input">IL TUO NOME AL TAVOLO</label>
-          <input id="player-name-input" type="text" maxlength="18" placeholder="Es. Matteo" autocomplete="off" />
+        <!-- Focused Invite Banner shown when arriving via QR Code (?room=XXXX) -->
+        <div id="invite-welcome-box" class="invite-welcome-box hidden">
+          <div class="brand-badge">INVITO RICEVUTO VIA QR CODE</div>
+          <h2>Unisciti al Tavolo <span id="invite-room-badge">----</span></h2>
+          <p class="subtitle">Inserisci il tuo nome qui sotto e siediti subito con i tuoi amici.</p>
+          <div class="invite-join-row">
+            <input id="invite-name-input" type="text" maxlength="18" placeholder="Il tuo nome (es. Marco)" autocomplete="off" />
+            <button id="btn-invite-quick-join" class="btn btn-primary">SIEDITI AL TAVOLO</button>
+          </div>
+          <button id="btn-invite-dismiss" class="btn-link">Oppure crea un'altra stanza</button>
         </div>
 
-        <div class="entry-actions">
-          <div class="action-box">
-            <h3>Crea Tavolo Multiplayer</h3>
-            <label class="toggle-row">
-              <input id="create-devil-toggle" type="checkbox" />
-              <span>Attiva <strong>Devil's Deck</strong> (Carta del Diavolo)</span>
-            </label>
-            <button id="btn-create-room" class="btn btn-primary">CREA STANZA AMICI</button>
+        <div id="entry-standard-wrap">
+          <div class="field-group">
+            <label for="player-name-input">IL TUO NOME AL TAVOLO</label>
+            <input id="player-name-input" type="text" maxlength="18" placeholder="Es. Matteo" autocomplete="off" />
           </div>
 
-          <div class="action-box solo-box">
-            <h3>Giocatore Singolo (Bot IA)</h3>
-            <p class="box-desc">Sfida subito 3 Bot intelligenti in locale al tavolo.</p>
-            <button id="btn-play-solo" class="btn btn-danger">GIOCA VS 3 BOT</button>
-          </div>
+          <div class="entry-actions">
+            <div class="action-box">
+              <h3>Crea Tavolo Multiplayer</h3>
+              <label class="toggle-row">
+                <input id="create-devil-toggle" type="checkbox" />
+                <span>Attiva <strong>Devil's Deck</strong> (Carta del Diavolo)</span>
+              </label>
+              <button id="btn-create-room" class="btn btn-primary">CREA STANZA AMICI</button>
+            </div>
 
-          <div class="action-box">
-            <h3>Unisciti a un Amico</h3>
-            <div class="join-row">
-              <input id="room-code-input" type="text" maxlength="4" placeholder="CODICE" autocomplete="off" />
-              <button id="btn-join-room" class="btn btn-secondary">ENTRA</button>
+            <div class="action-box solo-box">
+              <h3>Giocatore Singolo (Bot IA)</h3>
+              <p class="box-desc">Sfida subito 3 Bot intelligenti in locale al tavolo.</p>
+              <button id="btn-play-solo" class="btn btn-danger">GIOCA VS 3 BOT</button>
+            </div>
+
+            <div class="action-box">
+              <h3>Unisciti a un Amico</h3>
+              <div class="join-row">
+                <input id="room-code-input" type="text" maxlength="4" placeholder="CODICE" autocomplete="off" />
+                <button id="btn-join-room" class="btn btn-secondary">ENTRA</button>
+              </div>
             </div>
           </div>
         </div>
@@ -68,34 +82,81 @@
             <span class="label-small">CODICE STANZA</span>
             <div class="room-code-display">
               <span id="lobby-room-code">----</span>
-              <button id="btn-copy-invite" class="btn-chip" title="Copia link invito">Copia Link Invito</button>
+              <button id="btn-copy-invite" class="btn-chip" title="Copia link invito">Copia Link</button>
+              <button id="btn-jump-qr" class="btn-chip btn-chip-gold" title="Apri scheda QR Code">📱 QR Code</button>
             </div>
           </div>
           <div class="lan-info" id="lan-info-box"></div>
         </div>
 
-        <div class="lobby-section">
-          <div class="section-head">
-            <span>SCEGLI IL TUO PERSONAGGIO</span>
-            <span id="lobby-player-count" class="muted">1 / 4 al tavolo</span>
-          </div>
-          <div id="character-grid" class="character-grid"></div>
+        <!-- Lobby Tabs: Table Setup vs QR Code Invite -->
+        <div class="lobby-tabs" role="tablist">
+          <button id="tab-btn-table" class="lobby-tab active" role="tab" aria-selected="true">🎭 Tavolo &amp; Personaggi</button>
+          <button id="tab-btn-qr" class="lobby-tab" role="tab" aria-selected="false">📱 Invita con QR Code</button>
         </div>
 
-        <div class="lobby-section players-list-wrap">
-          <div class="section-head">
-            <span>GIOCATORI SEDUTI</span>
-            <div class="bot-controls-wrap">
-              <button id="btn-add-bot" class="btn-chip hidden">+ Aggiungi Bot</button>
-              <button id="btn-remove-bot" class="btn-chip hidden">− Rimuovi Bot</button>
-              <label id="lobby-devil-wrap" class="toggle-row compact hidden">
-                <input id="lobby-devil-toggle" type="checkbox" />
-                <span>Devil's Deck</span>
-              </label>
-              <span id="lobby-devil-badge" class="badge-devil hidden">DEVIL'S DECK ATTIVO</span>
+        <!-- Tab 1: Characters & Players -->
+        <div id="tab-panel-table">
+          <div class="lobby-section">
+            <div class="section-head">
+              <span>SCEGLI IL TUO PERSONAGGIO</span>
+              <span id="lobby-player-count" class="muted">1 / 4 al tavolo</span>
+            </div>
+            <div id="character-grid" class="character-grid"></div>
+          </div>
+
+          <div class="lobby-section players-list-wrap">
+            <div class="section-head">
+              <span>GIOCATORI SEDUTI</span>
+              <div class="bot-controls-wrap">
+                <button id="btn-add-bot" class="btn-chip hidden">+ Aggiungi Bot</button>
+                <button id="btn-remove-bot" class="btn-chip hidden">− Rimuovi Bot</button>
+                <label id="lobby-devil-wrap" class="toggle-row compact hidden">
+                  <input id="lobby-devil-toggle" type="checkbox" />
+                  <span>Devil's Deck</span>
+                </label>
+                <span id="lobby-devil-badge" class="badge-devil hidden">DEVIL'S DECK ATTIVO</span>
+              </div>
+            </div>
+            <div id="lobby-players" class="lobby-players"></div>
+          </div>
+        </div>
+
+        <!-- Tab 2: QR Code Invite Panel -->
+        <div id="tab-panel-qr" class="qr-panel hidden">
+          <div class="qr-layout">
+            <div class="qr-card-frame">
+              <canvas id="lobby-qr-canvas" width="230" height="230"></canvas>
+              <div class="qr-scan-hint">Inquadra con la fotocamera del telefono</div>
+            </div>
+
+            <div class="qr-details">
+              <div class="qr-mode-pills">
+                <button id="btn-qr-mode-lan" class="qr-mode-btn active">📶 Stesso Wi-Fi (LAN)</button>
+                <button id="btn-qr-mode-online" class="qr-mode-btn">🌐 Online (Amici a distanza)</button>
+              </div>
+
+              <div id="qr-lan-controls" class="qr-subbox">
+                <label class="label-small" for="qr-ip-select">INDIRIZZO RETE DEL TUO MAC</label>
+                <select id="qr-ip-select" class="qr-select"></select>
+                <p class="qr-help">I tuoi amici devono essere collegati allo <strong>stesso Wi-Fi</strong>. Appena inquadrano il QR si apre subito la pagina di ingresso per questa stanza.</p>
+              </div>
+
+              <div id="qr-online-controls" class="qr-subbox hidden">
+                <label class="label-small" for="qr-public-url-input">URL PUBBLICO ONLINE (HTTPS)</label>
+                <input id="qr-public-url-input" type="text" placeholder="Es. https://tuo-gioco.onrender.com o trycloudflare.com" autocomplete="off" />
+                <p class="qr-help" id="qr-online-help">Se giochi online da Render/Cloudflare Tunnel, inserisci qui il link pubblico: il QR Code si aggiorna all'istante e funziona anche da 4G/5G!</p>
+              </div>
+
+              <div class="qr-url-preview">
+                <span class="label-small">LINK CODIFICATO NEL QR</span>
+                <div class="qr-url-row">
+                  <code id="qr-active-url">---</code>
+                  <button id="btn-copy-qr-url" class="btn-chip">Copia</button>
+                </div>
+              </div>
             </div>
           </div>
-          <div id="lobby-players" class="lobby-players"></div>
         </div>
 
         <div id="lobby-error" class="error-banner hidden"></div>
@@ -128,6 +189,7 @@
       </div>
 
       <div class="hud-controls">
+        <button id="btn-hud-qr" class="icon-btn" title="Mostra QR Code Invito">📱 QR</button>
         <button id="btn-fps-badge" class="icon-btn fps-badge" title="Mostra/Nascondi FPS (F)">60 FPS</button>
         <button id="btn-quality-toggle" class="icon-btn" title="Cambia qualità grafica (Alta / 60 FPS / Turbo)">✨ Alta</button>
         <button id="btn-mic-toggle" class="icon-btn" title="Attiva/Disattiva Microfono (V)">🎙️ <span id="mic-status-text">Voce OFF</span></button>
@@ -191,6 +253,23 @@
         <span>•</span>
         <span>V: Microfono</span>
       </div>
+    </div>
+  </div>
+
+  <!-- QUICK QR MODAL (accessible in-game) -->
+  <div id="qr-modal" class="overlay hidden">
+    <div class="qr-modal-card">
+      <div class="brand-badge">INVITA AL TAVOLO</div>
+      <h3>Stanza <span id="modal-room-code">----</span></h3>
+      <div class="qr-card-frame">
+        <canvas id="modal-qr-canvas" width="240" height="240"></canvas>
+        <div class="qr-scan-hint">Fai inquadrare questo QR Code ai tuoi amici</div>
+      </div>
+      <div class="qr-url-row modal-url-row">
+        <code id="modal-qr-url">---</code>
+        <button id="btn-modal-copy-url" class="btn-chip">Copia</button>
+      </div>
+      <button id="btn-qr-modal-close" class="btn btn-secondary">CHIUDI</button>
     </div>
   </div>
 
