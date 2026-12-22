@@ -118,14 +118,14 @@ export async function preloadBlenderProps() {
   ];
 
   const noShadowModels = new Set([
-    'whiskey_glass', 'ashtray', 'poison_vial',
+    'revolver', 'whiskey_glass', 'whiskey_bottle', 'ashtray', 'cage_lamp', 'dice_cup', 'poison_vial',
     'pub_chair', 'bar_stool', 'oak_barrel', 'wurlitzer_jukebox',
     'wall_sconce', 'beer_tap_tower', 'cash_register', 'side_table',
     'vintage_gramophone', 'wall_clock', 'coat_rack',
     'speakeasy_booth', 'wall_shelf_decor', 'poker_chest',
     'bartender_noir', 'patron_noir', 'pool_table',
     'wine_rack', 'vintage_slot_machine', 'floor_lamp_noir',
-    'speakeasy_bar_counter', 'ceiling_fan_noir', 'speakeasy_door',
+    'poker_table', 'speakeasy_bar_counter', 'ceiling_fan_noir', 'speakeasy_door',
     'billiard_lamp', 'whiskey_cabinet', 'trophy_stag_head'
   ]);
 
@@ -140,7 +140,10 @@ export async function preloadBlenderProps() {
             (gltf) => {
               gltf.scene.traverse((child) => {
                 if (child.isMesh) {
-                  child.castShadow = !noShadowModels.has(name);
+                  // Only main character Torso & Head cast shadows (table has contactShadow, lamp is above light!)
+                  const isChar = ['scubby', 'foxy', 'bristle', 'toar'].includes(name);
+                  const castsCharShadow = isChar && (child.name.includes('Torso') || child.name.includes('Head'));
+                  child.castShadow = isChar ? castsCharShadow : !noShadowModels.has(name);
                   child.receiveShadow = true;
                   if (child.name.includes('Ember') && child.material) {
                     child.material.emissive = new THREE.Color(0xff3300);

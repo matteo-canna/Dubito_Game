@@ -100,9 +100,27 @@ const NoirGradeShader = {
   `
 };
 
+let sharedCardBodyGeo = null;
+let sharedCardFrontGeo = null;
+let sharedCardBackMat = null;
+
 function createCardMesh(cardType) {
-  const geo = new THREE.BoxGeometry(CARD_W, CARD_H, CARD_THICK);
-  const edgeMat = new THREE.MeshStandardMaterial({ color: 0xe0d0b4, roughness: 0.72 });
+  // Lightweight 2-draw-call card reusing shared geometries & back material (zero shader/geo stalls on throws!)
+  if (!sharedCardBodyGeo) sharedCardBodyGeo = new THREE.BoxGeometry(CARD_W, CARD_H, CARD_THICK);
+  if (!sharedCardFrontGeo) sharedCardFrontGeo = new THREE.PlaneGeometry(CARD_W * 0.99, CARD_H * 0.99);
+  if (!sharedCardBackMat) {
+    sharedCardBackMat = new THREE.MeshStandardMaterial({
+      map: getCardBackTexture(),
+      roughness: 0.48,
+      metalness: 0.08
+    });
+  }
+
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(sharedCardBodyGeo, sharedCardBackMat);
+  body.receiveShadow = true;
+  group.add(body);
+
   const frontMat = new THREE.MeshStandardMaterial({
     map: getCardFaceTexture(cardType),
     roughness: 0.36,
@@ -110,17 +128,13 @@ function createCardMesh(cardType) {
     emissive: new THREE.Color(0x000000),
     emissiveIntensity: 0
   });
-  const backMat = new THREE.MeshStandardMaterial({
-    map: getCardBackTexture(),
-    roughness: 0.48,
-    metalness: 0.08
-  });
+  const frontPlane = new THREE.Mesh(sharedCardFrontGeo, frontMat);
+  frontPlane.position.z = CARD_THICK * 0.5 + 0.0005;
+  group.add(frontPlane);
 
-  const mesh = new THREE.Mesh(geo, [edgeMat, edgeMat, edgeMat, edgeMat, frontMat, backMat]);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  mesh.userData.frontMat = frontMat;
-  return mesh;
+  group.userData.frontMat = frontMat;
+  group.userData.pickTarget = body;
+  return group;
 }
 
 // Custom ultra-cheap GLSL fake volumetric light cone (~0.1 ms GPU!)
@@ -229,6 +243,10 @@ export class PubScene {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.frameCounter = 0;
+    this.pointerMoved = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.18;
 
@@ -1528,6 +1546,7 @@ export class PubScene {
     window.addEventListener('pointermove', (e) => {
       this.pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
       this.pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      this.pointerMoved = true;
 
       if (this.mode !== 'SEATED') return;
 
@@ -1582,12 +1601,12 @@ export class PubScene {
     this.pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNDC, this.camera);
 
-    const meshes = this.handMeshes.map((h) => h.mesh);
+    const meshes = this.handMeshes.map((h) => h.mesh.userData.pickTarget || h.mesh);
     const hits = this.raycaster.intersectObjects(meshes, false);
     if (hits.length === 0) return;
 
     const hitMesh = hits[0].object;
-    const item = this.handMeshes.find((h) => h.mesh === hitMesh);
+    const item = this.handMeshes.find((h) => h.mesh === hitMesh || h.mesh.userData.pickTarget === hitMesh);
     if (!item) return;
     this.toggleCardSelectionById(item.card.id);
   }
@@ -1993,11 +2012,13 @@ export class PubScene {
       this.canvas.style.cursor = this.isRightDragging ? 'grabbing' : 'default';
       return;
     }
+    if (!this.pointerMoved) return;
+    this.pointerMoved = false;
 
     this.raycaster.setFromCamera(this.pointerNDC, this.camera);
-    const hits = this.raycaster.intersectObjects(this.handMeshes.map((h) => h.mesh), false);
+    const hits = this.raycaster.intersectObjects(this.handMeshes.map((h) => h.mesh.userData.pickTarget || h.mesh), false);
     if (hits.length > 0) {
-      const item = this.handMeshes.find((h) => h.mesh === hits[0].object);
+      const item = this.handMeshes.find((h) => h.mesh === hits[0].object || h.mesh.userData.pickTarget === hits[0].object);
       this.hoveredCardId = item?.card.id || null;
       this.canvas.style.cursor = 'pointer';
     } else {
@@ -2287,6 +2308,13 @@ export class PubScene {
       onFrame?.(this.camera, this.tmpFwd);
 
       const preset = QUALITY_PRESETS[this.qualityKey];
+      // Smart shadow refresh (every 3rd frame in balanced/turbo, every 2nd in high) cuts shadow pass GPU cost by ~67%!
+      this.frameCounter += 1;
+      const shadowInterval = this.qualityKey === 'high' ? 2 : 3;
+      if (this.frameCounter % shadowInterval === 0) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+
       const useComposer = preset.bloom || preset.noirGrade || this.chromaticBurst > 0.02;
       if (useComposer) {
         this.composer.render();
