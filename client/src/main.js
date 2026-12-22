@@ -1424,22 +1424,22 @@ function syncSeatLabels() {
 
     const isTurn = currentState.phase === GAME_PHASES.PLAYING && currentState.currentTurnId === player.id;
     node.style.display = visible ? 'block' : 'none';
-    node.style.left = `${x}px`;
-    node.style.top = `${y}px`;
-    node.className = `seat-label ${isTurn ? 'is-turn' : ''} ${speakLvl > 0.12 ? 'is-speaking' : ''} ${!player.alive ? 'is-dead' : ''}`;
+    if (visible) {
+      const rx = Math.round(x * 2) / 2;
+      const ry = Math.round(y * 2) / 2;
+      node.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -100%)`;
+    }
+    const cls = `seat-label ${isTurn ? 'is-turn' : ''} ${speakLvl > 0.12 ? 'is-speaking' : ''} ${!player.alive ? 'is-dead' : ''}`;
+    if (node.className !== cls) node.className = cls;
     const isDice = currentState.gameMode === GAME_MODES.DICE;
     const seatStat = isDice ? `🧪 ${player.poisonDrunk || 0}/2` : `🔫 ${player.chambersFired}/6`;
     const seatItems = isDice ? `🎲 ${player.diceCount || 0}` : `🃏 ${player.cardCount}`;
-    node.innerHTML = `
-      <div class="seat-label-name">
-        ${speakLvl > 0.12 ? '<span class="speaking-dot"></span>' : ''}
-        <span>${player.name}</span>
-      </div>
-      <div class="seat-label-meta">
-        <span>${player.alive ? seatItems : '💀 Morto'}</span>
-        <span>${seatStat}</span>
-      </div>
-    `;
+    const speakDot = speakLvl > 0.12 ? '<span class="speaking-dot"></span>' : '';
+    const html = `<div class="seat-label-name">${speakDot}<span>${player.name}</span></div><div class="seat-label-meta"><span>${player.alive ? seatItems : '💀 Morto'}</span><span>${seatStat}</span></div>`;
+    if (node.dataset.lastHtml !== html) {
+      node.dataset.lastHtml = html;
+      node.innerHTML = html;
+    }
   }
 
   for (const [id, node] of labelPool.entries()) {

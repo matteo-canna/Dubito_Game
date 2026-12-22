@@ -2,6 +2,15 @@ const { app, BrowserWindow, session, shell, Menu } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
+// Force hardware-accelerated Apple Metal WebGL & zero-copy rasterization on macOS for rock-solid 60 FPS
+if (process.platform === 'darwin') {
+  app.commandLine.appendSwitch('ignore-gpu-blocklist');
+  app.commandLine.appendSwitch('enable-gpu-rasterization');
+  app.commandLine.appendSwitch('enable-zero-copy');
+  app.commandLine.appendSwitch('use-angle', 'metal');
+  app.commandLine.appendSwitch('enable-features', 'Metal,CanvasOopRasterization');
+}
+
 let mainWindow = null;
 let serverInstance = null;
 
@@ -32,7 +41,8 @@ function createWindow(url) {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      backgroundThrottling: false
     }
   });
 

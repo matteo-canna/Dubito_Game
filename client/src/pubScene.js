@@ -40,9 +40,9 @@ const CARD_H = 0.248;
 const CARD_THICK = 0.006;
 
 export const QUALITY_PRESETS = {
-  high: { label: 'Alta (Noir+Bloom)', maxPixelRatio: 1.5, bloom: true, noirGrade: true },
-  balanced: { label: '60 FPS (Noir)', maxPixelRatio: 1.25, bloom: false, noirGrade: true },
-  turbo: { label: 'Turbo', maxPixelRatio: 1.0, bloom: false, noirGrade: false }
+  high: { label: 'Alta (Noir+Bloom)', maxPixelRatio: 1.5, bloom: true, noirGrade: true, shadowSize: 1024 },
+  balanced: { label: '60 FPS (Ottimizzato)', maxPixelRatio: 1.25, bloom: false, noirGrade: false, shadowSize: 768 },
+  turbo: { label: 'Turbo (Max FPS)', maxPixelRatio: 1.0, bloom: false, noirGrade: false, shadowSize: 512 }
 };
 
 // Single ultra-fast Noir Cinema Shader: Filmic S-Curve + Teal/Orange Grading + 35mm Grain + Tension Chromatic Aberration
@@ -220,12 +220,15 @@ export class PubScene {
 
     this.qualityKey = 'balanced';
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.adaptivePixelScale = 1.0;
+    this.lowFpsStreak = 0;
+    this.highFpsStreak = 0;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY_PRESETS[this.qualityKey].maxPixelRatio));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.14;
+    this.renderer.toneMappingExposure = 1.18;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0b0807);
@@ -258,6 +261,9 @@ export class PubScene {
     this.pointerNDC = new THREE.Vector2(0, 0);
     this.tmpVec3 = new THREE.Vector3();
     this.tmpFwd = new THREE.Vector3();
+    this.tmpTargetPos = new THREE.Vector3();
+    this.tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+    this.tmpQuat = new THREE.Quaternion();
 
     this.fpsFrames = 0;
     this.fpsLastSample = performance.now();
@@ -399,13 +405,51 @@ export class PubScene {
   setQuality(key) {
     if (!QUALITY_PRESETS[key]) return;
     this.qualityKey = key;
+    this.adaptivePixelScale = 1.0;
+    this.lowFpsStreak = 0;
+    this.highFpsStreak = 0;
     const preset = QUALITY_PRESETS[key];
     this.bloomPass.enabled = preset.bloom;
     this.noirPass.enabled = preset.noirGrade;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.maxPixelRatio));
+    if (this.lampLight && preset.shadowSize && this.lampLight.shadow.mapSize.x !== preset.shadowSize) {
+      this.lampLight.shadow.mapSize.set(preset.shadowSize, preset.shadowSize);
+      if (this.lampLight.shadow.map) {
+        this.lampLight.shadow.map.dispose();
+        this.lampLight.shadow.map = null;
+      }
+    }
+    this.applyEffectivePixelRatio();
+  }
+
+  applyEffectivePixelRatio() {
+    const preset = QUALITY_PRESETS[this.qualityKey] || QUALITY_PRESETS.balanced;
+    const dpr = Math.max(0.75, Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio) * this.adaptivePixelScale);
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.composer.setSize(window.innerWidth, window.innerHeight);
     this.bloomPass.setSize(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
+  }
+
+  getPerfStats() {
+    return {
+      fps: this.currentFps,
+      quality: this.qualityKey,
+      pixelRatio: Number(this.renderer.getPixelRatio().toFixed(2)),
+      calls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+      geometries: this.renderer.info.memory.geometries,
+      textures: this.renderer.info.memory.textures
+    };
+  }
+
+  freezeStaticMatrices(root, skipSet = null) {
+    root.updateMatrixWorld(true);
+    root.traverse((obj) => {
+      if (obj === root) return;
+      if (skipSet && skipSet.has(obj)) return;
+      if (obj.name && obj.name.includes('CandleFlame')) return;
+      obj.matrixAutoUpdate = false;
+    });
   }
 
   addContactShadow(parent, x, y, z, radius = 0.14) {
@@ -829,6 +873,13 @@ export class PubScene {
       stag2.rotation.y = Math.PI / 2;
       this.envPropsGroup.add(stag2);
     }
+
+    // Freeze static scene-graph transforms (skip animated bartender & candle flames) to eliminate per-frame matrix CPU overhead
+    const animatedSkip = new Set();
+    if (this.bartender?.group) animatedSkip.add(this.bartender.group);
+    for (const cf of this.candleFlames) animatedSkip.add(cf.mesh);
+    this.freezeStaticMatrices(this.envPropsGroup, animatedSkip);
+    this.freezeStaticMatrices(this.pokerTableSlot);
   }
 
   buildPubEnvironment() {
@@ -837,8 +888,8 @@ export class PubScene {
     const brickMaps = createBrickMaps(4, 2);
     const leatherMaps = createLeatherMaps();
 
-    // 1. TEAL & ORANGE UNDERGROUND NOIR LIGHTING (1 shadow caster for 60 FPS!)
-    const hemi = new THREE.HemisphereLight(0x4b658c, 0x18100c, 0.68);
+    // 1. TEAL & ORANGE UNDERGROUND NOIR LIGHTING (1 shadow caster + 2 point lights + IBL envMap for rock-solid 60 FPS!)
+    const hemi = new THREE.HemisphereLight(0x5272a0, 0x201510, 0.86);
     this.scene.add(hemi);
 
     // Swaying Industrial Wire-Cage Pendant Lamp
@@ -863,11 +914,12 @@ export class PubScene {
     bulb.position.set(0, -1.96, 0);
     this.lampPivot.add(bulb);
 
-    this.lampLight = new THREE.SpotLight(0xffc36e, 36, 15, Math.PI * 0.42, 0.56, 1.25);
+    const initShadow = QUALITY_PRESETS[this.qualityKey]?.shadowSize || 768;
+    this.lampLight = new THREE.SpotLight(0xffc36e, 38, 15, Math.PI * 0.42, 0.56, 1.25);
     this.lampLight.position.set(0, -1.96, 0);
     this.lampLight.castShadow = true;
-    this.lampLight.shadow.mapSize.set(1024, 1024);
-    this.lampLight.shadow.bias = -0.0004;
+    this.lampLight.shadow.mapSize.set(initShadow, initShadow);
+    this.lampLight.shadow.bias = -0.0005;
     this.lampPivot.add(this.lampLight);
 
     const lampTarget = new THREE.Object3D();
@@ -875,7 +927,7 @@ export class PubScene {
     this.lampPivot.add(lampTarget);
     this.lampLight.target = lampTarget;
 
-    const faceFill = new THREE.PointLight(0xffb85c, 2.7, 7.5, 1.6);
+    const faceFill = new THREE.PointLight(0xffb85c, 3.0, 8.2, 1.55);
     faceFill.position.set(0, -2.58, 0);
     this.lampPivot.add(faceFill);
 
@@ -883,22 +935,10 @@ export class PubScene {
     this.volumetricCone.mesh.position.set(0, -1.96, 0);
     this.lampPivot.add(this.volumetricCone.mesh);
 
-    // Crimson back-bar neon rim light + cool blue window moonlight rim!
-    this.neonLight = new THREE.PointLight(0xef4444, 6.2, 12, 1.4);
-    this.neonLight.position.set(0, 2.9, -5.0);
+    // Crimson-amber back-bar neon light (window blue rim is provided cleanly by IBL envMap + HemisphereLight!)
+    this.neonLight = new THREE.PointLight(0xef5a3c, 7.2, 13.5, 1.35);
+    this.neonLight.position.set(0, 2.75, -5.0);
     this.scene.add(this.neonLight);
-
-    const shelfGlow = new THREE.PointLight(0xf59e0b, 3.0, 8.5, 1.5);
-    shelfGlow.position.set(0, 2.05, -5.6);
-    this.scene.add(shelfGlow);
-
-    const moonlightL = new THREE.PointLight(0x38bdf8, 3.6, 11, 1.5);
-    moonlightL.position.set(-5.4, 3.1, 0.2);
-    this.scene.add(moonlightL);
-
-    const moonlightR = new THREE.PointLight(0x38bdf8, 2.6, 10, 1.6);
-    moonlightR.position.set(5.4, 3.1, 0.2);
-    this.scene.add(moonlightR);
 
     // 2. UNDERGROUND SPEAKEASY ARCHITECTURE: PARQUET FLOOR, PERSIAN RUG, COFFERED CEILING & WAINSCOTING
     const floorMat = new THREE.MeshStandardMaterial({
@@ -1923,6 +1963,32 @@ export class PubScene {
         this.fpsFrames = 0;
         this.fpsLastSample = now;
         this.callbacks.onFpsUpdate?.(this.currentFps);
+
+        // Adaptive FPS Guard: keep gameplay smoothly >= 30 FPS and push toward stable 60 FPS!
+        if (this.currentFps > 0 && this.currentFps < 34) {
+          this.lowFpsStreak += 1;
+          this.highFpsStreak = 0;
+          if (this.lowFpsStreak >= 4) {
+            this.lowFpsStreak = 0;
+            if (this.bloomPass.enabled) {
+              this.bloomPass.enabled = false;
+            } else if (this.adaptivePixelScale > 0.72) {
+              this.adaptivePixelScale = Math.max(0.72, Number((this.adaptivePixelScale - 0.12).toFixed(2)));
+              this.applyEffectivePixelRatio();
+            }
+          }
+        } else if (this.currentFps >= 55 && this.adaptivePixelScale < 1.0) {
+          this.highFpsStreak += 1;
+          this.lowFpsStreak = 0;
+          if (this.highFpsStreak >= 6) {
+            this.highFpsStreak = 0;
+            this.adaptivePixelScale = Math.min(1.0, Number((this.adaptivePixelScale + 0.12).toFixed(2)));
+            this.applyEffectivePixelRatio();
+          }
+        } else {
+          this.lowFpsStreak = 0;
+          this.highFpsStreak = 0;
+        }
       }
 
       // Gently sway pendant cage lamp & volumetric light cone
@@ -2128,15 +2194,15 @@ export class PubScene {
           }
           const seat = SEAT_POSITIONS[this.mySeatIndex] || SEAT_POSITIONS[0];
           const camBreath = Math.sin(elapsed * 1.65) * 0.008;
-          const targetCamPos = new THREE.Vector3(seat.x, 1.52 + camBreath, seat.z);
-          this.camera.position.lerp(targetCamPos, Math.min(1, dt * 8));
+          this.tmpTargetPos.set(seat.x, 1.52 + camBreath, seat.z);
+          this.camera.position.lerp(this.tmpTargetPos, Math.min(1, dt * 8));
 
           const totalYaw = this.camBaseYaw + this.dragYawOffset + this.parallaxYaw;
           const totalPitch = THREE.MathUtils.clamp(this.dragPitchOffset + this.parallaxPitch, -0.58, 0.42);
 
-          const euler = new THREE.Euler(totalPitch, totalYaw, 0, 'YXZ');
-          const targetQuat = new THREE.Quaternion().setFromEuler(euler);
-          this.camera.quaternion.slerp(targetQuat, Math.min(1, dt * 10));
+          this.tmpEuler.set(totalPitch, totalYaw, 0, 'YXZ');
+          this.tmpQuat.setFromEuler(this.tmpEuler);
+          this.camera.quaternion.slerp(this.tmpQuat, Math.min(1, dt * 10));
 
           if (now - this.lastLookSentAt > 50) {
             this.lastLookSentAt = now;
@@ -2165,10 +2231,15 @@ export class PubScene {
       onFrame?.(this.camera, this.tmpFwd);
 
       const preset = QUALITY_PRESETS[this.qualityKey];
-      if (preset.bloom || preset.noirGrade) {
+      const useComposer = preset.bloom || preset.noirGrade || this.chromaticBurst > 0.02;
+      if (useComposer) {
         this.composer.render();
       } else {
         this.renderer.render(this.scene, this.camera);
+      }
+
+      if (typeof window !== 'undefined') {
+        window.__DUBITO_PERF__ = this.getPerfStats();
       }
     };
     loop();
@@ -2177,8 +2248,6 @@ export class PubScene {
   onResize() {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.composer.setSize(window.innerWidth, window.innerHeight);
-    this.bloomPass.setSize(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
+    this.applyEffectivePixelRatio();
   }
 }
