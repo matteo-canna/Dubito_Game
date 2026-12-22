@@ -1,8 +1,11 @@
 """
-Headless Blender 4.5 LTS asset generator for Dubito! 3D Demo.
-Generates editable .blend files in blender/sources/ and optimized .glb files in client/public/models/:
-  - Props: revolver, whiskey_glass, ashtray, whiskey_bottle, cage_lamp
-  - Organic sculpted Characters (modular TorsoMesh / HeadMesh / JawMesh): scubby, foxy, bristle, toar
+Headless Blender 4.5 LTS asset generator for Liar's Bar 3D Demo.
+Uses Blender Voxel Remesh + Smooth + Decimate for seamless, organically sculpted
+character anatomy faithful to the original Liar's Bar cast:
+  - Scubby: Dark Rottweiler/watchdog in black tank top + gold chain + tan markings
+  - Foxy:   Slender gothic red fox in black dress + silver cross + cream ruffs + fingerless gloves
+  - Bristle: Heavy butcher pig in tight white tee + thick black beard + floppy ears
+  - Toar:   Hulking dark water buffalo in fitted black shirt + massive curved ribbed horns + nose ring
 
 Usage:
   /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python blender/generate_assets.py
@@ -67,18 +70,20 @@ def add_bevel(obj, width=0.008, segments=2):
     shade_smooth(obj)
 
 
-def join_objects(objs, final_name, origin=(0, 0, 0)):
+def apply_all_modifiers(obj):
     bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    for mod in list(obj.modifiers):
+        try:
+            bpy.ops.object.modifier_apply(modifier=mod.name)
+        except Exception:
+            pass
+
+
+def join_objects(objs, final_name, origin=(0, 0, 0)):
     for o in objs:
-        o.select_set(True)
-    bpy.context.view_layer.objects.active = objs[0]
-    for o in objs:
-        bpy.context.view_layer.objects.active = o
-        for mod in list(o.modifiers):
-            try:
-                bpy.ops.object.modifier_apply(modifier=mod.name)
-            except Exception:
-                pass
+        apply_all_modifiers(o)
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs:
         o.select_set(True)
@@ -87,7 +92,6 @@ def join_objects(objs, final_name, origin=(0, 0, 0)):
         bpy.ops.object.join()
     joined = bpy.context.active_object
     joined.name = final_name
-    # Set pivot cleanly to desired origin
     bpy.context.scene.cursor.location = origin
     bpy.ops.object.origin_set(type="ORIGIN_CURSOR")
     joined.location = (0, 0, 0)
@@ -95,7 +99,125 @@ def join_objects(objs, final_name, origin=(0, 0, 0)):
     return joined
 
 
+def voxel_sculpt_fuse(objs, name, material, voxel_size=0.011, smooth_iters=8, decimate_ratio=0.35, origin=(0, 0, 0), cutters=None):
+    """
+    Fuses anatomical blocking primitives into ONE seamless, organically sculpted mesh
+    using Blender's Voxel Remesh + optional recessed Boolean carving + Smooth + Decimate.
+    Always validates mesh data so glTF exports with zero warnings.
+    """
+    fused = join_objects(objs, name, origin=origin)
+    fused.data.materials.clear()
+    fused.data.materials.append(material)
+
+    remesh = fused.modifiers.new("VoxelRemesh", "REMESH")
+    remesh.mode = "VOXEL"
+    remesh.voxel_size = voxel_size
+    remesh.use_smooth_shade = True
+    apply_all_modifiers(fused)
+
+    if cutters:
+        for idx, cutter in enumerate(cutters):
+            apply_all_modifiers(cutter)
+            mod = fused.modifiers.new(f"Carve_{idx}", "BOOLEAN")
+            mod.operation = "DIFFERENCE"
+            mod.object = cutter
+            apply_all_modifiers(fused)
+            bpy.data.objects.remove(cutter, do_unlink=True)
+        # Re-voxel slightly to heal any boolean tris cleanly & smooth orbital rims organically!
+        remesh2 = fused.modifiers.new("VoxelHeal", "REMESH")
+        remesh2.mode = "VOXEL"
+        remesh2.voxel_size = voxel_size * 1.05
+        remesh2.use_smooth_shade = True
+        apply_all_modifiers(fused)
+
+    smooth = fused.modifiers.new("SculptSmooth", "SMOOTH")
+    smooth.factor = 0.62
+    smooth.iterations = smooth_iters
+
+    dec = fused.modifiers.new("Optimize", "DECIMATE")
+    dec.ratio = decimate_ratio
+
+    apply_all_modifiers(fused)
+    fused.data.validate(verbose=False)
+    shade_smooth(fused)
+    return fused
+
+
+def boolean_carve(target, cutter):
+    """Carves smooth recessed eye sockets / brow valleys into the sculpted head."""
+    apply_all_modifiers(cutter)
+    mod = target.modifiers.new("Carve", "BOOLEAN")
+    mod.operation = "DIFFERENCE"
+    mod.object = cutter
+    apply_all_modifiers(target)
+    bpy.data.objects.remove(cutter, do_unlink=True)
+    shade_smooth(target)
+
+
+def add_ellipsoid(loc, scale, rot=(0, 0, 0), segs=16):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=segs, ring_count=12, radius=1.0, location=loc, rotation=rot)
+    o = bpy.context.active_object
+    o.scale = scale
+    bpy.ops.object.transform_apply(scale=True)
+    return o
+
+
+def add_box(loc, scale, rot=(0, 0, 0), subsurf=1):
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc, rotation=rot)
+    o = bpy.context.active_object
+    o.scale = scale
+    bpy.ops.object.transform_apply(scale=True)
+    if subsurf > 0:
+        add_subsurf(o, subsurf)
+    return o
+
+
+def add_cyl(loc, r1, r2, depth, rot=(0, 0, 0), verts=16):
+    bpy.ops.mesh.primitive_cone_add(vertices=verts, radius1=r1, radius2=r2, depth=depth, location=loc, rotation=rot)
+    return bpy.context.active_object
+
+
+def add_tube_curve(points_radii, name, material, res_u=10, bevel_res=5, fill_caps=True):
+    """
+    Creates a 100% continuous, seamless organic 3D tube (horns, arms, collar straps, chains)
+    from a list of (x, y, z, radius) control points using Blender's NURBS curve + bevel,
+    then converts it cleanly to a lightweight smooth-shaded mesh. Zero disconnected segments!
+    """
+    curve_data = bpy.data.curves.new(name=f"{name}_Curve", type="CURVE")
+    curve_data.dimensions = "3D"
+    curve_data.resolution_u = res_u
+    curve_data.bevel_depth = 1.0
+    curve_data.bevel_resolution = bevel_res
+    curve_data.use_fill_caps = fill_caps
+
+    spline = curve_data.splines.new("NURBS")
+    spline.points.add(len(points_radii) - 1)
+    for i, (x, y, z, r) in enumerate(points_radii):
+        pt = spline.points[i]
+        pt.co = (x, y, z, 1.0)
+        pt.radius = r
+    spline.use_endpoint_u = True
+    spline.order_u = min(4, len(points_radii))
+
+    curve_obj = bpy.data.objects.new(name, curve_data)
+    bpy.context.collection.objects.link(curve_obj)
+    bpy.ops.object.select_all(action="DESELECT")
+    curve_obj.select_set(True)
+    bpy.context.view_layer.objects.active = curve_obj
+    bpy.ops.object.convert(target="MESH")
+    mesh_obj = bpy.context.active_object
+    mesh_obj.name = name
+    mesh_obj.data.materials.clear()
+    mesh_obj.data.materials.append(material)
+    mesh_obj.data.validate(verbose=False)
+    shade_smooth(mesh_obj)
+    return mesh_obj
+
+
 def export_asset(name):
+    for obj in bpy.data.objects:
+        if obj.type == "MESH" and obj.data:
+            obj.data.validate(verbose=False)
     blend_path = os.path.join(SOURCES_DIR, f"{name}.blend")
     glb_path = os.path.join(MODELS_DIR, f"{name}.glb")
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)
@@ -110,7 +232,7 @@ def export_asset(name):
 
 
 # ─────────────────────────────────────────────────────────────
-# PROPS
+# TABLETOP PROPS
 # ─────────────────────────────────────────────────────────────
 
 def build_revolver():
@@ -213,7 +335,6 @@ def build_whiskey_bottle():
     cork_mat = make_pbr_mat("Cork", (0.52, 0.36, 0.20), roughness=0.9, metallic=0.0)
     gold_foil = make_pbr_mat("GoldFoil", (0.78, 0.58, 0.22), roughness=0.28, metallic=0.9)
 
-    # Square-shouldered bourbon bottle
     bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.095))
     body = bpy.context.active_object
     body.scale = (0.048, 0.048, 0.095)
@@ -221,7 +342,6 @@ def build_whiskey_bottle():
     add_bevel(body, 0.012, 3)
     body.data.materials.append(amber_glass)
 
-    # Tapered neck
     bpy.ops.mesh.primitive_cone_add(vertices=18, radius1=0.045, radius2=0.018, depth=0.065, location=(0, 0, 0.215))
     shoulder = bpy.context.active_object
     shoulder.data.materials.append(amber_glass)
@@ -232,7 +352,6 @@ def build_whiskey_bottle():
     neck.data.materials.append(amber_glass)
     shade_smooth(neck)
 
-    # Gold neck band + cork stopper
     bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.019, depth=0.024, location=(0, 0, 0.285))
     foil = bpy.context.active_object
     foil.data.materials.append(gold_foil)
@@ -243,7 +362,6 @@ def build_whiskey_bottle():
     cork.data.materials.append(cork_mat)
     shade_smooth(cork)
 
-    # Front vintage bourbon label
     bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.049, 0.10))
     label = bpy.context.active_object
     label.scale = (0.036, 0.002, 0.052)
@@ -298,7 +416,6 @@ def build_cage_lamp():
     enamel_inner = make_pbr_mat("EnamelWarm", (0.78, 0.65, 0.42), roughness=0.45, metallic=0.2)
     brass = make_pbr_mat("AgedBrassLamp", (0.58, 0.42, 0.18), roughness=0.32, metallic=0.92)
 
-    # Industrial top dome + cone shade (centered around z=0 at bulb height)
     bpy.ops.mesh.primitive_cone_add(vertices=28, radius1=0.46, radius2=0.14, depth=0.28, location=(0, 0, 0.14))
     shade = bpy.context.active_object
     shade.name = "LampShade"
@@ -307,13 +424,11 @@ def build_cage_lamp():
     shade.data.materials.append(enamel_dark)
     shade_smooth(shade)
 
-    # Brass socket neck
     bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.075, depth=0.14, location=(0, 0, 0.30))
     cap = bpy.context.active_object
     cap.data.materials.append(brass)
     shade_smooth(cap)
 
-    # Industrial metal wire cage around bulb
     bpy.ops.mesh.primitive_torus_add(major_radius=0.16, minor_radius=0.007, location=(0, 0, -0.06))
     ring1 = bpy.context.active_object
     ring1.data.materials.append(brass)
@@ -327,9 +442,7 @@ def build_cage_lamp():
     for i in range(6):
         ang = (i * math.pi * 2) / 6
         bpy.ops.mesh.primitive_cylinder_add(
-            vertices=8,
-            radius=0.0055,
-            depth=0.24,
+            vertices=8, radius=0.0055, depth=0.24,
             location=(math.cos(ang) * 0.14, math.sin(ang) * 0.14, -0.05),
             rotation=(math.sin(ang) * 0.28, -math.cos(ang) * 0.28, 0)
         )
@@ -337,7 +450,6 @@ def build_cage_lamp():
         rib.data.materials.append(brass)
         shade_smooth(rib)
 
-    # Inner reflector ring
     bpy.ops.mesh.primitive_torus_add(major_radius=0.455, minor_radius=0.014, location=(0, 0, 0.005))
     rim = bpy.context.active_object
     rim.data.materials.append(enamel_inner)
@@ -346,339 +458,12 @@ def build_cage_lamp():
     export_asset("cage_lamp")
 
 
-# ─────────────────────────────────────────────────────────────
-# ORGANIC SCULPTED CHARACTERS (Blender 4.5 Subsurf + Modular Parts)
-# Coordinate convention:
-#   Blender (X, Y, Z) -> Three.js (X, Z, -Y)
-#   So building facing -Y in Blender faces +Z in Three.js!
-#   TorsoMesh origin = (0, 0, 0) at waist (matches bodyPivot)
-#   HeadMesh  origin = (0, 0, 0) at head center (matches headGroup)
-#   JawMesh   origin = (0, 0, 0) at jaw hinge (matches jawPivot)
-# ─────────────────────────────────────────────────────────────
-
-def build_organic_torso(spec, jacket_mat, shirt_mat, accent_mat, fur_mat):
-    scale = spec["torso_scale"]
-    parts = []
-
-    # Sculpted curved chest & waist (subdivided cube sculpted by proportions)
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.34))
-    chest = bpy.context.active_object
-    chest.scale = (0.24 * scale, 0.165 * scale, 0.31)
-    bpy.ops.object.transform_apply(scale=True)
-    add_subsurf(chest, 2)
-    chest.data.materials.append(jacket_mat)
-    parts.append(chest)
-
-    # Broad upper back / trapezius hump
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=12, radius=0.22 * scale, location=(0, 0.03, 0.50))
-    upper = bpy.context.active_object
-    upper.scale = (1.16, 0.82, 0.72)
-    bpy.ops.object.transform_apply(scale=True)
-    upper.data.materials.append(jacket_mat)
-    shade_smooth(upper)
-    parts.append(upper)
-
-    # Sculpted rounded shoulders
-    for side in (-1, 1):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=0.115 * scale, location=(side * 0.24 * scale, 0.0, 0.56))
-        sh = bpy.context.active_object
-        sh.scale = (1.05, 0.95, 1.0)
-        bpy.ops.object.transform_apply(scale=True)
-        sh.data.materials.append(jacket_mat)
-        shade_smooth(sh)
-        parts.append(sh)
-
-    # Open jacket lapels + shirt V + tie / apron
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.145 * scale, 0.43))
-    shirt = bpy.context.active_object
-    shirt.scale = (0.095 * scale, 0.04, 0.18)
-    bpy.ops.object.transform_apply(scale=True)
-    add_bevel(shirt, 0.01, 2)
-    shirt.data.materials.append(shirt_mat)
-    parts.append(shirt)
-
-    if spec["id"] == "bristle":
-        # Butcher apron bib across chest
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.165 * scale, 0.33))
-        apron = bpy.context.active_object
-        apron.scale = (0.17 * scale, 0.025, 0.24)
-        bpy.ops.object.transform_apply(scale=True)
-        add_bevel(apron, 0.008, 2)
-        apron.data.materials.append(accent_mat)
-        parts.append(apron)
-    else:
-        # Tie or scarf
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.165 * scale, 0.40))
-        tie = bpy.context.active_object
-        tie.scale = (0.028, 0.018, 0.16)
-        bpy.ops.object.transform_apply(scale=True)
-        add_bevel(tie, 0.006, 2)
-        tie.data.materials.append(accent_mat)
-        parts.append(tie)
-
-    for side in (-1, 1):
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * 0.095 * scale, -0.155 * scale, 0.45), rotation=(0, side * 0.24, 0))
-        lapel = bpy.context.active_object
-        lapel.scale = (0.048, 0.026, 0.16)
-        bpy.ops.object.transform_apply(scale=True)
-        add_bevel(lapel, 0.008, 2)
-        lapel.data.materials.append(jacket_mat)
-        parts.append(lapel)
-
-    # Raised noir jacket collar wrapping around neck
-    bpy.ops.mesh.primitive_torus_add(major_radius=0.135 * scale, minor_radius=0.032, location=(0, 0.01, 0.62))
-    collar = bpy.context.active_object
-    collar.scale = (1.05, 0.95, 1.35)
-    bpy.ops.object.transform_apply(scale=True)
-    collar.data.materials.append(accent_mat if spec["id"] == "scubby" else jacket_mat)
-    shade_smooth(collar)
-    parts.append(collar)
-
-    # Furry chest tuft peeking at V-neck
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.065, location=(0, -0.13 * scale, 0.59))
-    tuft = bpy.context.active_object
-    tuft.data.materials.append(fur_mat)
-    shade_smooth(tuft)
-    parts.append(tuft)
-
-    return join_objects(parts, "TorsoMesh", origin=(0, 0, 0))
-
-
-def build_character(spec):
-    clear_scene()
-    fur_mat = make_pbr_mat("FurMat", spec["fur"], roughness=0.86, metallic=0.02)
-    fur_dark = make_pbr_mat("FurDarkMat", tuple(max(0.02, c * 0.55) for c in spec["fur"]), roughness=0.88, metallic=0.02)
-    snout_mat = make_pbr_mat("SnoutMat", spec["snout"], roughness=0.78, metallic=0.03)
-    jacket_mat = make_pbr_mat("JacketMat", spec["jacket"], roughness=0.58, metallic=0.14)
-    shirt_mat = make_pbr_mat("ShirtMat", (0.82, 0.77, 0.69), roughness=0.85, metallic=0.02)
-    accent_mat = make_pbr_mat("AccentMat", spec["accent"], roughness=0.48, metallic=0.22)
-    dark_mat = make_pbr_mat("DarkDetailMat", (0.05, 0.04, 0.04), roughness=0.28, metallic=0.18)
-    horn_mat = make_pbr_mat("HornMat", (0.86, 0.80, 0.68), roughness=0.38, metallic=0.05)
-    brass_mat = make_pbr_mat("BrassRingMat", (0.82, 0.58, 0.18), roughness=0.22, metallic=0.94)
-
-    # 1. TORSO
-    build_organic_torso(spec, jacket_mat, shirt_mat, accent_mat, fur_mat)
-
-    # 2. ORGANIC SCULPTED HEAD (centered at (0,0,0), facing -Y in Blender -> +Z in Three.js!)
-    head_parts = []
-    cid = spec["id"]
-
-    # Base cranium with Subsurf organic curvature
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0.01, 0.02))
-    cran = bpy.context.active_object
-    if cid == "toar":
-        cran.scale = (0.175, 0.165, 0.17)
-    elif cid == "foxy":
-        cran.scale = (0.155, 0.155, 0.155)
-    elif cid == "bristle":
-        cran.scale = (0.175, 0.16, 0.165)
-    else:
-        cran.scale = (0.155, 0.165, 0.16)
-    bpy.ops.object.transform_apply(scale=True)
-    add_subsurf(cran, 2)
-    cran.data.materials.append(fur_mat)
-    head_parts.append(cran)
-
-    # Sculpted fur cheek tufts / cheekbones
-    for side in (-1, 1):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=0.092, location=(side * 0.125, -0.055, -0.03))
-        cheek = bpy.context.active_object
-        cheek.scale = (1.15 if cid == "foxy" else 1.0, 0.9, 0.82)
-        bpy.ops.object.transform_apply(scale=True)
-        cheek.data.materials.append(snout_mat if cid == "foxy" else fur_mat)
-        shade_smooth(cheek)
-        head_parts.append(cheek)
-
-    # Deep recessed noir eye sockets
-    for side in (-1, 1):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=10, radius=0.048, location=(side * 0.076, -0.138, 0.036))
-        sock = bpy.context.active_object
-        sock.data.materials.append(dark_mat)
-        shade_smooth(sock)
-        head_parts.append(sock)
-
-    # Species-specific organic snout, nose & ears/horns
-    if cid == "foxy":
-        # Sleek tapered fox muzzle
-        bpy.ops.mesh.primitive_cone_add(vertices=16, radius1=0.082, radius2=0.026, depth=0.22, location=(0, -0.21, -0.022), rotation=(math.pi / 2, 0, 0))
-        muzzle = bpy.context.active_object
-        add_subsurf(muzzle, 1)
-        muzzle.data.materials.append(snout_mat)
-        head_parts.append(muzzle)
-
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.025, location=(0, -0.325, -0.015))
-        nose = bpy.context.active_object
-        nose.data.materials.append(dark_mat)
-        shade_smooth(nose)
-        head_parts.append(nose)
-
-        # Tall sculpted fox ears with dark tips + inner pink/light ear
-        for side in (-1, 1):
-            bpy.ops.mesh.primitive_cone_add(vertices=12, radius1=0.074, radius2=0.012, depth=0.26, location=(side * 0.115, 0.01, 0.22), rotation=(0.12, side * 0.22, 0))
-            ear = bpy.context.active_object
-            ear.scale = (0.85, 0.55, 1.0)
-            bpy.ops.object.transform_apply(scale=True)
-            ear.data.materials.append(fur_mat)
-            shade_smooth(ear)
-            head_parts.append(ear)
-
-            bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=0.036, radius2=0.008, depth=0.10, location=(side * 0.135, 0.005, 0.305), rotation=(0.12, side * 0.22, 0))
-            tip = bpy.context.active_object
-            tip.data.materials.append(dark_mat)
-            shade_smooth(tip)
-            head_parts.append(tip)
-
-    elif cid == "bristle":
-        # Sculpted boar/pig flat snout with flared rim + nostrils + tusks!
-        bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=0.084, depth=0.12, location=(0, -0.195, -0.022), rotation=(math.pi / 2, 0, 0))
-        snout = bpy.context.active_object
-        add_bevel(snout, 0.016, 2)
-        snout.data.materials.append(snout_mat)
-        head_parts.append(snout)
-
-        for side in (-1, 1):
-            bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=8, radius=0.02, location=(side * 0.032, -0.258, -0.022))
-            nost = bpy.context.active_object
-            nost.scale = (0.85, 0.6, 1.15)
-            bpy.ops.object.transform_apply(scale=True)
-            nost.data.materials.append(dark_mat)
-            head_parts.append(nost)
-
-            # Droopy heavy pig ears
-            bpy.ops.mesh.primitive_cube_add(size=1, location=(side * 0.185, -0.03, 0.105), rotation=(-0.35, side * 0.52, side * 0.15))
-            ear = bpy.context.active_object
-            ear.scale = (0.068, 0.045, 0.022)
-            bpy.ops.object.transform_apply(scale=True)
-            add_subsurf(ear, 2)
-            ear.data.materials.append(fur_mat)
-            head_parts.append(ear)
-
-    elif cid == "toar":
-        # Massive bull muzzle + curved multi-segment horns + brass septum ring
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.185, -0.035))
-        snout = bpy.context.active_object
-        snout.scale = (0.115, 0.09, 0.072)
-        bpy.ops.object.transform_apply(scale=True)
-        add_subsurf(snout, 2)
-        snout.data.materials.append(snout_mat)
-        head_parts.append(snout)
-
-        bpy.ops.mesh.primitive_torus_add(major_radius=0.036, minor_radius=0.0085, location=(0, -0.275, -0.072), rotation=(math.pi / 2, 0, 0))
-        ring = bpy.context.active_object
-        ring.data.materials.append(brass_mat)
-        shade_smooth(ring)
-        head_parts.append(ring)
-
-        # Curved 2-segment horns sweeping outward then forward-upward
-        for side in (-1, 1):
-            bpy.ops.mesh.primitive_cone_add(vertices=14, radius1=0.048, radius2=0.032, depth=0.16, location=(side * 0.21, -0.01, 0.12), rotation=(0.1, side * 1.15, 0))
-            h1 = bpy.context.active_object
-            h1.data.materials.append(horn_mat)
-            shade_smooth(h1)
-            head_parts.append(h1)
-
-            bpy.ops.mesh.primitive_cone_add(vertices=14, radius1=0.032, radius2=0.008, depth=0.17, location=(side * 0.30, -0.06, 0.20), rotation=(-0.45, side * 0.32, 0))
-            h2 = bpy.context.active_object
-            h2.data.materials.append(horn_mat)
-            shade_smooth(h2)
-            head_parts.append(h2)
-
-    else:
-        # Scubby: rugged watchdog snout, wet black nose, floppy leather-dark ears
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.195, -0.025))
-        snout = bpy.context.active_object
-        snout.scale = (0.08, 0.10, 0.056)
-        bpy.ops.object.transform_apply(scale=True)
-        add_subsurf(snout, 2)
-        snout.data.materials.append(snout_mat)
-        head_parts.append(snout)
-
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=10, radius=0.034, location=(0, -0.295, 0.004))
-        nose = bpy.context.active_object
-        nose.scale = (1.15, 0.85, 0.85)
-        bpy.ops.object.transform_apply(scale=True)
-        nose.data.materials.append(dark_mat)
-        shade_smooth(nose)
-        head_parts.append(nose)
-
-        for side in (-1, 1):
-            bpy.ops.mesh.primitive_cube_add(size=1, location=(side * 0.185, 0.01, 0.015), rotation=(0.08, side * -0.28, 0))
-            ear = bpy.context.active_object
-            ear.scale = (0.034, 0.052, 0.115)
-            bpy.ops.object.transform_apply(scale=True)
-            add_subsurf(ear, 2)
-            ear.data.materials.append(fur_dark)
-            head_parts.append(ear)
-
-    join_objects(head_parts, "HeadMesh", origin=(0, 0, 0))
-
-    # 3. SCULPTED ARTICULATED JAW (pivots at (0,0,0) -> mounted in jawPivot!)
-    jaw_parts = []
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.085, -0.012))
-    jaw = bpy.context.active_object
-    jaw.scale = (0.072 if cid != "toar" else 0.095, 0.085, 0.028)
-    bpy.ops.object.transform_apply(scale=True)
-    add_subsurf(jaw, 2)
-    jaw.data.materials.append(snout_mat)
-    jaw_parts.append(jaw)
-
-    if cid == "bristle":
-        # Two curved boar tusks poking up from jaw!
-        for side in (-1, 1):
-            bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=0.012, radius2=0.003, depth=0.055, location=(side * 0.062, -0.14, 0.02), rotation=(-0.25, side * -0.25, 0))
-            tusk = bpy.context.active_object
-            tusk.data.materials.append(horn_mat)
-            shade_smooth(tusk)
-            jaw_parts.append(tusk)
-
-    join_objects(jaw_parts, "JawMesh", origin=(0, 0, 0))
-
-    export_asset(cid)
-
-
-CHARACTER_SPECS = [
-    {
-        "id": "scubby",
-        "torso_scale": 1.02,
-        "fur": (0.42, 0.29, 0.18),
-        "snout": (0.64, 0.50, 0.35),
-        "jacket": (0.10, 0.11, 0.13),
-        "accent": (0.48, 0.07, 0.07),
-    },
-    {
-        "id": "foxy",
-        "torso_scale": 0.88,
-        "fur": (0.58, 0.18, 0.08),
-        "snout": (0.85, 0.74, 0.62),
-        "jacket": (0.08, 0.06, 0.11),
-        "accent": (0.36, 0.08, 0.52),
-    },
-    {
-        "id": "bristle",
-        "torso_scale": 1.16,
-        "fur": (0.76, 0.50, 0.46),
-        "snout": (0.82, 0.58, 0.54),
-        "jacket": (0.16, 0.12, 0.11),
-        "accent": (0.34, 0.08, 0.08),
-    },
-    {
-        "id": "toar",
-        "torso_scale": 1.22,
-        "fur": (0.14, 0.11, 0.10),
-        "snout": (0.26, 0.21, 0.18),
-        "jacket": (0.20, 0.06, 0.08),
-        "accent": (0.72, 0.38, 0.06),
-    },
-]
-
-
 def build_dice_cup():
     clear_scene()
     leather = make_pbr_mat("CupLeather", (0.20, 0.09, 0.06), roughness=0.58, metallic=0.06)
     felt_inner = make_pbr_mat("CupFeltInner", (0.09, 0.22, 0.14), roughness=0.95, metallic=0.0)
     brass = make_pbr_mat("CupBrassRim", (0.68, 0.50, 0.18), roughness=0.28, metallic=0.92)
 
-    # Inverted leather dice shaker cup sitting upside-down on the table (z=0 at rim, z=0.145 at top)
     bpy.ops.mesh.primitive_cone_add(vertices=24, radius1=0.072, radius2=0.056, depth=0.145, location=(0, 0, 0.0725))
     cup = bpy.context.active_object
     cup.name = "DiceCupBody"
@@ -687,7 +472,6 @@ def build_dice_cup():
     cup.data.materials.append(leather)
     shade_smooth(cup)
 
-    # Brass decorative rings near rim & base
     bpy.ops.mesh.primitive_torus_add(major_radius=0.073, minor_radius=0.0045, location=(0, 0, 0.012))
     rim1 = bpy.context.active_object
     rim1.data.materials.append(brass)
@@ -698,7 +482,6 @@ def build_dice_cup():
     rim2.data.materials.append(brass)
     shade_smooth(rim2)
 
-    # Top leather cap
     bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.056, depth=0.008, location=(0, 0, 0.144))
     cap = bpy.context.active_object
     cap.data.materials.append(felt_inner)
@@ -711,18 +494,12 @@ def build_poison_vial():
     clear_scene()
     glass = make_pbr_mat("PoisonGlass", (0.85, 0.96, 0.88), roughness=0.08, metallic=0.06, alpha=0.35)
     toxic = make_pbr_mat(
-        "ToxicLiquid",
-        (0.10, 0.92, 0.25),
-        roughness=0.14,
-        metallic=0.0,
-        alpha=0.92,
-        emission=(0.12, 1.0, 0.28),
-        emission_strength=2.8,
+        "ToxicLiquid", (0.10, 0.92, 0.25), roughness=0.14, metallic=0.0, alpha=0.92,
+        emission=(0.12, 1.0, 0.28), emission_strength=2.8
     )
     cork = make_pbr_mat("PoisonCork", (0.45, 0.30, 0.16), roughness=0.92, metallic=0.0)
     label = make_pbr_mat("PoisonLabel", (0.14, 0.12, 0.10), roughness=0.8, metallic=0.05)
 
-    # Apothecary bulbous vial body
     bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=14, radius=0.036, location=(0, 0, 0.036))
     bulb = bpy.context.active_object
     bulb.name = "VialGlass"
@@ -731,7 +508,6 @@ def build_poison_vial():
     bulb.data.materials.append(glass)
     shade_smooth(bulb)
 
-    # Glowing emerald poison liquid inside
     bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=12, radius=0.030, location=(0, 0, 0.032))
     liq = bpy.context.active_object
     liq.name = "PoisonLiquid"
@@ -740,7 +516,6 @@ def build_poison_vial():
     liq.data.materials.append(toxic)
     shade_smooth(liq)
 
-    # Narrow neck + lip
     bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.013, depth=0.042, location=(0, 0, 0.085))
     neck = bpy.context.active_object
     neck.data.materials.append(glass)
@@ -751,19 +526,568 @@ def build_poison_vial():
     lip.data.materials.append(glass)
     shade_smooth(lip)
 
-    # Cork stopper
     bpy.ops.mesh.primitive_cone_add(vertices=14, radius1=0.010, radius2=0.013, depth=0.022, location=(0, 0, 0.114))
     stopper = bpy.context.active_object
     stopper.data.materials.append(cork)
     shade_smooth(stopper)
 
-    # Dark poison band around waist
     bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=0.0365, depth=0.018, location=(0, 0, 0.038))
     band = bpy.context.active_object
     band.data.materials.append(label)
     shade_smooth(band)
 
     export_asset("poison_vial")
+
+
+# ─────────────────────────────────────────────────────────────
+# VOXEL-SCULPTED ORGANIC CHARACTERS (FAITHFUL TO LIAR'S BAR!)
+#
+# Coordinate convention:
+#   Blender (X, Y, Z) -> Three.js (X, Z, -Y)
+#   Facing -Y in Blender faces +Z in Three.js!
+#   TorsoMesh origin = (0, 0, 0) at waist (matches bodyPivot)
+#   HeadMesh  origin = (0, 0, 0) at skull center (matches headGroup)
+#   JawMesh   origin = (0, 0, 0) at jaw hinge (matches jawPivot)
+#   LeftUpperArmMesh / RightUpperArmMesh / Forearms sculpted organically!
+# ─────────────────────────────────────────────────────────────
+
+def build_anatomical_torso(style, cloth_mat, fur_mat, trim_mat, metal_mat, accent_mat):
+    """
+    Creates ONE seamless voxel-sculpted anatomical torso (ribcage, pectorals, trapezius,
+    clavicles, waist, belly/bust) with high-contrast, faithful Liar's Bar clothing details!
+    """
+    blocks = []
+
+    if style == "foxy":
+        # Slender hourglass feminine silhouette in tight black gothic dress
+        blocks.append(add_ellipsoid((0, 0.01, 0.14), (0.145, 0.11, 0.16)))     # hips/pelvis
+        blocks.append(add_ellipsoid((0, 0.01, 0.29), (0.116, 0.092, 0.14)))    # narrow waist
+        blocks.append(add_ellipsoid((0, -0.01, 0.45), (0.155, 0.12, 0.145)))   # ribcage
+        blocks.append(add_ellipsoid((-0.06, -0.09, 0.45), (0.066, 0.068, 0.064)))  # bust L
+        blocks.append(add_ellipsoid((0.06, -0.09, 0.45), (0.066, 0.068, 0.064)))   # bust R
+        blocks.append(add_ellipsoid((0, 0.02, 0.55), (0.168, 0.09, 0.072)))    # slender shoulders
+        torso_main = voxel_sculpt_fuse(blocks, "TorsoBase", cloth_mat, voxel_size=0.012, smooth_iters=8, decimate_ratio=0.22)
+
+        extras = [torso_main]
+        # Fluffy cream-white fox chest fur & seamless cream neck (no red neck gap!)
+        chest_fur = voxel_sculpt_fuse([
+            add_ellipsoid((0, -0.065, 0.555), (0.098, 0.075, 0.078)),
+            add_ellipsoid((0, -0.01, 0.655), (0.060, 0.060, 0.095)),
+            add_ellipsoid((0, -0.09, 0.515), (0.055, 0.055, 0.048)),
+        ], "ChestFur", trim_mat, voxel_size=0.011, smooth_iters=6, decimate_ratio=0.24)
+        extras.append(chest_fur)
+
+        # Gothic black velvet choker around neck
+        bpy.ops.mesh.primitive_torus_add(
+            major_segments=20, minor_segments=7,
+            major_radius=0.064, minor_radius=0.011, location=(0, -0.008, 0.64)
+        )
+        choker = bpy.context.active_object
+        choker.data.materials.append(cloth_mat)
+        extras.append(choker)
+
+        # Iconic silver cross necklace clearly in front of the chest (no clipping!)
+        c_v = add_box((0, -0.152, 0.525), (0.014, 0.010, 0.078), subsurf=0)
+        c_h = add_box((0, -0.152, 0.546), (0.050, 0.010, 0.014), subsurf=0)
+        chain = add_tube_curve([
+            (-0.055, -0.04, 0.635, 0.004),
+            (-0.045, -0.125, 0.59, 0.004),
+            (0.0, -0.148, 0.562, 0.004),
+            (0.045, -0.125, 0.59, 0.004),
+            (0.055, -0.04, 0.635, 0.004),
+        ], "CrossChain", metal_mat, res_u=8, bevel_res=4, fill_caps=False)
+        for p in (c_v, c_h):
+            p.data.materials.append(metal_mat)
+            extras.append(p)
+        extras.append(chain)
+
+        return join_objects(extras, "TorsoMesh", origin=(0, 0, 0))
+
+    elif style == "bristle":
+        # Heavy barrel-chested butcher pig in tight worn white tee + dark leather butcher apron!
+        blocks.append(add_ellipsoid((0, -0.04, 0.22), (0.245, 0.21, 0.22)))    # heavy belly
+        blocks.append(add_ellipsoid((0, -0.02, 0.43), (0.25, 0.19, 0.20)))     # broad barrel chest
+        blocks.append(add_ellipsoid((0, 0.04, 0.56), (0.23, 0.145, 0.125)))    # hunched upper back
+        blocks.append(add_ellipsoid((0, -0.01, 0.64), (0.125, 0.115, 0.09)))   # thick pig neck base
+        torso_main = voxel_sculpt_fuse(blocks, "TorsoBase", cloth_mat, voxel_size=0.014, smooth_iters=8, decimate_ratio=0.20)
+
+        extras = [torso_main]
+        # Iconic dark crimson-brown butcher apron + sturdy shoulder straps over the white tee!
+        apron_front = voxel_sculpt_fuse([
+            add_ellipsoid((0, -0.175, 0.24), (0.195, 0.085, 0.22)),
+            add_ellipsoid((0, -0.165, 0.43), (0.155, 0.075, 0.13)),
+        ], "ButcherApron", accent_mat, voxel_size=0.013, smooth_iters=6, decimate_ratio=0.22)
+        extras.append(apron_front)
+
+        # Apron straps looping over shoulders & neck
+        for side in (-1, 1):
+            strap = add_tube_curve([
+                (side * 0.11, -0.215, 0.48, 0.016),
+                (side * 0.115, -0.14, 0.59, 0.016),
+                (side * 0.095, -0.01, 0.65, 0.016),
+                (side * 0.11, 0.12, 0.58, 0.016),
+            ], f"ApronStrap_{side}", trim_mat, res_u=8, bevel_res=4)
+            extras.append(strap)
+
+        # Heavy dark belt cinching the butcher apron at waist
+        bpy.ops.mesh.primitive_torus_add(
+            major_segments=22, minor_segments=7,
+            major_radius=0.238, minor_radius=0.022, location=(0, -0.035, 0.14)
+        )
+        belt = bpy.context.active_object
+        belt.data.materials.append(trim_mat)
+        extras.append(belt)
+
+        return join_objects(extras, "TorsoMesh", origin=(0, 0, 0))
+
+    elif style == "toar":
+        # Massive hulking muscular water buffalo in fitted black bouncer shirt + cognac leather suspenders & collar!
+        blocks.append(add_ellipsoid((0, 0.0, 0.17), (0.205, 0.155, 0.18)))     # strong waist
+        blocks.append(add_ellipsoid((0, -0.02, 0.42), (0.26, 0.185, 0.205)))   # huge V-taper chest
+        blocks.append(add_ellipsoid((-0.105, -0.13, 0.45), (0.12, 0.085, 0.095))) # pec L
+        blocks.append(add_ellipsoid((0.105, -0.13, 0.45), (0.12, 0.085, 0.095)))  # pec R
+        blocks.append(add_ellipsoid((0, 0.05, 0.58), (0.225, 0.15, 0.14)))     # massive buffalo traps/hump
+        blocks.append(add_ellipsoid((0, -0.01, 0.67), (0.128, 0.122, 0.10)))   # thick bull neck
+        torso_main = voxel_sculpt_fuse(blocks, "TorsoBase", cloth_mat, voxel_size=0.014, smooth_iters=8, decimate_ratio=0.20)
+
+        extras = [torso_main]
+        # Exposed muscular fur chest V-cut & neck so head seamlessly matches torso!
+        neck_fur = voxel_sculpt_fuse([
+            add_ellipsoid((0, -0.02, 0.69), (0.116, 0.110, 0.095)),
+            add_ellipsoid((0, -0.105, 0.58), (0.062, 0.048, 0.056)),
+        ], "BullNeckFur", fur_mat, voxel_size=0.012, smooth_iters=5, decimate_ratio=0.24)
+        extras.append(neck_fur)
+
+        # Open bouncer shirt collar lapels (adds huge silhouette readability!)
+        for side in (-1, 1):
+            lapel = add_box((side * 0.092, -0.165, 0.568), (0.060, 0.020, 0.125), rot=(0.24, side * -0.25, side * -0.42), subsurf=1)
+            lapel.data.materials.append(accent_mat)
+            extras.append(lapel)
+
+            # Cognac leather bouncer suspenders running cleanly OUTSIDE the pectorals down to the belt!
+            susp = add_tube_curve([
+                (side * 0.125, -0.215, 0.08, 0.018),
+                (side * 0.145, -0.238, 0.34, 0.018),
+                (side * 0.148, -0.238, 0.46, 0.018),
+                (side * 0.145, -0.155, 0.61, 0.018),
+                (side * 0.13, 0.08, 0.635, 0.018),
+                (side * 0.11, 0.195, 0.10, 0.018),
+            ], f"Suspender_{side}", trim_mat, res_u=12, bevel_res=4)
+            extras.append(susp)
+
+        # Heavy leather belt + gleaming brass buckle
+        bpy.ops.mesh.primitive_torus_add(
+            major_segments=22, minor_segments=7,
+            major_radius=0.205, minor_radius=0.024, location=(0, -0.01, 0.08)
+        )
+        belt = bpy.context.active_object
+        belt.data.materials.append(trim_mat)
+        extras.append(belt)
+
+        buckle = add_box((0, -0.22, 0.08), (0.074, 0.022, 0.052), subsurf=0)
+        buckle.data.materials.append(metal_mat)
+        extras.append(buckle)
+
+        return join_objects(extras, "TorsoMesh", origin=(0, 0, 0))
+
+    else:
+        # Scubby: rugged watchdog in sleeveless black tank top + warm brown furry shoulders + chunky gold chain ON TOP of chest!
+        blocks.append(add_ellipsoid((0, 0.0, 0.17), (0.175, 0.13, 0.17)))      # waist
+        blocks.append(add_ellipsoid((0, -0.01, 0.40), (0.215, 0.15, 0.19)))    # athletic ribcage
+        blocks.append(add_ellipsoid((-0.08, -0.095, 0.45), (0.09, 0.07, 0.08))) # pec L
+        blocks.append(add_ellipsoid((0.08, -0.095, 0.45), (0.09, 0.07, 0.08)))  # pec R
+        blocks.append(add_ellipsoid((0, 0.035, 0.55), (0.195, 0.115, 0.095)))  # traps
+        torso_main = voxel_sculpt_fuse(blocks, "TorsoBase", cloth_mat, voxel_size=0.012, smooth_iters=8, decimate_ratio=0.22)
+
+        # Exposed furry neck & upper delts/collarbones (sleeveless tank top look!)
+        fur_shoulders = voxel_sculpt_fuse([
+            add_ellipsoid((0, -0.015, 0.635), (0.095, 0.092, 0.098)),
+            add_ellipsoid((0, -0.09, 0.57), (0.095, 0.07, 0.06)),
+            add_ellipsoid((-0.185, 0.0, 0.545), (0.085, 0.082, 0.082)),
+            add_ellipsoid((0.185, 0.0, 0.545), (0.085, 0.082, 0.082)),
+        ], "FurShoulders", fur_mat, voxel_size=0.011, smooth_iters=6, decimate_ratio=0.24)
+
+        # Tank top collar & shoulder hem trim (subtle dark gray piping for crisp silhouette contrast!)
+        tank_hem = add_tube_curve([
+            (-0.125, -0.04, 0.60, 0.012),
+            (-0.085, -0.145, 0.54, 0.012),
+            (0.0, -0.165, 0.515, 0.012),
+            (0.085, -0.145, 0.54, 0.012),
+            (0.125, -0.04, 0.60, 0.012),
+        ], "TankHem", accent_mat, res_u=10, bevel_res=4, fill_caps=False)
+
+        # Iconic Scubby chunky gold chain sitting COMPLETELY OUTSIDE the chest (zero clipping!)
+        gold_chain = add_tube_curve([
+            (-0.11, 0.04, 0.60, 0.013),
+            (-0.125, -0.085, 0.57, 0.014),
+            (-0.085, -0.185, 0.49, 0.015),
+            (0.0, -0.205, 0.455, 0.016),
+            (0.085, -0.185, 0.49, 0.015),
+            (0.125, -0.085, 0.57, 0.014),
+            (0.11, 0.04, 0.60, 0.013),
+        ], "GoldChain", metal_mat, res_u=14, bevel_res=5, fill_caps=False)
+
+        # Gold dog-tag pendant hanging cleanly at bottom of chain!
+        tag = add_box((0, -0.212, 0.415), (0.036, 0.010, 0.052), rot=(-0.15, 0, 0), subsurf=0)
+        tag.data.materials.append(metal_mat)
+
+        return join_objects([torso_main, fur_shoulders, tank_hem, gold_chain, tag], "TorsoMesh", origin=(0, 0, 0))
+
+
+def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, brass_mat, hair_mat):
+    """
+    Voxel-sculpts an anatomically faithful, menacing noir animal HeadMesh + JawMesh
+    with real carved orbital sockets, heavy brow ridges, inner ear cavities, NURBS horns, and species markings!
+    """
+    if style == "scubby":
+        # Rottweiler / Tough Watchdog: strong square canine head, warm tan muzzle & eyebrow spots, upright guard-dog ears
+        base_blocks = [
+            add_ellipsoid((0, 0.02, 0.03), (0.135, 0.15, 0.142)),              # canine cranium
+            add_ellipsoid((0, -0.065, 0.088), (0.122, 0.075, 0.052)),          # heavy angry brow ridge
+            add_ellipsoid((-0.095, -0.045, -0.028), (0.072, 0.078, 0.072)),    # cheek L
+            add_ellipsoid((0.095, -0.045, -0.028), (0.072, 0.078, 0.072)),     # cheek R
+            add_ellipsoid((0, -0.17, -0.015), (0.075, 0.115, 0.056)),          # square dog snout bridge
+            add_ellipsoid((-0.045, -0.21, -0.036), (0.044, 0.062, 0.038)),     # upper lip L
+            add_ellipsoid((0.045, -0.21, -0.036), (0.044, 0.062, 0.038)),      # upper lip R
+            # Upright pointed Rottweiler ears fused into skull
+            add_cyl((-0.105, 0.025, 0.195), 0.055, 0.012, 0.175, rot=(0.14, -0.22, 0.14)),
+            add_cyl((0.105, 0.025, 0.195), 0.055, 0.012, 0.175, rot=(0.14, 0.22, -0.14)),
+        ]
+        cutters = [
+            add_ellipsoid((side * 0.062, -0.135, 0.032), (0.040, 0.044, 0.032))
+            for side in (-1, 1)
+        ]
+        head_main = voxel_sculpt_fuse(
+            base_blocks, "HeadBase", fur_mat,
+            voxel_size=0.0105, smooth_iters=8, decimate_ratio=0.22, cutters=cutters
+        )
+
+        extras = [head_main]
+        # Rottweiler tan eyebrow dots + subtle inner ear depth + tan muzzle wrap
+        for side in (-1, 1):
+            spot = add_ellipsoid((side * 0.056, -0.132, 0.082), (0.024, 0.014, 0.016))
+            spot.data.materials.append(snout_mat)
+            extras.append(spot)
+
+            inner_ear = add_cyl((side * 0.105, -0.005, 0.19), 0.032, 0.007, 0.135, rot=(0.14, side * 0.22, side * -0.14), verts=10)
+            inner_ear.data.materials.append(dark_mat)
+            extras.append(inner_ear)
+
+        # Tan muzzle flews smoothly integrated (NOT sticking out like floating fangs!)
+        tan_muzzle = voxel_sculpt_fuse([
+            add_ellipsoid((0, -0.195, -0.042), (0.072, 0.072, 0.032)),
+        ], "TanMuzzle", snout_mat, voxel_size=0.009, smooth_iters=5, decimate_ratio=0.28)
+        extras.append(tan_muzzle)
+
+        nose = add_ellipsoid((0, -0.282, 0.002), (0.036, 0.024, 0.024), segs=12)
+        nose.data.materials.append(dark_mat)
+        extras.append(nose)
+        head_final = join_objects(extras, "HeadMesh", origin=(0, 0, 0))
+
+        jaw_final = voxel_sculpt_fuse([
+            add_ellipsoid((0, -0.105, -0.015), (0.060, 0.10, 0.030)),
+            add_ellipsoid((0, -0.175, -0.018), (0.044, 0.044, 0.022)),
+        ], "JawMesh", snout_mat, voxel_size=0.009, smooth_iters=5, decimate_ratio=0.28)
+        return head_final, jaw_final
+
+    elif style == "foxy":
+        # Sleek Gothic Red Fox Vixen: sharp diamond-shaped fox head, cream cheek ruffs, slender tapered muzzle, tall dark-tipped ears
+        base_blocks = [
+            add_ellipsoid((0, 0.02, 0.025), (0.120, 0.132, 0.125)),            # sleek fox cranium
+            add_ellipsoid((-0.112, -0.02, -0.022), (0.085, 0.062, 0.048), rot=(0, 0, 0.35)),
+            add_ellipsoid((0.112, -0.02, -0.022), (0.085, 0.062, 0.048), rot=(0, 0, -0.35)),
+            add_ellipsoid((0, -0.055, 0.072), (0.098, 0.064, 0.040)),          # elegant fox brow
+            add_cyl((0, -0.188, -0.018), 0.066, 0.022, 0.205, rot=(math.pi / 2 + 0.08, 0, 0)),
+            # Tall pointed fox ears
+            add_cyl((-0.095, 0.02, 0.215), 0.060, 0.008, 0.225, rot=(0.1, -0.25, 0.1)),
+            add_cyl((0.095, 0.02, 0.215), 0.060, 0.008, 0.225, rot=(0.1, 0.25, -0.1)),
+        ]
+        cutters = [
+            add_ellipsoid((side * 0.056, -0.122, 0.028), (0.036, 0.040, 0.030))
+            for side in (-1, 1)
+        ]
+        head_main = voxel_sculpt_fuse(
+            base_blocks, "HeadBase", fur_mat,
+            voxel_size=0.0105, smooth_iters=8, decimate_ratio=0.22, cutters=cutters
+        )
+
+        extras = [head_main]
+        for side in (-1, 1):
+            ruff = add_ellipsoid((side * 0.108, -0.035, -0.045), (0.074, 0.050, 0.035), rot=(0, 0, side * -0.3), segs=12)
+            ruff.data.materials.append(snout_mat)
+            extras.append(ruff)
+
+            tip = add_cyl((side * 0.118, 0.01, 0.285), 0.032, 0.007, 0.098, rot=(0.1, side * 0.25, side * -0.1), verts=10)
+            tip.data.materials.append(dark_mat)
+            extras.append(tip)
+
+            inner_ear = add_cyl((side * 0.094, -0.01, 0.20), 0.035, 0.006, 0.16, rot=(0.1, side * 0.25, side * -0.1), verts=10)
+            inner_ear.data.materials.append(snout_mat)
+            extras.append(inner_ear)
+
+        # Sleek dark gothic hair bang swept across forehead
+        fringe = voxel_sculpt_fuse([
+            add_ellipsoid((-0.045, -0.082, 0.115), (0.092, 0.062, 0.044), rot=(0.3, 0.25, -0.35)),
+            add_ellipsoid((0.055, -0.06, 0.122), (0.082, 0.072, 0.040), rot=(0.2, -0.2, 0.25)),
+        ], "GothFringe", hair_mat, voxel_size=0.010, smooth_iters=5, decimate_ratio=0.25)
+        extras.append(fringe)
+
+        nose = add_ellipsoid((0, -0.292, -0.008), (0.022, 0.020, 0.018), segs=12)
+        nose.data.materials.append(dark_mat)
+        extras.append(nose)
+
+        head_final = join_objects(extras, "HeadMesh", origin=(0, 0, 0))
+
+        jaw_final = voxel_sculpt_fuse([
+            add_ellipsoid((0, -0.105, -0.014), (0.048, 0.112, 0.024)),
+        ], "JawMesh", snout_mat, voxel_size=0.009, smooth_iters=5, decimate_ratio=0.28)
+        return head_final, jaw_final
+
+    elif style == "bristle":
+        # Heavy Butcher Pig: broad rosy jowls, angry furrowed brow, flared pig snout, LARGE drooping pig ears, heavy black beard!
+        base_blocks = [
+            add_ellipsoid((0, 0.02, 0.03), (0.152, 0.155, 0.148)),             # heavy pig skull
+            add_ellipsoid((-0.112, -0.04, -0.052), (0.086, 0.092, 0.082)),     # fleshy jowl L
+            add_ellipsoid((0.112, -0.04, -0.052), (0.086, 0.092, 0.082)),      # fleshy jowl R
+            add_ellipsoid((0, -0.07, 0.086), (0.135, 0.075, 0.050)),           # heavy angry pig brow
+            add_cyl((0, -0.185, -0.015), 0.076, 0.068, 0.135, rot=(math.pi / 2, 0, 0)), # distinct pig snout
+            # LARGE unmistakable drooping pig ears folding forward!
+            add_ellipsoid((-0.175, -0.02, 0.125), (0.095, 0.068, 0.026), rot=(-0.55, -0.52, 0.25)),
+            add_ellipsoid((0.175, -0.02, 0.125), (0.095, 0.068, 0.026), rot=(-0.55, 0.52, -0.25)),
+            add_ellipsoid((-0.225, -0.075, 0.075), (0.065, 0.052, 0.020), rot=(-0.85, -0.75, 0.15)),
+            add_ellipsoid((0.225, -0.075, 0.075), (0.065, 0.052, 0.020), rot=(-0.85, 0.75, -0.15)),
+        ]
+        cutters = [
+            add_ellipsoid((side * 0.066, -0.138, 0.034), (0.036, 0.040, 0.028))
+            for side in (-1, 1)
+        ]
+        head_main = voxel_sculpt_fuse(
+            base_blocks, "HeadBase", fur_mat,
+            voxel_size=0.011, smooth_iters=8, decimate_ratio=0.22, cutters=cutters
+        )
+
+        extras = [head_main]
+        # Distinct flat snout disc rim + deep dark nostrils!
+        bpy.ops.mesh.primitive_torus_add(
+            major_segments=18, minor_segments=7,
+            major_radius=0.056, minor_radius=0.012,
+            location=(0, -0.245, -0.015), rotation=(math.pi / 2, 0, 0)
+        )
+        snout_rim = bpy.context.active_object
+        snout_rim.data.materials.append(snout_mat)
+        extras.append(snout_rim)
+
+        for side in (-1, 1):
+            nost = add_ellipsoid((side * 0.026, -0.252, -0.015), (0.014, 0.012, 0.020), segs=10)
+            nost.data.materials.append(dark_mat)
+            extras.append(nost)
+
+        # Heavy black butcher beard & sideburns
+        beard_sides = voxel_sculpt_fuse([
+            add_ellipsoid((-0.115, -0.065, -0.075), (0.060, 0.080, 0.066)),
+            add_ellipsoid((0.115, -0.065, -0.075), (0.060, 0.080, 0.066)),
+            add_ellipsoid((0, -0.11, -0.075), (0.112, 0.062, 0.034)),
+        ], "BeardSides", hair_mat, voxel_size=0.010, smooth_iters=5, decimate_ratio=0.25)
+        extras.append(beard_sides)
+
+        head_final = join_objects(extras, "HeadMesh", origin=(0, 0, 0))
+
+        jaw_beard = voxel_sculpt_fuse([
+            add_ellipsoid((0, -0.09, -0.035), (0.102, 0.102, 0.056)),
+            add_ellipsoid((0, -0.145, -0.055), (0.070, 0.062, 0.045)),
+        ], "JawBeard", hair_mat, voxel_size=0.010, smooth_iters=5, decimate_ratio=0.25)
+
+        tusks = [jaw_beard]
+        for side in (-1, 1):
+            tusk = add_cyl((side * 0.062, -0.14, 0.014), 0.012, 0.003, 0.050, rot=(-0.22, side * -0.22, 0), verts=10)
+            tusk.data.materials.append(horn_mat)
+            tusks.append(tusk)
+        jaw_final = join_objects(tusks, "JawMesh", origin=(0, 0, 0))
+        return head_final, jaw_final
+
+    else:
+        # Toar: Massive Dark Espresso Water Buffalo — wide bovine head, huge CONTINUOUS NURBS curved horns, brass nose ring!
+        base_blocks = [
+            add_ellipsoid((0, 0.03, 0.04), (0.156, 0.162, 0.152)),             # broad bull skull
+            add_ellipsoid((0, -0.055, 0.105), (0.165, 0.095, 0.062)),          # massive overhanging horn boss & brow
+            add_ellipsoid((-0.112, -0.05, -0.03), (0.080, 0.082, 0.078)),      # bull cheek L
+            add_ellipsoid((0.112, -0.05, -0.03), (0.080, 0.082, 0.078)),       # bull cheek R
+            add_box((0, -0.185, -0.035), (0.185, 0.175, 0.120), subsurf=2),    # broad powerful bovine muzzle
+            # Broad low-set bull ears beneath horns
+            add_ellipsoid((-0.195, 0.015, 0.032), (0.082, 0.036, 0.030), rot=(0, 0.18, 0.12)),
+            add_ellipsoid((0.195, 0.015, 0.032), (0.082, 0.036, 0.030), rot=(0, -0.18, -0.12)),
+        ]
+        cutters = [
+            add_ellipsoid((side * 0.075, -0.135, 0.032), (0.040, 0.042, 0.030))
+            for side in (-1, 1)
+        ]
+        head_main = voxel_sculpt_fuse(
+            base_blocks, "HeadBase", fur_mat,
+            voxel_size=0.011, smooth_iters=8, decimate_ratio=0.22, cutters=cutters
+        )
+
+        extras = [head_main]
+        # Wide dark nostrils + heavy gleaming brass septum ring
+        for side in (-1, 1):
+            nost = add_ellipsoid((side * 0.050, -0.268, -0.032), (0.020, 0.016, 0.018), segs=10)
+            nost.data.materials.append(dark_mat)
+            extras.append(nost)
+
+        bpy.ops.mesh.primitive_torus_add(
+            major_segments=20, minor_segments=7,
+            major_radius=0.038, minor_radius=0.0085,
+            location=(0, -0.275, -0.078), rotation=(math.pi / 2, 0, 0)
+        )
+        ring = bpy.context.active_object
+        ring.data.materials.append(brass_mat)
+        extras.append(ring)
+
+        # Massive 100% CONTINUOUS sweeping water buffalo horns via NURBS curve (ZERO floating tips!)
+        for side in (-1, 1):
+            horn = add_tube_curve([
+                (side * 0.095, 0.02, 0.118, 0.056),
+                (side * 0.215, 0.01, 0.132, 0.044),
+                (side * 0.325, -0.045, 0.195, 0.030),
+                (side * 0.345, -0.115, 0.295, 0.016),
+                (side * 0.295, -0.145, 0.365, 0.004),
+            ], f"BuffaloHorn_{side}", horn_mat, res_u=12, bevel_res=6, fill_caps=True)
+            extras.append(horn)
+
+        head_final = join_objects(extras, "HeadMesh", origin=(0, 0, 0))
+
+        jaw_final = voxel_sculpt_fuse([
+            add_ellipsoid((0, -0.11, -0.022), (0.086, 0.112, 0.036)),
+            add_ellipsoid((0, -0.17, -0.026), (0.066, 0.052, 0.028)),
+        ], "JawMesh", snout_mat, voxel_size=0.010, smooth_iters=5, decimate_ratio=0.25)
+        return head_final, jaw_final
+
+
+def build_sculpted_arms(style, sleeve_mat, arm_fur_mat, glove_mat, tattoo_mat):
+    """
+    Creates 100% CONTINUOUS anatomical LeftArmMesh & RightArmMesh using NURBS curves
+    embedded 3cm into the shoulder socket -> elbow -> forearm -> sculpted hand + thumb!
+    Guaranteed ZERO air gaps or floating segments on any species!
+    """
+    thick = 1.18 if style == "toar" else 1.14 if style == "bristle" else 0.78 if style == "foxy" else 1.02
+    arms = []
+
+    for side, name in ((-1, "LeftArmMesh"), (1, "RightArmMesh")):
+        upper_mat = arm_fur_mat if style == "scubby" else sleeve_mat
+        fore_mat = glove_mat if style == "foxy" else arm_fur_mat if style in ("scubby", "bristle", "toar") else sleeve_mat
+
+        # Continuous upper arm from inside shoulder (-side*0.035) smoothly down & forward to elbow!
+        upper_curve = add_tube_curve([
+            (-side * 0.035, 0.005, 0.012, 0.068 * thick),
+            (side * 0.005, -0.015, -0.02, 0.064 * thick),
+            (side * 0.022, -0.085, -0.13, 0.056 * thick),
+            (side * 0.026, -0.165, -0.232, 0.050 * thick),
+        ], f"{name}_Upper", upper_mat, res_u=10, bevel_res=5, fill_caps=True)
+
+        # Continuous forearm overlapping cleanly inside the elbow -> reaching forward to table/cards!
+        fore_curve = add_tube_curve([
+            (side * 0.026, -0.155, -0.228, 0.049 * thick),
+            (side * 0.014, -0.265, -0.236, 0.044 * thick),
+            (-side * 0.018, -0.375, -0.234, 0.036 * thick),
+            (-side * 0.028, -0.435, -0.235, 0.038 * thick),
+        ], f"{name}_Fore", fore_mat, res_u=10, bevel_res=5, fill_caps=True)
+
+        # Sculpted palm + curled fingers + thumb fused cleanly at wrist end
+        hand_parts = [
+            add_ellipsoid((-side * 0.026, -0.425, -0.234), (0.040 * thick, 0.048, 0.028 * thick), segs=12),
+            add_ellipsoid((-side * 0.026, -0.468, -0.240), (0.035 * thick, 0.030, 0.022 * thick), segs=10),
+            add_ellipsoid((-side * 0.058, -0.425, -0.222), (0.016 * thick, 0.032, 0.016 * thick), rot=(0, 0, side * 0.45), segs=8),
+        ]
+        for hp in hand_parts:
+            hp.data.materials.append(arm_fur_mat if style == "foxy" else fore_mat)
+
+        parts = [upper_curve, fore_curve, *hand_parts]
+
+        # Scubby's iconic dark tattoo bands around his bare forearms!
+        if style == "scubby":
+            for ty in (-0.23, -0.29):
+                bpy.ops.mesh.primitive_torus_add(
+                    major_segments=14, minor_segments=6,
+                    major_radius=0.046 * thick, minor_radius=0.008,
+                    location=(side * 0.014, ty, -0.235), rotation=(math.pi / 2, 0, side * 0.14)
+                )
+                band = bpy.context.active_object
+                band.data.materials.append(tattoo_mat)
+                parts.append(band)
+
+        arm = join_objects(parts, name, origin=(0, 0, 0))
+        arms.append(arm)
+
+    return arms
+
+
+def build_character(spec):
+    clear_scene()
+    cid = spec["id"]
+
+    fur_mat = make_pbr_mat("FurMat", spec["fur"], roughness=0.84, metallic=0.02)
+    snout_mat = make_pbr_mat("SnoutMat", spec["snout"], roughness=0.78, metallic=0.02)
+    cloth_mat = make_pbr_mat("ClothMat", spec["cloth"], roughness=0.68, metallic=0.08)
+    trim_mat = make_pbr_mat("TrimMat", spec["trim"], roughness=0.72, metallic=0.06)
+    accent_mat = make_pbr_mat("AccentMat", spec["accent"], roughness=0.66, metallic=0.08)
+    hair_mat = make_pbr_mat("HairMat", spec["hair"], roughness=0.82, metallic=0.02)
+    dark_mat = make_pbr_mat("DarkDetailMat", (0.03, 0.03, 0.03), roughness=0.22, metallic=0.14)
+    horn_mat = make_pbr_mat("HornMat", (0.72, 0.66, 0.54), roughness=0.42, metallic=0.05)
+    metal_mat = make_pbr_mat("MetalAccMat", spec["metal"], roughness=0.20, metallic=0.95)
+    glove_mat = make_pbr_mat("GloveMat", (0.06, 0.05, 0.07), roughness=0.50, metallic=0.12)
+
+    build_anatomical_torso(cid, cloth_mat, fur_mat, trim_mat, metal_mat, accent_mat)
+    build_sculpted_head_and_jaw(cid, fur_mat, snout_mat, dark_mat, horn_mat, metal_mat, hair_mat)
+    build_sculpted_arms(cid, cloth_mat, fur_mat, glove_mat, dark_mat)
+
+    export_asset(cid)
+
+
+CHARACTER_SPECS = [
+    {
+        "id": "scubby",
+        # Rottweiler watchdog: dark warm-charcoal/brown fur so it contrasts clearly against the jet-black tank top + gold chain!
+        "fur": (0.20, 0.14, 0.11),
+        "snout": (0.64, 0.42, 0.23),
+        "cloth": (0.05, 0.05, 0.06),
+        "trim": (0.24, 0.14, 0.08),
+        "accent": (0.18, 0.17, 0.19),
+        "hair": (0.07, 0.06, 0.06),
+        "metal": (0.94, 0.72, 0.18),
+    },
+    {
+        "id": "foxy",
+        # Rich auburn-orange red fox, cream cheek ruffs & chest/neck, gothic black dress, silver cross!
+        "fur": (0.70, 0.22, 0.07),
+        "snout": (0.92, 0.85, 0.75),
+        "cloth": (0.05, 0.04, 0.06),
+        "trim": (0.92, 0.85, 0.75),
+        "accent": (0.14, 0.08, 0.16),
+        "hair": (0.04, 0.04, 0.05),
+        "metal": (0.86, 0.89, 0.94),
+    },
+    {
+        "id": "bristle",
+        # Heavy rosy-pink butcher pig, tight worn white t-shirt, dark crimson-brown butcher apron, thick black beard!
+        "fur": (0.79, 0.50, 0.44),
+        "snout": (0.86, 0.56, 0.50),
+        "cloth": (0.86, 0.83, 0.78),
+        "trim": (0.10, 0.08, 0.07),
+        "accent": (0.24, 0.11, 0.10),
+        "hair": (0.05, 0.04, 0.04),
+        "metal": (0.58, 0.58, 0.62),
+    },
+    {
+        "id": "toar",
+        # Massive dark espresso water buffalo, fitted jet-black bouncer shirt, cognac leather suspenders & belt, brass ring!
+        "fur": (0.21, 0.13, 0.09),
+        "snout": (0.12, 0.09, 0.08),
+        "cloth": (0.06, 0.06, 0.07),
+        "trim": (0.40, 0.19, 0.08),
+        "accent": (0.14, 0.13, 0.15),
+        "hair": (0.08, 0.06, 0.05),
+        "metal": (0.90, 0.66, 0.18),
+    },
+]
 
 
 if __name__ == "__main__":
@@ -776,4 +1100,4 @@ if __name__ == "__main__":
     build_poison_vial()
     for sp in CHARACTER_SPECS:
         build_character(sp)
-    print("[Blender] All 11 props & organic character models exported successfully!")
+    print("[Blender] All 11 sculpted models exported successfully!")

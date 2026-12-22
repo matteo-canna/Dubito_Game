@@ -43,45 +43,45 @@ export const CHARACTERS = [
     id: 'scubby',
     name: 'Scubby',
     species: 'Cane da Guardia',
-    bio: 'Tatuato, nervoso, non toglie mai gli occhi dal piatto.',
-    furColor: 0x9b7653,
-    snoutColor: 0xc9a984,
-    jacketColor: 0x262930,
-    accentColor: 0x991b1b,
-    eyeColor: 0xf59e0b
+    bio: 'Rottweiler in canotta nera e catena d’oro: non toglie mai gli occhi dal piatto.',
+    furColor: 0x222020,
+    snoutColor: 0xa06a3c,
+    jacketColor: 0x151518,
+    accentColor: 0xd4a02c,
+    eyeColor: 0xd98a2b
   },
   {
     id: 'foxy',
     name: 'Foxy',
     species: 'Volpe Gotica',
-    bio: 'Sguardo glaciale e bluff chirurgico. Mai fidarsi del suo sorriso.',
-    furColor: 0xb84a27,
-    snoutColor: 0xecd9c6,
-    jacketColor: 0x1a1523,
-    accentColor: 0x7e22ce,
+    bio: 'Volpe gotica con croce d’argento e bluff chirurgico. Mai fidarsi del suo sorriso.',
+    furColor: 0xb4431c,
+    snoutColor: 0xead8c4,
+    jacketColor: 0x121016,
+    accentColor: 0xd4d8e2,
     eyeColor: 0x38bdf8
   },
   {
     id: 'bristle',
     name: 'Bristle',
     species: 'Maiale Macellaio',
-    bio: 'Pesante, brutale, suda freddo solo quando resta un colpo.',
-    furColor: 0xd9a09b,
-    snoutColor: 0xe6b5b0,
-    jacketColor: 0x3b2f2f,
-    accentColor: 0x7f1d1d,
-    eyeColor: 0xfef08a
+    bio: 'Pesante, barbuto, in t-shirt bianca stretta: suda freddo solo all’ultimo colpo.',
+    furColor: 0xc98c82,
+    snoutColor: 0xd89c92,
+    jacketColor: 0xd2cec6,
+    accentColor: 0x1a1716,
+    eyeColor: 0xe6c86e
   },
   {
     id: 'toar',
     name: 'Toar',
-    species: 'Toro Rissoso',
-    bio: 'Massiccio e impulsivo. Quando grida «Dubito!» trema il tavolo.',
-    furColor: 0x3a322d,
-    snoutColor: 0x5c4f47,
-    jacketColor: 0x3d1920,
-    accentColor: 0xd97706,
-    eyeColor: 0xef4444
+    species: 'Bufalo Rissoso',
+    bio: 'Colosso in camicia nera con corna ricurve. Quando grida «Dubito!» trema il tavolo.',
+    furColor: 0x2a1f1b,
+    snoutColor: 0x1e1816,
+    jacketColor: 0x161618,
+    accentColor: 0xc8922e,
+    eyeColor: 0xd94426
   }
 ];
 
