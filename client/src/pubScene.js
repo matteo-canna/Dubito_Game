@@ -385,8 +385,10 @@ export class PubScene {
     this.buildPubEnvironment();
     this.bindInputEvents();
 
-    // Load all 19 Blender 4.5 .glb assets (tabletop props + 4 sculpted characters + 8 speakeasy environment models!)
-    preloadBlenderProps().then(() => {
+    // Load all 38 Blender 4.5 .glb assets with real-time progress reporting for the Boot Screen!
+    preloadBlenderProps((loaded, total, name) => {
+      this.callbacks.onAssetProgress?.(loaded, total, name);
+    }).then(() => {
       this.populateTableProps();
       this.populateEnvironmentProps();
       this.mountBlenderCageLamp();
@@ -413,6 +415,13 @@ export class PubScene {
         this.myDiceGroup.add(vial);
         this.myPoisonVials.push(vial);
       }
+
+      // Pre-compile WebGL shaders before opening curtain so frame 1 of the Title Screen is already 60 FPS!
+      this.renderer.shadowMap.needsUpdate = true;
+      try {
+        this.renderer.compile(this.scene, this.camera);
+      } catch {}
+      this.callbacks.onAssetsReady?.();
     });
 
     window.addEventListener('resize', () => this.onResize());

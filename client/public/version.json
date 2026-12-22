@@ -1,0 +1,9 @@
+{
+  "version": "1.0.0",
+  "displayVersion": "v 1.0",
+  "channel": "stable",
+  "releaseDate": "2026-12-22",
+  "notes": "Nuova schermata di apertura AAA animata, schermata di caricamento con auto-updater macOS/Web, 38 modelli Blender 3D a 60 FPS.",
+  "repoUrl": "https://github.com/matteo-canna/liars-bar-3d-demo",
+  "pagesUrl": "https://matteo-canna.github.io/liars-bar-3d-demo/"
+}

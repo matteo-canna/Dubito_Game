@@ -75,7 +75,7 @@ const SPECIES_RIG = {
   }
 };
 
-export async function preloadBlenderProps() {
+export async function preloadBlenderProps(onProgress = null) {
   const files = [
     'revolver',
     'whiskey_glass',
@@ -130,6 +130,9 @@ export async function preloadBlenderProps() {
   ]);
 
   const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './';
+  const total = files.length;
+  let loadedCount = 0;
+  onProgress?.(0, total, '');
 
   await Promise.all(
     files.map(
@@ -171,10 +174,16 @@ export async function preloadBlenderProps() {
                 }
               });
               loadedTemplates.set(name, gltf.scene);
+              loadedCount += 1;
+              onProgress?.(loadedCount, total, name);
               resolve();
             },
             undefined,
-            () => resolve()
+            () => {
+              loadedCount += 1;
+              onProgress?.(loadedCount, total, name);
+              resolve();
+            }
           );
         })
     )

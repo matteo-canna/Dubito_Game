@@ -17,111 +17,263 @@
   <!-- Floating 3D-projected player labels -->
   <div id="seat-labels"></div>
 
-  <!-- START / LOBBY OVERLAY -->
-  <div id="lobby-overlay" class="overlay visible">
-    <!-- Top floating quick bar in pre-match screen -->
-    <div class="prematch-topbar">
-      <div class="club-pill">
+  <!-- PRE-GAME CINEMATIC LOADING & AUTO-UPDATE BOOT SCREEN -->
+  <div id="boot-screen" class="boot-screen" role="status" aria-live="polite">
+    <div class="boot-bg-glow"></div>
+    <div class="boot-topbar">
+      <div class="boot-club-mark">
         <span class="club-dot"></span>
         <span>SPEAKEASY SOTTERRANEO • 1924</span>
       </div>
-      <button id="btn-lobby-settings" class="noir-tool-btn" title="Apri Impostazioni (ESC)">
-        <span class="tool-ico">⚙️</span>
-        <span>Impostazioni</span>
-      </button>
+      <div class="version-cluster">
+        <span id="boot-update-pill" class="update-pill checking">Controllo versione…</span>
+        <span id="boot-version-badge" class="version-badge">v 1.0</span>
+      </div>
     </div>
 
-    <!-- Animated "Dubito!" marquee sign at the top of the pre-match screen -->
-    <header class="dubito-hero" aria-label="Dubito!">
-      <div class="hero-ornament">
-        <span class="orn-line"></span>
-        <span class="orn-suits">♠ &nbsp; ♦ &nbsp; ♣ &nbsp; ♥</span>
-        <span class="orn-line"></span>
+    <div class="boot-center">
+      <div class="boot-emblem" aria-hidden="true">
+        <div class="emblem-ring outer"></div>
+        <div class="emblem-ring inner"></div>
+        <div class="emblem-suits">
+          <span class="suit s1">♠</span>
+          <span class="suit s2">♦</span>
+          <span class="suit s3">♣</span>
+          <span class="suit s4">♥</span>
+        </div>
       </div>
-      <h1 class="dubito-title">
-        <span class="lit" style="--i:0">D</span><span class="lit" style="--i:1">u</span><span class="lit" style="--i:2">b</span><span class="lit" style="--i:3">i</span><span class="lit" style="--i:4">t</span><span class="lit" style="--i:5">o</span><span class="lit excl" style="--i:6">!</span>
-      </h1>
-      <p class="hero-tagline">Bluffa a sangue freddo, guarda negli occhi i tuoi rivali… e sopravvivi al tavolo.</p>
-    </header>
 
-    <div class="lobby-card">
+      <div class="boot-brand">
+        <span class="boot-kicker">TAVOLO CLANDESTINO 3D</span>
+        <h1 class="boot-logo">Dubito<span class="excl">!</span></h1>
+      </div>
+
+      <div class="boot-progress-panel">
+        <div class="boot-progress-head">
+          <span id="boot-status-text">Inizializzazione tavolo clandestino…</span>
+          <strong id="boot-percent">0%</strong>
+        </div>
+        <div class="boot-progress-track">
+          <div id="boot-progress-fill" class="boot-progress-fill" style="width: 4%"></div>
+        </div>
+        <div class="boot-steps">
+          <div id="boot-step-assets" class="boot-step active">
+            <span class="step-dot"></span>
+            <span id="boot-step-assets-label">Modelli 3D (0/38)</span>
+          </div>
+          <div id="boot-step-scene" class="boot-step">
+            <span class="step-dot"></span>
+            <span>Scena &amp; Shader 60 FPS</span>
+          </div>
+          <div id="boot-step-update" class="boot-step">
+            <span class="step-dot"></span>
+            <span id="boot-step-update-label">Controllo versione online</span>
+          </div>
+        </div>
+        <div id="boot-update-banner" class="boot-update-banner hidden">
+          <strong id="boot-update-title">Aggiornamento in corso…</strong>
+          <span id="boot-update-detail">Download nuova versione da GitHub…</span>
+        </div>
+      </div>
+
+      <p id="boot-tip" class="boot-tip">Consiglio: osserva gli occhi dei tuoi avversari… e premi <strong>Spazio</strong> per chiamare <em>Dubito!</em></p>
+    </div>
+  </div>
+
+  <!-- START / CONTEMPORARY AAA TITLE SCREEN & ROOM LOBBY -->
+  <div id="lobby-overlay" class="overlay visible">
+    <!-- Top floating bar in pre-match screen -->
+    <div class="prematch-topbar">
+      <div class="topbar-left-group">
+        <div class="club-pill">
+          <span class="club-dot"></span>
+          <span>SPEAKEASY SOTTERRANEO • 1924</span>
+        </div>
+        <div id="env-mode-pill" class="env-pill">🌐 GitHub Live</div>
+      </div>
+
+      <div class="topbar-right-group">
+        <button id="btn-lobby-audio" class="noir-tool-btn compact" title="Attiva/Disattiva Musica Jazz (M)">
+          <span id="lobby-audio-ico">🎵</span>
+        </button>
+        <button id="btn-lobby-settings" class="noir-tool-btn" title="Apri Impostazioni (ESC)">
+          <span class="tool-ico">⚙️</span>
+          <span>Impostazioni</span>
+        </button>
+        <button id="lobby-version-badge" class="version-badge version-btn" title="Clicca per controllare aggiornamenti online">
+          <span class="ver-dot"></span>
+          <span id="lobby-version-text">v 1.0</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- View 1: Contemporary AAA Asymmetrical Opening Screen -->
+    <div id="entry-panel" class="title-stage">
+      <!-- Focused Invite Banner shown when arriving via QR Code (?room=XXXX) -->
+      <div id="invite-welcome-box" class="invite-welcome-box lobby-card hidden">
+        <div class="card-corner tl"></div>
+        <div class="card-corner tr"></div>
+        <div class="card-corner bl"></div>
+        <div class="card-corner br"></div>
+        <div class="brand-badge">INVITO RICEVUTO VIA QR CODE</div>
+        <h2>Unisciti al Tavolo <span id="invite-room-badge">----</span></h2>
+        <p class="subtitle">Inserisci il tuo nome qui sotto e siediti subito con i tuoi amici.</p>
+        <div class="invite-join-row">
+          <input id="invite-name-input" type="text" maxlength="18" placeholder="Il tuo nome (es. Marco)" autocomplete="off" />
+          <button id="btn-invite-quick-join" class="btn btn-primary">SIEDITI AL TAVOLO</button>
+        </div>
+        <button id="btn-invite-dismiss" class="btn-link">Oppure torna al menu principale</button>
+      </div>
+
+      <div id="entry-standard-wrap" class="title-layout">
+        <!-- LEFT RAIL: Animated Brand, Player Profile & Primary Game Menu -->
+        <section class="title-left-col" aria-label="Menu Principale">
+          <header class="dubito-hero" aria-label="Dubito!">
+            <div class="hero-ornament">
+              <span class="orn-suits">♠ &nbsp; ♦ &nbsp; ♣ &nbsp; ♥</span>
+              <span class="orn-line"></span>
+            </div>
+            <h1 class="dubito-title">
+              <span class="lit" style="--i:0">D</span><span class="lit" style="--i:1">u</span><span class="lit" style="--i:2">b</span><span class="lit" style="--i:3">i</span><span class="lit" style="--i:4">t</span><span class="lit" style="--i:5">o</span><span class="lit excl" style="--i:6">!</span>
+            </h1>
+            <p class="hero-tagline">Bluffa a sangue freddo, leggi negli occhi i tuoi rivali… e sopravvivi al tavolo.</p>
+          </header>
+
+          <!-- Compact Player Identity + Favorite Character Selector -->
+          <div class="profile-dock stagger-item" style="--stagger:1">
+            <div class="profile-name-row">
+              <label for="player-name-input">GIOCATORE</label>
+              <input id="player-name-input" type="text" maxlength="18" placeholder="Il tuo nome (es. Matteo)" autocomplete="off" />
+            </div>
+            <div class="profile-char-row">
+              <span class="profile-char-label">PERSONAGGIO</span>
+              <div id="entry-char-picker" class="entry-char-picker" role="radiogroup" aria-label="Scegli il tuo personaggio">
+                <button type="button" class="char-medallion active" data-char="scubby" title="Scubby — Cane da Guardia">
+                  <span class="med-ico">🐕</span><span class="med-name">Scubby</span>
+                </button>
+                <button type="button" class="char-medallion" data-char="foxy" title="Foxy — Volpe Gotica">
+                  <span class="med-ico">🦊</span><span class="med-name">Foxy</span>
+                </button>
+                <button type="button" class="char-medallion" data-char="bristle" title="Bristle — Maiale Macellaio">
+                  <span class="med-ico">🐗</span><span class="med-name">Bristle</span>
+                </button>
+                <button type="button" class="char-medallion" data-char="toar" title="Toar — Bufalo Rissoso">
+                  <span class="med-ico">🐂</span><span class="med-name">Toar</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Contemporary Vertical AAA Menu -->
+          <nav class="title-nav" aria-label="Azioni di gioco">
+            <button id="btn-play-solo" class="menu-item menu-item-hero stagger-item" style="--stagger:2">
+              <span class="menu-accent"></span>
+              <span class="menu-shimmer" aria-hidden="true"></span>
+              <span class="menu-icon">🔥</span>
+              <span class="menu-copy">
+                <strong>GIOCA VS 3 BOT</strong>
+                <small>Partita rapida immediata al tavolo 3D</small>
+              </span>
+              <span class="menu-arrow">→</span>
+            </button>
+
+            <button id="btn-create-room" class="menu-item menu-item-gold stagger-item" style="--stagger:3">
+              <span class="menu-accent"></span>
+              <span class="menu-icon">🎭</span>
+              <span class="menu-copy">
+                <strong>CREA STANZA AMICI</strong>
+                <small>Tavolo privato personalizzabile &amp; QR Code</small>
+              </span>
+              <span class="menu-arrow">→</span>
+            </button>
+
+            <div class="menu-join-shell stagger-item" style="--stagger:4">
+              <button id="btn-toggle-join" type="button" class="menu-item menu-item-subtle" aria-expanded="false">
+                <span class="menu-accent"></span>
+                <span class="menu-icon">🔑</span>
+                <span class="menu-copy">
+                  <strong>ENTRA CON CODICE</strong>
+                  <small>Inserisci il codice a 4 lettere di un amico</small>
+                </span>
+                <span class="menu-arrow join-chevron">▾</span>
+              </button>
+              <div id="join-drawer" class="join-drawer hidden">
+                <div class="join-row">
+                  <input id="room-code-input" type="text" maxlength="4" placeholder="ABCD" autocomplete="off" />
+                  <button id="btn-join-room" class="btn btn-primary">ENTRA</button>
+                </div>
+              </div>
+            </div>
+
+            <button id="btn-menu-settings" type="button" class="menu-item menu-item-subtle stagger-item" style="--stagger:5">
+              <span class="menu-accent"></span>
+              <span class="menu-icon">⚙️</span>
+              <span class="menu-copy">
+                <strong>IMPOSTAZIONI &amp; GRAFICA</strong>
+                <small>60 FPS, Audio Jazz, Comandi e Aggiornamenti</small>
+              </span>
+              <span class="menu-arrow">→</span>
+            </button>
+          </nav>
+
+          <div id="entry-error" class="error-banner hidden"></div>
+        </section>
+
+        <!-- RIGHT SIDE: Open View of 3D Pub + Contemporary Mode Selector Cards -->
+        <aside class="title-right-col" aria-label="Selezione Modalità">
+          <div class="mode-dock stagger-item" style="--stagger:4">
+            <div class="mode-dock-head">
+              <span class="mode-dock-kicker">SCEGLI LA MODALITÀ</span>
+              <span id="selected-mode-tag" class="mode-dock-pill">🃏 CARTE &amp; REVOLVER</span>
+            </div>
+
+            <div class="mode-cards-grid">
+              <button id="btn-entry-mode-deck" type="button" class="mode-card active">
+                <span class="mode-card-glow"></span>
+                <div class="mode-card-top">
+                  <span class="mode-card-ico">🃏</span>
+                  <span class="mode-card-badge">CLASSICO</span>
+                </div>
+                <strong class="mode-card-title">Carte &amp; Revolver</strong>
+                <p class="mode-card-desc">Bluffa su Assi, Re e Regine. Chi viene scoperto gira il tamburo da 6 colpi.</p>
+              </button>
+
+              <button id="btn-entry-mode-dice" type="button" class="mode-card">
+                <span class="mode-card-glow"></span>
+                <div class="mode-card-top">
+                  <span class="mode-card-ico">🎲</span>
+                  <span class="mode-card-badge badge-poison">VELENO</span>
+                </div>
+                <strong class="mode-card-title">Dadi &amp; Veleno</strong>
+                <p class="mode-card-desc">5 dadi sotto il bicchiere, ★1 è Jolly, chiama Esatto! o bevi la fiala letale.</p>
+              </button>
+            </div>
+
+            <div class="mode-rule-strip">
+              <label id="entry-devil-wrap" class="devil-switch">
+                <input id="create-devil-toggle" type="checkbox" />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+                <span class="switch-text">
+                  <strong>Ψ Carta del Diavolo</strong>
+                  <small>Se vieni accusato, tutti gli altri tirano il grilletto</small>
+                </span>
+              </label>
+              <p id="entry-dice-note" class="dice-rule-note hidden">
+                🧪 <strong>Regola Veleno:</strong> 5 dadi a testa, l'<strong>1 ★</strong> vale come jolly. Alla seconda fiala sei eliminato!
+              </p>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- View 2: Room Waiting Lobby (centered Speakeasy Card) -->
+    <div id="room-panel" class="lobby-card hidden">
       <div class="card-corner tl"></div>
       <div class="card-corner tr"></div>
       <div class="card-corner bl"></div>
       <div class="card-corner br"></div>
-
-      <!-- View 1: Entry (Create or Join) -->
-      <div id="entry-panel">
-        <!-- Focused Invite Banner shown when arriving via QR Code (?room=XXXX) -->
-        <div id="invite-welcome-box" class="invite-welcome-box hidden">
-          <div class="brand-badge">INVITO RICEVUTO VIA QR CODE</div>
-          <h2>Unisciti al Tavolo <span id="invite-room-badge">----</span></h2>
-          <p class="subtitle">Inserisci il tuo nome qui sotto e siediti subito con i tuoi amici.</p>
-          <div class="invite-join-row">
-            <input id="invite-name-input" type="text" maxlength="18" placeholder="Il tuo nome (es. Marco)" autocomplete="off" />
-            <button id="btn-invite-quick-join" class="btn btn-primary">SIEDITI AL TAVOLO</button>
-          </div>
-          <button id="btn-invite-dismiss" class="btn-link">Oppure crea un'altra stanza</button>
-        </div>
-
-        <div id="entry-standard-wrap">
-          <div class="entry-top-grid">
-            <div class="field-group">
-              <label for="player-name-input">IL TUO NOME AL TAVOLO</label>
-              <input id="player-name-input" type="text" maxlength="18" placeholder="Es. Matteo" autocomplete="off" />
-            </div>
-
-            <div class="field-group">
-              <label>MODALITÀ DI GIOCO</label>
-              <div class="mode-picker-row">
-                <button id="btn-entry-mode-deck" class="mode-pill active">
-                  <span class="mode-ico">🃏</span>
-                  <span class="mode-meta"><strong>Carte &amp; Revolver</strong><small>Bluff &amp; Roulette Russa</small></span>
-                </button>
-                <button id="btn-entry-mode-dice" class="mode-pill">
-                  <span class="mode-ico">🎲</span>
-                  <span class="mode-meta"><strong>Dadi &amp; Veleno</strong><small>Rilanci, Jolly ★1 &amp; Fiale</small></span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div class="entry-actions">
-            <div class="action-box featured-box">
-              <div class="box-kicker">MULTIPLAYER AMICI</div>
-              <h3>Apri un Tavolo Privato</h3>
-              <label id="entry-devil-wrap" class="toggle-row">
-                <input id="create-devil-toggle" type="checkbox" />
-                <span>Includi <strong>Carta del Diavolo</strong> (trappola letale)</span>
-              </label>
-              <p id="entry-dice-note" class="box-desc hidden">5 dadi a testa, l'<strong>1 ★</strong> è jolly, 2 fiale di veleno = eliminato!</p>
-              <button id="btn-create-room" class="btn btn-primary">CREA STANZA AMICI</button>
-            </div>
-
-            <div class="action-box solo-box">
-              <div class="box-kicker kicker-red">PARTITA RAPIDA</div>
-              <h3>Sfida 3 Bot IA</h3>
-              <p class="box-desc">Siediti subito al tavolo clandestino contro 3 avversari furbi in locale.</p>
-              <button id="btn-play-solo" class="btn btn-danger">GIOCA VS 3 BOT</button>
-            </div>
-
-            <div class="action-box">
-              <div class="box-kicker">UNISCITI</div>
-              <h3>Entra con Codice</h3>
-              <p class="box-desc">Inserisci il codice di 4 lettere ricevuto da un amico.</p>
-              <div class="join-row">
-                <input id="room-code-input" type="text" maxlength="4" placeholder="ABCD" autocomplete="off" />
-                <button id="btn-join-room" class="btn btn-secondary">ENTRA</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div id="entry-error" class="error-banner hidden"></div>
-      </div>
-
-      <!-- View 2: Room Waiting Lobby -->
-      <div id="room-panel" class="hidden">
+      <div>
         <div class="room-header">
           <div>
             <span class="label-small">CODICE STANZA</span>

@@ -1,5 +1,14 @@
 import QRCode from 'qrcode';
-import { CHARACTERS, CARD_LABELS, GAME_PHASES, GAME_MODES, EMOTES, SEAT_POSITIONS } from '../../shared/constants.js';
+import {
+  APP_VERSION,
+  APP_VERSION_LABEL,
+  CHARACTERS,
+  CARD_LABELS,
+  GAME_PHASES,
+  GAME_MODES,
+  EMOTES,
+  SEAT_POSITIONS
+} from '../../shared/constants.js';
 import { createGameSocket } from './localSocket.js';
 import { SoundEngine } from './soundEngine.js';
 import { SpatialVoiceChat } from './voiceChat.js';
@@ -36,6 +45,31 @@ const el = {
   seatLabels: document.getElementById('seat-labels'),
 
   lobbyOverlay: document.getElementById('lobby-overlay'),
+  bootScreen: document.getElementById('boot-screen'),
+  bootProgressFill: document.getElementById('boot-progress-fill'),
+  bootPercent: document.getElementById('boot-percent'),
+  bootStatusText: document.getElementById('boot-status-text'),
+  bootVersionBadge: document.getElementById('boot-version-badge'),
+  bootUpdatePill: document.getElementById('boot-update-pill'),
+  bootStepAssets: document.getElementById('boot-step-assets'),
+  bootStepAssetsLabel: document.getElementById('boot-step-assets-label'),
+  bootStepScene: document.getElementById('boot-step-scene'),
+  bootStepUpdate: document.getElementById('boot-step-update'),
+  bootStepUpdateLabel: document.getElementById('boot-step-update-label'),
+  bootUpdateBanner: document.getElementById('boot-update-banner'),
+  bootUpdateTitle: document.getElementById('boot-update-title'),
+  bootUpdateDetail: document.getElementById('boot-update-detail'),
+  bootTip: document.getElementById('boot-tip'),
+  envModePill: document.getElementById('env-mode-pill'),
+  lobbyVersionBadge: document.getElementById('lobby-version-badge'),
+  lobbyVersionText: document.getElementById('lobby-version-text'),
+  btnLobbyAudio: document.getElementById('btn-lobby-audio'),
+  lobbyAudioIco: document.getElementById('lobby-audio-ico'),
+  btnMenuSettings: document.getElementById('btn-menu-settings'),
+  btnToggleJoin: document.getElementById('btn-toggle-join'),
+  joinDrawer: document.getElementById('join-drawer'),
+  selectedModeTag: document.getElementById('selected-mode-tag'),
+  entryCharPicker: document.getElementById('entry-char-picker'),
   entryPanel: document.getElementById('entry-panel'),
   inviteWelcomeBox: document.getElementById('invite-welcome-box'),
   inviteRoomBadge: document.getElementById('invite-room-badge'),
@@ -195,7 +229,32 @@ function saveSettings() {
   } catch {}
 }
 
+let bootAssetsResolve = null;
+const bootAssetsReadyPromise = new Promise((resolve) => {
+  bootAssetsResolve = resolve;
+});
+
+function setBootProgress(pct, statusMsg) {
+  const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+  if (el.bootProgressFill) el.bootProgressFill.style.width = `${clamped}%`;
+  if (el.bootPercent) el.bootPercent.textContent = `${clamped}%`;
+  if (statusMsg && el.bootStatusText) el.bootStatusText.textContent = statusMsg;
+}
+
 const pubScene = new PubScene(el.canvas, {
+  onAssetProgress: (loaded, total, name) => {
+    const pct = Math.min(68, 4 + Math.round((loaded / Math.max(1, total)) * 64));
+    const prettyName = name ? ` • ${name.replace(/_/g, ' ')}` : '';
+    setBootProgress(pct, `Caricamento modelli 3D Blender (${loaded}/${total})${prettyName}`);
+    if (el.bootStepAssetsLabel) el.bootStepAssetsLabel.textContent = `Modelli 3D (${loaded}/${total})`;
+  },
+  onAssetsReady: () => {
+    el.bootStepAssets?.classList.remove('active');
+    el.bootStepAssets?.classList.add('done');
+    el.bootStepScene?.classList.add('done');
+    setBootProgress(82, 'Scena 3D e shader 60 FPS pronti!');
+    bootAssetsResolve?.();
+  },
   onSelectionChange: (ids) => {
     selectedCardIds = ids;
     sound.playCardSelect();
@@ -217,6 +276,154 @@ const pubScene = new PubScene(el.canvas, {
   }
 });
 
+// Semver helper & cross-platform Online Version Check + macOS Auto-Update
+function compareSemver(a, b) {
+  const pa = String(a || '0.0.0').replace(/^v\s*/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '0.0.0').replace(/^v\s*/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length, 3); i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+async function checkVersionOnline(manual = false) {
+  const desktop = typeof window !== 'undefined' ? window.dubitoDesktop : null;
+
+  // 1. Native macOS Electron App updater (checks GitHub Pages + GitHub Releases, auto-downloads & relaunches!)
+  if (desktop?.isDesktop && desktop.checkForUpdates) {
+    const res = await desktop.checkForUpdates();
+    const displayVer = res?.currentDisplay || APP_VERSION_LABEL;
+    if (el.bootVersionBadge) el.bootVersionBadge.textContent = displayVer;
+    if (el.lobbyVersionText) el.lobbyVersionText.textContent = displayVer;
+
+    if (res?.updateAvailable) {
+      if (el.bootUpdatePill) {
+        el.bootUpdatePill.textContent = `Aggiornamento ${res.latestDisplay} trovato!`;
+        el.bootUpdatePill.className = 'update-pill updating';
+      }
+      if (el.bootUpdateBanner) el.bootUpdateBanner.classList.remove('hidden');
+      if (el.bootUpdateTitle) el.bootUpdateTitle.textContent = `Nuova versione ${res.latestDisplay} disponibile!`;
+      if (el.bootUpdateDetail) el.bootUpdateDetail.textContent = 'Aggiornamento automatico dell’app macOS in corso…';
+      setBootProgress(88, `Download aggiornamento ${res.latestDisplay}…`);
+
+      const unsub = desktop.onUpdateProgress?.((p) => {
+        if (typeof p?.percent === 'number') {
+          setBootProgress(82 + Math.round(p.percent * 0.18), p.message || 'Aggiornamento in corso…');
+        }
+        if (p?.message && el.bootUpdateDetail) el.bootUpdateDetail.textContent = p.message;
+      });
+      const upd = await desktop.performAutoUpdate(res);
+      unsub?.();
+      if (upd?.restarting) {
+        setBootProgress(100, 'Aggiornamento completato! Riavvio automatico di Dubito!…');
+        return { restarting: true, ...res };
+      }
+      if (manual) showToast(upd?.message || upd?.error || `Nuova versione ${res.latestDisplay} disponibile su GitHub.`);
+      return { restarting: false, ...res };
+    }
+
+    if (el.bootUpdatePill) {
+      el.bootUpdatePill.textContent = res?.offline ? 'Modalità offline' : `✓ Aggiornato (${displayVer})`;
+      el.bootUpdatePill.className = `update-pill ${res?.offline ? '' : 'ok'}`;
+    }
+    if (manual) {
+      showToast(res?.offline ? `Offline — versione in uso: ${displayVer}` : `✓ Dubito! ${displayVer} è già aggiornato all’ultima versione.`);
+    }
+    return { restarting: false, ...res };
+  }
+
+  // 2. Web / GitHub Pages version check against live version.json
+  try {
+    const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './';
+    const controller = new AbortController();
+    const t = setTimeout(() => controller.abort(), 4000);
+    const r = await fetch(`${baseUrl}version.json?t=${Date.now()}`, { cache: 'no-store', signal: controller.signal });
+    clearTimeout(t);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const remote = await r.json();
+    const remoteVer = String(remote.version || APP_VERSION).replace(/^v\s*/i, '');
+    const remoteLabel = remote.displayVersion || APP_VERSION_LABEL;
+
+    if (compareSemver(remoteVer, APP_VERSION) > 0) {
+      if (el.bootUpdatePill) {
+        el.bootUpdatePill.textContent = `Aggiornamento ${remoteLabel}…`;
+        el.bootUpdatePill.className = 'update-pill updating';
+      }
+      if (el.bootUpdateBanner) el.bootUpdateBanner.classList.remove('hidden');
+      if (el.bootUpdateTitle) el.bootUpdateTitle.textContent = `Nuova versione ${remoteLabel} online!`;
+      if (el.bootUpdateDetail) el.bootUpdateDetail.textContent = 'Aggiornamento automatico pagina in corso…';
+      setBootProgress(100, `Aggiornamento a ${remoteLabel}…`);
+      setTimeout(() => {
+        const u = new URL(window.location.href);
+        u.searchParams.set('v', remoteVer);
+        window.location.replace(u.toString());
+      }, 900);
+      return { restarting: true, updateAvailable: true, latestDisplay: remoteLabel };
+    }
+
+    if (el.bootUpdatePill) {
+      el.bootUpdatePill.textContent = `✓ Aggiornato (${APP_VERSION_LABEL})`;
+      el.bootUpdatePill.className = 'update-pill ok';
+    }
+    if (manual) showToast(`✓ Dubito! ${APP_VERSION_LABEL} è già l’ultima versione online.`);
+    return { restarting: false, updateAvailable: false, currentDisplay: APP_VERSION_LABEL };
+  } catch {
+    if (el.bootUpdatePill) {
+      el.bootUpdatePill.textContent = `${APP_VERSION_LABEL} • Pronto`;
+      el.bootUpdatePill.className = 'update-pill ok';
+    }
+    if (manual) showToast(`Versione locale attiva: ${APP_VERSION_LABEL}`);
+    return { restarting: false, offline: true, currentDisplay: APP_VERSION_LABEL };
+  }
+}
+
+async function runBootSequence() {
+  const isDesktop = Boolean(window.dubitoDesktop?.isDesktop);
+  if (el.envModePill) {
+    el.envModePill.textContent = isDesktop
+      ? '🖥️ App macOS • Metal 60 FPS'
+      : socket.isLocalEngine
+        ? '🌐 GitHub Pages • 60 FPS'
+        : '🔌 Server Multiplayer';
+  }
+  if (el.bootVersionBadge) el.bootVersionBadge.textContent = APP_VERSION_LABEL;
+  if (el.lobbyVersionText) el.lobbyVersionText.textContent = APP_VERSION_LABEL;
+
+  const tips = [
+    'Consiglio: osserva gli occhi dei tuoi avversari… e premi Spazio per chiamare Dubito!',
+    'Consiglio: in modalità Dadi & Veleno, l’1 ★ vale come Jolly su ogni scommessa!',
+    'Consiglio: attiva la Carta del Diavolo per ribaltare la Roulette Russa contro tutti gli altri!',
+    'Consiglio: tieni premuto il tasto destro del mouse per guardarti intorno nel pub 3D!'
+  ];
+  if (el.bootTip) el.bootTip.textContent = tips[Math.floor(Math.random() * tips.length)];
+
+  // Wait for all 38 Blender GLB assets + shader compile (with 8s safety fallback so boot never stalls)
+  await Promise.race([bootAssetsReadyPromise, new Promise((r) => setTimeout(r, 8000))]);
+
+  // Step 3: Online version & auto-update check
+  el.bootStepUpdate?.classList.add('active');
+  if (el.bootStepUpdateLabel) el.bootStepUpdateLabel.textContent = 'Verifica versione online…';
+  setBootProgress(90, `Controllo aggiornamenti online (${APP_VERSION_LABEL})…`);
+
+  const updResult = await checkVersionOnline(false);
+  if (updResult?.restarting) return; // App is auto-updating & restarting!
+
+  el.bootStepUpdate?.classList.remove('active');
+  el.bootStepUpdate?.classList.add('done');
+  if (el.bootStepUpdateLabel) el.bootStepUpdateLabel.textContent = `Versione ${APP_VERSION_LABEL} OK`;
+  setBootProgress(100, 'Tutto pronto — Benvenuto nel tavolo clandestino!');
+
+  await new Promise((r) => setTimeout(r, 340));
+  if (el.bootScreen) {
+    el.bootScreen.classList.add('boot-leaving');
+    setTimeout(() => el.bootScreen.classList.add('hidden'), 660);
+  }
+  el.lobbyOverlay?.classList.add('title-ready');
+}
+
+runBootSequence();
+
 function applySettingsToEngine(persist = true) {
   const qKey = QUALITY_PRESETS[userSettings.quality] ? userSettings.quality : 'balanced';
   qualityIdx = Math.max(0, QUALITY_ORDER.indexOf(qKey));
@@ -233,6 +440,7 @@ function applySettingsToEngine(persist = true) {
   el.btnFpsBadge.classList.toggle('hidden', !userSettings.showFps);
   el.btnMusicToggle.classList.toggle('music-on', userSettings.musicEnabled);
   el.btnMusicToggle.textContent = userSettings.musicEnabled ? '🎵' : '🔇🎵';
+  if (el.lobbyAudioIco) el.lobbyAudioIco.textContent = userSettings.musicEnabled ? '🎵' : '🔇';
   el.btnSfxToggle.textContent = userSettings.sfxEnabled ? '🔊' : '🔇';
 
   if (el.settingsQualityHint) el.settingsQualityHint.textContent = QUALITY_PRESETS[qKey].label;
@@ -264,7 +472,25 @@ function closeSettingsModal() {
 }
 
 el.btnLobbySettings?.addEventListener('click', openSettingsModal);
+el.btnMenuSettings?.addEventListener('click', openSettingsModal);
 el.btnHudSettings?.addEventListener('click', openSettingsModal);
+el.btnLobbyAudio?.addEventListener('click', () => {
+  sound.startAmbience();
+  userSettings.musicEnabled = !userSettings.musicEnabled;
+  applySettingsToEngine(true);
+  showToast(userSettings.musicEnabled ? '🎵 Musica Jazz attivata' : '🔇 Musica Jazz disattivata');
+});
+el.lobbyVersionBadge?.addEventListener('click', () => {
+  sound.playCardSelect();
+  checkVersionOnline(true);
+});
+el.btnToggleJoin?.addEventListener('click', () => {
+  sound.playCardSelect();
+  const isOpen = !el.joinDrawer.classList.contains('hidden');
+  el.joinDrawer.classList.toggle('hidden', isOpen);
+  el.btnToggleJoin.setAttribute('aria-expanded', String(!isOpen));
+  if (!isOpen) setTimeout(() => el.roomCodeInput.focus(), 60);
+});
 el.btnSettingsClose?.addEventListener('click', closeSettingsModal);
 el.btnSettingsDone?.addEventListener('click', closeSettingsModal);
 el.settingsModal?.addEventListener('click', (e) => {
@@ -599,9 +825,26 @@ async function handleToggleMic() {
 }
 
 let selectedEntryMode = GAME_MODES.DECK;
+let selectedEntryCharacter = localStorage.getItem('liarsbar_char') || 'scubby';
 let selectedBidQty = 2;
 let selectedBidFace = 4;
 let peekingDice = false;
+
+function setEntryCharacter(charId) {
+  selectedEntryCharacter = CHARACTERS.some((c) => c.id === charId) ? charId : 'scubby';
+  localStorage.setItem('liarsbar_char', selectedEntryCharacter);
+  el.entryCharPicker?.querySelectorAll('.char-medallion').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.char === selectedEntryCharacter);
+  });
+}
+
+el.entryCharPicker?.querySelectorAll('.char-medallion').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    sound.playCardSelect();
+    setEntryCharacter(btn.dataset.char);
+  });
+});
+setEntryCharacter(selectedEntryCharacter);
 
 function setEntryMode(mode) {
   selectedEntryMode = mode === GAME_MODES.DICE ? GAME_MODES.DICE : GAME_MODES.DECK;
@@ -609,10 +852,21 @@ function setEntryMode(mode) {
   el.btnEntryModeDice.classList.toggle('active', selectedEntryMode === GAME_MODES.DICE);
   el.entryDevilWrap.classList.toggle('hidden', selectedEntryMode !== GAME_MODES.DECK);
   el.entryDiceNote.classList.toggle('hidden', selectedEntryMode !== GAME_MODES.DICE);
+  if (el.selectedModeTag) {
+    el.selectedModeTag.textContent = selectedEntryMode === GAME_MODES.DICE
+      ? '🎲 DADI & VELENO'
+      : '🃏 CARTE & REVOLVER';
+  }
 }
 
-el.btnEntryModeDeck.addEventListener('click', () => setEntryMode(GAME_MODES.DECK));
-el.btnEntryModeDice.addEventListener('click', () => setEntryMode(GAME_MODES.DICE));
+el.btnEntryModeDeck.addEventListener('click', () => {
+  sound.playCardSelect();
+  setEntryMode(GAME_MODES.DECK);
+});
+el.btnEntryModeDice.addEventListener('click', () => {
+  sound.playCardSelect();
+  setEntryMode(GAME_MODES.DICE);
+});
 
 // Entry Actions
 el.btnCreateRoom.addEventListener('click', () => {
@@ -621,7 +875,12 @@ el.btnCreateRoom.addEventListener('click', () => {
   localStorage.setItem('liarsbar_name', playerName);
   socket.emit(
     'room:create',
-    { playerName, devilMode: el.createDevilToggle.checked, gameMode: selectedEntryMode },
+    {
+      playerName,
+      characterId: selectedEntryCharacter,
+      devilMode: el.createDevilToggle.checked,
+      gameMode: selectedEntryMode
+    },
     (res) => {
       if (!res?.ok) showError(el.entryError, res?.error || 'Errore creazione stanza.');
     }
@@ -634,7 +893,13 @@ el.btnPlaySolo.addEventListener('click', () => {
   localStorage.setItem('liarsbar_name', playerName);
   socket.emit(
     'room:createSolo',
-    { playerName, devilMode: el.createDevilToggle.checked, gameMode: selectedEntryMode, botCount: 3 },
+    {
+      playerName,
+      characterId: selectedEntryCharacter,
+      devilMode: el.createDevilToggle.checked,
+      gameMode: selectedEntryMode,
+      botCount: 3
+    },
     (res) => {
       if (!res?.ok) showError(el.entryError, res?.error || 'Errore avvio partita singola.');
     }
@@ -702,6 +967,7 @@ function leaveRoom() {
   el.gameHud.classList.add('hidden');
   el.matchOverOverlay.classList.add('hidden');
   el.lobbyOverlay.classList.remove('hidden');
+  el.lobbyOverlay.classList.remove('in-room');
   el.entryPanel.classList.remove('hidden');
   el.roomPanel.classList.add('hidden');
 }
@@ -885,6 +1151,7 @@ window.addEventListener('keydown', (e) => {
 // Render Lobby State
 function renderLobby(state) {
   el.lobbyOverlay.classList.remove('hidden');
+  el.lobbyOverlay.classList.add('in-room');
   el.entryPanel.classList.add('hidden');
   el.roomPanel.classList.remove('hidden');
   el.gameHud.classList.add('hidden');
