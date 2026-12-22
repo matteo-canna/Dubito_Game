@@ -1,6 +1,6 @@
 import { io } from 'socket.io-client';
 import QRCode from 'qrcode';
-import { CHARACTERS, CARD_LABELS, GAME_PHASES, SEAT_POSITIONS } from '../../shared/constants.js';
+import { CHARACTERS, CARD_LABELS, GAME_PHASES, GAME_MODES, EMOTES, SEAT_POSITIONS } from '../../shared/constants.js';
 import { SoundEngine } from './soundEngine.js';
 import { SpatialVoiceChat } from './voiceChat.js';
 import { PubScene, QUALITY_PRESETS } from './pubScene.js';
@@ -45,6 +45,10 @@ const el = {
   entryStandardWrap: document.getElementById('entry-standard-wrap'),
   roomPanel: document.getElementById('room-panel'),
   playerNameInput: document.getElementById('player-name-input'),
+  btnEntryModeDeck: document.getElementById('btn-entry-mode-deck'),
+  btnEntryModeDice: document.getElementById('btn-entry-mode-dice'),
+  entryDevilWrap: document.getElementById('entry-devil-wrap'),
+  entryDiceNote: document.getElementById('entry-dice-note'),
   createDevilToggle: document.getElementById('create-devil-toggle'),
   btnCreateRoom: document.getElementById('btn-create-room'),
   btnPlaySolo: document.getElementById('btn-play-solo'),
@@ -73,6 +77,8 @@ const el = {
   lobbyPlayerCount: document.getElementById('lobby-player-count'),
   characterGrid: document.getElementById('character-grid'),
   lobbyPlayers: document.getElementById('lobby-players'),
+  btnLobbyModeToggle: document.getElementById('btn-lobby-mode-toggle'),
+  lobbyModeBadge: document.getElementById('lobby-mode-badge'),
   btnAddBot: document.getElementById('btn-add-bot'),
   btnRemoveBot: document.getElementById('btn-remove-bot'),
   lobbyDevilWrap: document.getElementById('lobby-devil-wrap'),
@@ -100,6 +106,7 @@ const el = {
   btnQualityToggle: document.getElementById('btn-quality-toggle'),
   btnMicToggle: document.getElementById('btn-mic-toggle'),
   micStatusText: document.getElementById('mic-status-text'),
+  btnMusicToggle: document.getElementById('btn-music-toggle'),
   btnSfxToggle: document.getElementById('btn-sfx-toggle'),
   btnChatToggle: document.getElementById('btn-chat-toggle'),
   btnHudLeave: document.getElementById('btn-hud-leave'),
@@ -119,10 +126,23 @@ const el = {
   chatInput: document.getElementById('chat-input'),
   toastBox: document.getElementById('toast-box'),
 
+  deckControlsWrap: document.getElementById('deck-controls-wrap'),
   hudHandTray: document.getElementById('hud-hand-tray'),
   actionHint: document.getElementById('action-hint'),
   btnPlayCards: document.getElementById('btn-play-cards'),
   btnCallLiar: document.getElementById('btn-call-liar'),
+
+  diceControlsWrap: document.getElementById('dice-controls-wrap'),
+  hudDiceTray: document.getElementById('hud-dice-tray'),
+  btnPeekDice: document.getElementById('btn-peek-dice'),
+  diceActionHint: document.getElementById('dice-action-hint'),
+  btnQtyMinus: document.getElementById('btn-qty-minus'),
+  btnQtyPlus: document.getElementById('btn-qty-plus'),
+  bidQtyDisplay: document.getElementById('bid-qty-display'),
+  bidFacePicker: document.getElementById('bid-face-picker'),
+  btnPlaceBid: document.getElementById('btn-place-bid'),
+  btnDiceLiar: document.getElementById('btn-dice-liar'),
+  btnDiceSpotOn: document.getElementById('btn-dice-spoton'),
 
   matchOverOverlay: document.getElementById('match-over-overlay'),
   winnerTitle: document.getElementById('winner-title'),
@@ -413,6 +433,22 @@ async function handleToggleMic() {
   updateMicUI();
 }
 
+let selectedEntryMode = GAME_MODES.DECK;
+let selectedBidQty = 2;
+let selectedBidFace = 4;
+let peekingDice = false;
+
+function setEntryMode(mode) {
+  selectedEntryMode = mode === GAME_MODES.DICE ? GAME_MODES.DICE : GAME_MODES.DECK;
+  el.btnEntryModeDeck.classList.toggle('active', selectedEntryMode === GAME_MODES.DECK);
+  el.btnEntryModeDice.classList.toggle('active', selectedEntryMode === GAME_MODES.DICE);
+  el.entryDevilWrap.classList.toggle('hidden', selectedEntryMode !== GAME_MODES.DECK);
+  el.entryDiceNote.classList.toggle('hidden', selectedEntryMode !== GAME_MODES.DICE);
+}
+
+el.btnEntryModeDeck.addEventListener('click', () => setEntryMode(GAME_MODES.DECK));
+el.btnEntryModeDice.addEventListener('click', () => setEntryMode(GAME_MODES.DICE));
+
 // Entry Actions
 el.btnCreateRoom.addEventListener('click', () => {
   sound.startAmbience();
@@ -420,7 +456,7 @@ el.btnCreateRoom.addEventListener('click', () => {
   localStorage.setItem('liarsbar_name', playerName);
   socket.emit(
     'room:create',
-    { playerName, devilMode: el.createDevilToggle.checked },
+    { playerName, devilMode: el.createDevilToggle.checked, gameMode: selectedEntryMode },
     (res) => {
       if (!res?.ok) showError(el.entryError, res?.error || 'Errore creazione stanza.');
     }
@@ -433,11 +469,17 @@ el.btnPlaySolo.addEventListener('click', () => {
   localStorage.setItem('liarsbar_name', playerName);
   socket.emit(
     'room:createSolo',
-    { playerName, devilMode: el.createDevilToggle.checked, botCount: 3 },
+    { playerName, devilMode: el.createDevilToggle.checked, gameMode: selectedEntryMode, botCount: 3 },
     (res) => {
       if (!res?.ok) showError(el.entryError, res?.error || 'Errore avvio partita singola.');
     }
   );
+});
+
+el.btnLobbyModeToggle.addEventListener('click', () => {
+  if (!currentState) return;
+  const next = currentState.gameMode === GAME_MODES.DICE ? GAME_MODES.DECK : GAME_MODES.DICE;
+  socket.emit('room:setGameMode', { gameMode: next });
 });
 
 el.btnAddBot.addEventListener('click', () => {
@@ -505,9 +547,81 @@ el.btnExitMatch.addEventListener('click', leaveRoom);
 el.btnEnableMicLobby.addEventListener('click', handleToggleMic);
 el.btnMicToggle.addEventListener('click', handleToggleMic);
 
+el.btnMusicToggle.addEventListener('click', () => {
+  sound.startAmbience();
+  sound.setMusicEnabled(!sound.musicEnabled);
+  el.btnMusicToggle.classList.toggle('music-on', sound.musicEnabled);
+  el.btnMusicToggle.textContent = sound.musicEnabled ? '🎵' : '🔇🎵';
+});
+
 el.btnSfxToggle.addEventListener('click', () => {
   sound.setEnabled(!sound.enabled);
   el.btnSfxToggle.textContent = sound.enabled ? '🔊' : '🔇';
+});
+
+// Emotes (click or keys 1-4)
+function sendEmote(emote) {
+  if (!currentState || currentState.phase === GAME_PHASES.LOBBY) return;
+  socket.emit('player:emote', { emote });
+}
+
+document.querySelectorAll('.emote-btn').forEach((btn) => {
+  btn.addEventListener('click', () => sendEmote(btn.dataset.emote));
+});
+
+// Liar's Dice Bid Controls
+function refreshDiceBidUI() {
+  const aliveCount = currentState ? currentState.players.filter((p) => p.alive).length : 4;
+  const maxDice = Math.max(1, aliveCount * 5);
+  selectedBidQty = Math.max(1, Math.min(maxDice, selectedBidQty));
+  el.bidQtyDisplay.textContent = String(selectedBidQty);
+  el.bidFacePicker.querySelectorAll('.face-btn').forEach((b) => {
+    b.classList.toggle('active', Number(b.dataset.face) === selectedBidFace);
+  });
+  const faceStr = selectedBidFace === 1 ? '★1' : String(selectedBidFace);
+  el.btnPlaceBid.textContent = `RILANCIA (${selectedBidQty} × ${faceStr})`;
+
+  if (!currentState || currentState.gameMode !== GAME_MODES.DICE) return;
+  const isMyTurn = currentState.phase === GAME_PHASES.PLAYING && currentState.currentTurnId === currentState.yourId;
+  const cur = currentState.currentBid;
+  const validHigher = !cur || selectedBidQty > cur.quantity || (selectedBidQty === cur.quantity && selectedBidFace > cur.face);
+  el.btnPlaceBid.disabled = !(isMyTurn && validHigher);
+  el.btnDiceLiar.disabled = !(isMyTurn && cur && cur.playerId !== currentState.yourId);
+  el.btnDiceSpotOn.disabled = !(isMyTurn && cur && cur.playerId !== currentState.yourId);
+}
+
+el.btnQtyMinus.addEventListener('click', () => {
+  selectedBidQty = Math.max(1, selectedBidQty - 1);
+  refreshDiceBidUI();
+});
+el.btnQtyPlus.addEventListener('click', () => {
+  selectedBidQty += 1;
+  refreshDiceBidUI();
+});
+el.bidFacePicker.querySelectorAll('.face-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    selectedBidFace = Number(btn.dataset.face);
+    refreshDiceBidUI();
+  });
+});
+
+el.btnPeekDice.addEventListener('click', () => {
+  peekingDice = !peekingDice;
+  pubScene.setPeekingDice(peekingDice);
+  el.btnPeekDice.textContent = peekingDice ? '🙈 Copri Bicchiere' : '👀 Sbircia Bicchiere';
+});
+
+el.btnPlaceBid.addEventListener('click', () => {
+  socket.emit('game:placeBid', { quantity: selectedBidQty, face: selectedBidFace }, (res) => {
+    if (!res?.ok) showToast(res?.error || 'Rilancio non valido.');
+  });
+});
+
+el.btnDiceLiar.addEventListener('click', () => submitCallLiar());
+el.btnDiceSpotOn.addEventListener('click', () => {
+  socket.emit('game:callSpotOn', {}, (res) => {
+    if (!res?.ok) showToast(res?.error || 'Non puoi chiamare SPOT ON ora.');
+  });
 });
 
 el.btnChatToggle.addEventListener('click', () => {
@@ -568,13 +682,26 @@ el.btnBackLobby.addEventListener('click', () => {
 // Keyboard shortcuts
 window.addEventListener('keydown', (e) => {
   if (document.activeElement?.tagName === 'INPUT') return;
-  if (e.key.toLowerCase() === 'v') {
+  const k = e.key.toLowerCase();
+  if (k === 'v') {
     handleToggleMic();
-  } else if (e.key.toLowerCase() === 'f') {
+  } else if (k === 'm') {
+    el.btnMusicToggle.click();
+  } else if (k === 'f') {
     el.btnFpsBadge.classList.toggle('hidden');
-  } else if (e.key === 'Enter' && !el.btnPlayCards.disabled) {
+  } else if (k === '1') {
+    sendEmote('SLAM');
+  } else if (k === '2') {
+    sendEmote('POINT');
+  } else if (k === '3') {
+    sendEmote('LAUGH');
+  } else if (k === '4') {
+    sendEmote('SWEAT');
+  } else if (e.key === 'Enter' && currentState?.gameMode === GAME_MODES.DECK && !el.btnPlayCards.disabled) {
     submitPlayCards();
-  } else if ((e.key === ' ' || e.key.toLowerCase() === 'l') && !el.btnCallLiar.disabled) {
+  } else if (e.key === 'Enter' && currentState?.gameMode === GAME_MODES.DICE && !el.btnPlaceBid.disabled) {
+    el.btnPlaceBid.click();
+  } else if ((e.key === ' ' || k === 'l') && currentState?.gameMode === GAME_MODES.DECK && !el.btnCallLiar.disabled) {
     e.preventDefault();
     submitCallLiar();
   }
@@ -597,13 +724,18 @@ function renderLobby(state) {
   const me = state.players.find((p) => p.id === state.yourId);
   el.lobbyPlayerCount.textContent = `${state.players.length} / 4 al tavolo`;
 
-  // Devil mode & bot controls
+  // Game mode, Devil mode & bot controls
+  const isDiceMode = state.gameMode === GAME_MODES.DICE;
   const hasBots = state.players.some((p) => p.isBot);
+  el.btnLobbyModeToggle.classList.toggle('hidden', !isHost);
+  el.btnLobbyModeToggle.textContent = isDiceMode ? 'Modalità: 🎲 Liar’s Dice' : 'Modalità: 🃏 Liar’s Deck';
+  el.lobbyModeBadge.classList.toggle('hidden', isHost);
+  el.lobbyModeBadge.textContent = isDiceMode ? '🎲 LIAR’S DICE' : '🃏 LIAR’S DECK';
   el.btnAddBot.classList.toggle('hidden', !isHost || state.players.length >= 4);
   el.btnRemoveBot.classList.toggle('hidden', !isHost || !hasBots);
-  el.lobbyDevilWrap.classList.toggle('hidden', !isHost);
+  el.lobbyDevilWrap.classList.toggle('hidden', !isHost || isDiceMode);
   el.lobbyDevilToggle.checked = state.devilMode;
-  el.lobbyDevilBadge.classList.toggle('hidden', isHost || !state.devilMode);
+  el.lobbyDevilBadge.classList.toggle('hidden', isHost || isDiceMode || !state.devilMode);
 
   // Character selection grid
   el.characterGrid.innerHTML = '';
@@ -738,13 +870,25 @@ function renderInGame(state) {
 
   const me = state.players.find((p) => p.id === state.yourId);
   const mySeat = me ? me.seatIndex : 0;
+  const isDice = state.gameMode === GAME_MODES.DICE;
 
-  pubScene.setMode('SEATED', mySeat, me?.characterId || 'scubby');
+  pubScene.setMode('SEATED', mySeat, me?.characterId || 'scubby', state.gameMode);
   pubScene.syncPlayers(state.players, state.yourId);
-  pubScene.syncHand(state.yourHand, mySeat);
+  if (isDice) {
+    pubScene.syncMyDice(state.yourDice, state.diceRevealData?.face ?? null);
+  } else {
+    pubScene.syncHand(state.yourHand, mySeat);
+  }
 
-  // Heartbeat red tension vignette during Reveal & Roulette!
-  const isTension = state.phase === GAME_PHASES.ROULETTE || state.phase === GAME_PHASES.REVEALING;
+  // Toggle Deck vs Dice bottom controls
+  el.deckControlsWrap.classList.toggle('hidden', isDice);
+  el.diceControlsWrap.classList.toggle('hidden', !isDice);
+
+  // Heartbeat red tension vignette during Reveal, Roulette & Poison!
+  const isTension =
+    state.phase === GAME_PHASES.ROULETTE ||
+    state.phase === GAME_PHASES.POISON ||
+    state.phase === GAME_PHASES.REVEALING;
   el.vignette.classList.toggle('tension', isTension);
 
   // Sync 3D voice panner coordinates for each seated player
@@ -757,8 +901,15 @@ function renderInGame(state) {
   el.hudRoomCode.textContent = state.code;
   el.hudRound.textContent = `ROUND ${state.roundNumber}`;
   const tLabel = CARD_LABELS[state.tableCard];
-  el.hudTableCard.textContent = TABLE_TITLES[state.tableCard] || 'PREPARAZIONE…';
-  el.hudDevilPill.classList.toggle('hidden', !state.devilMode);
+  if (isDice) {
+    el.hudTableCard.textContent = state.currentBid
+      ? `SCOMMESSA: ${state.currentBid.quantity} × ${state.currentBid.face === 1 ? '★1' : state.currentBid.face}`
+      : 'LIAR’S DICE (1 ★ = JOLLY)';
+    el.hudDevilPill.classList.add('hidden');
+  } else {
+    el.hudTableCard.textContent = TABLE_TITLES[state.tableCard] || 'PREPARAZIONE…';
+    el.hudDevilPill.classList.toggle('hidden', !state.devilMode);
+  }
 
   // Turn indicator
   const curPlayer = state.players.find((p) => p.id === state.currentTurnId);
@@ -768,14 +919,31 @@ function renderInGame(state) {
   if (state.phase === GAME_PHASES.PLAYING) {
     el.turnText.textContent = isMyTurn ? '🔥 È IL TUO TURNO' : `Turno di ${curPlayer?.name || '…'}`;
   } else if (state.phase === GAME_PHASES.REVEALING) {
-    el.turnText.textContent = '👀 RIVELAZIONE CARTE';
+    el.turnText.textContent = isDice ? '🎲 ALZATA DEI BICCHIERI!' : '👀 RIVELAZIONE CARTE';
   } else if (state.phase === GAME_PHASES.ROULETTE) {
     el.turnText.textContent = `🔫 ROULETTE: ${state.currentRoulette?.targetName || ''}`;
+  } else if (state.phase === GAME_PHASES.POISON) {
+    el.turnText.textContent = `🧪 VELENO: ${state.currentPoison?.targetName || ''}`;
   } else {
     el.turnText.textContent = `Round ${state.roundNumber}`;
   }
 
-  if (state.lastPlay) {
+  if (isDice && state.currentBid) {
+    const fTxt = state.currentBid.face === 1 ? '★1' : state.currentBid.face;
+    el.lastPlayText.textContent = `• ${state.currentBid.playerName} punta ${state.currentBid.quantity} × [${fTxt}]`;
+    // Auto-bump bid stepper to next valid minimum when it becomes our turn
+    if (isMyTurn) {
+      if (selectedBidQty < state.currentBid.quantity || (selectedBidQty === state.currentBid.quantity && selectedBidFace <= state.currentBid.face)) {
+        if (state.currentBid.face < 6) {
+          selectedBidQty = state.currentBid.quantity;
+          selectedBidFace = state.currentBid.face + 1;
+        } else {
+          selectedBidQty = state.currentBid.quantity + 1;
+          selectedBidFace = 2;
+        }
+      }
+    }
+  } else if (!isDice && state.lastPlay) {
     const lp = state.players.find((p) => p.id === state.lastPlay.playerId);
     const cardWord = state.lastPlay.count === 1 ? tLabel?.singular || 'carta' : tLabel?.name || 'carte';
     el.lastPlayText.textContent = `• ${lp?.name || '?'} dichiara ${state.lastPlay.count} ${cardWord}`;
@@ -783,18 +951,41 @@ function renderInGame(state) {
     el.lastPlayText.textContent = '';
   }
 
+  // Render Dice Tray & Hint if Liar's Dice
+  if (isDice) {
+    el.hudDiceTray.innerHTML = '';
+    for (const d of state.yourDice || []) {
+      const chip = document.createElement('div');
+      chip.className = `die-chip ${d === 1 ? 'die-wild' : ''}`;
+      chip.textContent = d === 1 ? '★1' : String(d);
+      el.hudDiceTray.appendChild(chip);
+    }
+    if (!me?.alive) {
+      el.diceActionHint.textContent = 'Sei stato avvelenato — modalità spettatore al tavolo.';
+    } else if (isMyTurn) {
+      el.diceActionHint.textContent = state.currentBid
+        ? 'Rilancia la scommessa, oppure chiama LIAR! o 🎯 SPOT ON!'
+        : 'Sei il primo: fai la scommessa iniziale sui dadi del tavolo!';
+    } else {
+      el.diceActionHint.textContent = curPlayer ? `In attesa della puntata di ${curPlayer.name}…` : 'In attesa…';
+    }
+    refreshDiceBidUI();
+  }
+
   // Roster sidebar
   el.hudRoster.innerHTML = '';
   for (const p of state.players) {
     const div = document.createElement('div');
     div.className = `roster-item ${p.id === state.currentTurnId && state.phase === GAME_PHASES.PLAYING ? 'turn' : ''} ${!p.alive ? 'dead' : ''}`;
+    const lifeStat = isDice ? `🧪 ${p.poisonDrunk || 0}/2` : `🔫 ${p.chambersFired}/6`;
+    const itemStat = isDice ? `🎲 ${p.diceCount || 0} dadi` : `🃏 ${p.cardCount} carte`;
     div.innerHTML = `
       <div class="roster-top">
         <span>${CHAR_ICONS[p.characterId] || ''} ${p.name}${p.id === state.yourId ? ' (Tu)' : ''}</span>
-        <span>${p.alive ? `🔫 ${p.chambersFired}/6` : '💀'}</span>
+        <span>${p.alive ? lifeStat : '💀'}</span>
       </div>
       <div class="roster-sub">
-        <span>${p.alive ? `🃏 ${p.cardCount} carte` : 'Eliminato'}</span>
+        <span>${p.alive ? itemStat : 'Eliminato'}</span>
         <span>${p.muted ? '🔇' : '🎙️'}</span>
       </div>
     `;
@@ -832,17 +1023,110 @@ socket.on('room:state', (state) => {
   }
 });
 
-socket.on('game:roundStart', ({ roundNumber, tableCard, devilMode }) => {
+socket.on('game:roundStart', ({ gameMode, roundNumber, tableCard, devilMode }) => {
   pubScene.clearPile();
+  pubScene.clearRevealedDice();
+  peekingDice = false;
+  el.btnPeekDice.textContent = '👀 Sbircia Bicchiere';
   selectedCardIds = [];
-  sound.playCardThrow();
-  const title = TABLE_TITLES[tableCard] || `TAVOLO ${tableCard}`;
+
+  if (gameMode === GAME_MODES.DICE) {
+    selectedBidQty = 2;
+    selectedBidFace = 4;
+    sound.playDiceShake();
+    showCenterBanner(
+      `ROUND ${roundNumber} — LIAR'S DICE`,
+      'Agita i bicchieri! L’1 ★ vale come Jolly. 2 fiale di veleno = morte.',
+      false,
+      2300
+    );
+  } else {
+    sound.playCardThrow();
+    const title = TABLE_TITLES[tableCard] || `TAVOLO ${tableCard}`;
+    showCenterBanner(
+      `ROUND ${roundNumber} — ${title}`,
+      devilMode ? 'Attenzione: la Carta del Diavolo è nel mazzo!' : 'Bluffa o scopri chi mente.',
+      false,
+      2200
+    );
+  }
+});
+
+socket.on('game:bidPlaced', ({ playerName, quantity, face }) => {
+  sound.playCardSelect();
+  const fTxt = face === 1 ? '★1' : face;
+  addChatMessage('', `🎲 ${playerName} scommette ${quantity} × [${fTxt}].`, true);
+});
+
+socket.on('game:diceReveal', ({ challengerId, bidderId, quantity, face, actualCount, allDice, outcome }) => {
+  const challenger = currentState?.players.find((p) => p.id === challengerId);
+  const bidder = currentState?.players.find((p) => p.id === bidderId);
+  pubScene.triggerPlayerAccuse(challengerId);
+  pubScene.animateDiceReveal(allDice, face, currentState?.yourId);
+
+  if (outcome === 'SPOT_ON_HIT') {
+    sound.playSpotOn();
+    showCenterBanner(
+      `🎯 SPOT ON ESATTO! (${actualCount} × ${face === 1 ? '★1' : face})`,
+      `${challenger?.name} ha indovinato al millimetro! Tutti gli ALTRI bevono veleno!`,
+      true,
+      3200
+    );
+  } else if (outcome === 'SPOT_ON_MISS') {
+    sound.playLiarCall();
+    showCenterBanner(
+      `SPOT ON SBAGLIATO! (Erano ${actualCount}, non ${quantity})`,
+      `${challenger?.name} deve bere il veleno!`,
+      true,
+      3200
+    );
+  } else if (outcome === 'LIED') {
+    sound.playLiarCall();
+    showCenterBanner(
+      `BUGIA! SOLO ${actualCount} SU ${quantity}!`,
+      `${bidder?.name} ha bluffato — tocca alla fiala di veleno!`,
+      true,
+      3200
+    );
+  } else {
+    sound.playLiarCall();
+    showCenterBanner(
+      `ERA VERO! CE N'ERANO ${actualCount}!`,
+      `${challenger?.name} ha sbagliato — tocca alla fiala di veleno!`,
+      true,
+      3200
+    );
+  }
+});
+
+socket.on('game:poison', ({ targetId, targetName, seatIndex, poisonNumber, fatal }) => {
   showCenterBanner(
-    `ROUND ${roundNumber} — ${title}`,
-    devilMode ? 'Attenzione: la Carta del Diavolo è nel mazzo!' : 'Bluffa o scopri chi mente.',
-    false,
-    2200
+    `🧪 ${targetName.toUpperCase()} — VELENO ${poisonNumber}/2`,
+    fatal ? 'Seconda dose letale…' : 'Prima dose di veleno!',
+    true,
+    1800
   );
+
+  pubScene.animatePoison(targetId, seatIndex, fatal, (didDie) => {
+    sound.playPoisonDrink(didDie);
+    triggerScreenFlash('flash-poison', didDie ? 550 : 320);
+    if (didDie) {
+      showCenterBanner('☠️ AVVELENATO!', `${targetName} è crollato sul tavolo!`, true, 2200);
+      addChatMessage('', `☠️ ${targetName} è stato eliminato dal veleno (2/2)!`, true);
+    } else {
+      showCenterBanner('🧪 SOPRAVVISSUTO (1/2)', `${targetName} resiste… un’altra dose sarà fatale!`, false, 1800);
+      addChatMessage('', `🧪 ${targetName} ha bevuto la prima fiala di veleno (1/2).`, true);
+    }
+  });
+});
+
+socket.on('player:emote', ({ playerId, playerName, emote }) => {
+  sound.playEmoteSfx(emote);
+  pubScene.triggerPlayerEmote(playerId, emote);
+  const em = EMOTES[emote];
+  if (em) {
+    addChatMessage('', `${em.icon} ${playerName}: ${em.label}`, true);
+  }
 });
 
 socket.on('game:cardsPlayed', ({ playerId, playerName, seatIndex, count, tableCard }) => {
@@ -968,14 +1252,17 @@ function syncSeatLabels() {
     node.style.left = `${x}px`;
     node.style.top = `${y}px`;
     node.className = `seat-label ${isTurn ? 'is-turn' : ''} ${speakLvl > 0.12 ? 'is-speaking' : ''} ${!player.alive ? 'is-dead' : ''}`;
+    const isDice = currentState.gameMode === GAME_MODES.DICE;
+    const seatStat = isDice ? `🧪 ${player.poisonDrunk || 0}/2` : `🔫 ${player.chambersFired}/6`;
+    const seatItems = isDice ? `🎲 ${player.diceCount || 0}` : `🃏 ${player.cardCount}`;
     node.innerHTML = `
       <div class="seat-label-name">
         ${speakLvl > 0.12 ? '<span class="speaking-dot"></span>' : ''}
         <span>${player.name}</span>
       </div>
       <div class="seat-label-meta">
-        <span>${player.alive ? `🃏 ${player.cardCount}` : '💀 Morto'}</span>
-        <span>🔫 ${player.chambersFired}/6</span>
+        <span>${player.alive ? seatItems : '💀 Morto'}</span>
+        <span>${seatStat}</span>
       </div>
     `;
   }

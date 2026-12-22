@@ -1,25 +1,54 @@
 {
   "name": "liars-bar-demo",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "Liar's Bar 3D Multiplayer Prototype (Three.js + Socket.IO + WebRTC)",
+  "main": "electron/main.cjs",
+  "description": "Liar's Bar 3D Multiplayer & Solo Bot Prototype (Three.js + Socket.IO + WebRTC + Electron macOS App)",
   "scripts": {
     "dev": "concurrently -k \"npm run dev:server\" \"npm run dev:client\"",
     "dev:server": "node server/index.js",
     "dev:client": "vite",
     "build": "vite build",
-    "start": "node server/index.js"
+    "start": "node server/index.js",
+    "test": "node server/test_engine.js",
+    "electron:dev": "npm run build && electron .",
+    "build:mac": "npm run build && electron-builder --mac dir"
+  },
+  "build": {
+    "appId": "com.matteocanna.liarsbar",
+    "productName": "Liar's Bar",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "server/**/*",
+      "shared/**/*",
+      "electron/**/*",
+      "package.json",
+      "!server/test_engine.js"
+    ],
+    "mac": {
+      "category": "public.app-category.games",
+      "target": "dir",
+      "icon": "build/icon.png",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Liar's Bar utilizza il microfono per la chat vocale spaziale 3D al tavolo."
+      }
+    }
   },
   "dependencies": {
     "express": "^4.21.2",
     "qrcode": "^1.5.4",
     "socket.io": "^4.8.1",
-    "socket.io-client": "^4.8.4",
+    "socket.io-client": "^4.8.1",
     "three": "^0.172.0"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8",
     "vite": "^6.0.7"
   }
 }

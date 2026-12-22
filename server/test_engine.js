@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { GameRoom } from './gameEngine.js';
-import { CARD_TYPES, GAME_PHASES } from '../shared/constants.js';
+import { CARD_TYPES, GAME_PHASES, GAME_MODES } from '../shared/constants.js';
 
 function testStandardFlow() {
   const events = [];
@@ -128,7 +128,54 @@ function testMustCallLiarRule() {
   console.log('✓ Last-player-must-call-LIAR rule passed');
 }
 
+function testLiarsDiceAndSpotOn() {
+  const room = new GameRoom('DICE', 'p1', 'Matteo', 'scubby', false, () => {}, () => {}, GAME_MODES.DICE);
+  room.addPlayer('p2', 'Luca', 'foxy');
+  room.addPlayer('p3', 'Sara', 'bristle');
+  room.startMatch('p1');
+  room.clearTimers();
+  room.phase = GAME_PHASES.PLAYING;
+
+  const p1 = room.players.find((p) => p.id === room.currentTurnId);
+  const others = room.players.filter((p) => p.id !== p1.id);
+  assert.equal(p1.dice.length, 5);
+
+  // Deterministic dice: total 4s (including 1s as wildcards) = 4
+  p1.dice = [4, 1, 2, 3, 6]; // 2 matches (4 + wildcard 1)
+  others[0].dice = [4, 2, 3, 5, 6]; // 1 match
+  others[1].dice = [1, 2, 3, 5, 6]; // 1 match (wildcard 1)
+
+  // Place valid bid: 4 x [4]
+  assert.equal(room.placeBid(p1.id, 4, 4).ok, true);
+
+  // Next player cannot bid lower or equal
+  const nextId = room.currentTurnId;
+  assert.equal(room.placeBid(nextId, 4, 4).ok, false);
+  assert.equal(room.placeBid(nextId, 3, 6).ok, false);
+
+  // Next player calls SPOT ON! -> exact match (4 === 4) -> all OTHER players drink poison!
+  assert.equal(room.callSpotOn(nextId).ok, true);
+  assert.equal(room.phase, GAME_PHASES.REVEALING);
+  assert.equal(room.diceRevealData.actualCount, 4);
+  assert.equal(room.diceRevealData.outcome, 'SPOT_ON_HIT');
+  assert.equal(room.diceRevealData.victims.length, 2);
+  assert.equal(room.diceRevealData.victims.includes(nextId), false);
+
+  // Poison progression: 1st dose survives, 2nd dose eliminates!
+  room.clearTimers();
+  const victim = room.players.find((p) => p.id === room.diceRevealData.victims[0]);
+  victim.poisonDrunk = 1;
+  room.runNextPoison();
+  assert.equal(room.phase, GAME_PHASES.POISON);
+  assert.equal(room.currentPoison.fatal, true);
+  assert.equal(victim.alive, false);
+
+  room.clearTimers();
+  console.log('✓ Liar\'s Dice bidding, wildcards, SPOT ON, and 2-dose poison passed');
+}
+
 testStandardFlow();
 testDevilCardAndMustCallLiar();
 testMustCallLiarRule();
+testLiarsDiceAndSpotOn();
 console.log('ALL GAME ENGINE TESTS PASSED!');
