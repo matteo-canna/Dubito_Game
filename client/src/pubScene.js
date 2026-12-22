@@ -21,7 +21,8 @@ import {
   createDartboardTexture,
   createMirrorTexture,
   createRugTexture,
-  createChalkboardTexture
+  createChalkboardTexture,
+  createSoftGlowTexture
 } from './cardTextures.js';
 import {
   CharacterAvatar,
@@ -190,40 +191,40 @@ function createVolumetricCone() {
 function buildDarkPubEnvMap(renderer) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x0a090b);
+  envScene.background = new THREE.Color(0x060405);
 
   const topLight = new THREE.Mesh(
-    new THREE.CircleGeometry(1.8, 16),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 2.3, 1.2) })
+    new THREE.CircleGeometry(1.6, 16),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(5.2, 3.2, 1.45) })
   );
   topLight.position.set(0, 4, 0);
   topLight.rotation.x = Math.PI / 2;
   envScene.add(topLight);
 
-  const coolPanel = new THREE.Mesh(
-    new THREE.PlaneGeometry(5, 3),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.38, 0.58, 0.92) })
+  const warmBarGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.5, 1.8),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 1.35, 0.45) })
   );
-  coolPanel.position.set(5, 1.8, 0);
+  warmBarGlow.position.set(0, 2.3, -5);
+  envScene.add(warmBarGlow);
+
+  const coolPanel = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 2.2),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.45, 0.72, 1.25) })
+  );
+  coolPanel.position.set(5, 2.0, 0);
   coolPanel.rotation.y = -Math.PI / 2;
   envScene.add(coolPanel);
 
-  const redPanel = new THREE.Mesh(
-    new THREE.PlaneGeometry(4, 1.6),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 0.35, 0.25) })
-  );
-  redPanel.position.set(0, 2.5, -5);
-  envScene.add(redPanel);
-
   const coolLeft = new THREE.Mesh(
-    new THREE.PlaneGeometry(4, 2.5),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.32, 0.48, 0.78) })
+    new THREE.PlaneGeometry(3.2, 2.2),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.38, 0.60, 1.05) })
   );
-  coolLeft.position.set(-5, 2.0, 0.5);
+  coolLeft.position.set(-5, 2.0, 0.4);
   coolLeft.rotation.y = Math.PI / 2;
   envScene.add(coolLeft);
 
-  const envTex = pmrem.fromScene(envScene, 0.04).texture;
+  const envTex = pmrem.fromScene(envScene, 0.035).texture;
   pmrem.dispose();
   return envTex;
 }
@@ -248,11 +249,11 @@ export class PubScene {
     this.frameCounter = 0;
     this.pointerMoved = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMappingExposure = 1.10;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0b0807);
-    this.scene.fog = new THREE.FogExp2(0x0b0807, 0.045);
+    this.scene.background = new THREE.Color(0x070504);
+    this.scene.fog = new THREE.FogExp2(0x0a0705, 0.056);
     this.scene.environment = buildDarkPubEnvMap(this.renderer);
 
     this.baseFov = 58;
@@ -965,8 +966,8 @@ export class PubScene {
     const brickMaps = createBrickMaps(4, 2);
     const leatherMaps = createLeatherMaps();
 
-    // 1. TEAL & ORANGE UNDERGROUND NOIR LIGHTING (1 shadow caster + 2 point lights + IBL envMap for rock-solid 60 FPS!)
-    const hemi = new THREE.HemisphereLight(0x5272a0, 0x201510, 0.86);
+    // 1. DRAMATIC CHIAROSCURO SPEAKEASY LIGHTING (1 shadow caster + 2 warm/noir point lights + high-contrast IBL!)
+    const hemi = new THREE.HemisphereLight(0x3a5275, 0x120a07, 0.44);
     this.scene.add(hemi);
 
     // Swaying Industrial Wire-Cage Pendant Lamp
@@ -992,7 +993,7 @@ export class PubScene {
     this.lampPivot.add(bulb);
 
     const initShadow = QUALITY_PRESETS[this.qualityKey]?.shadowSize || 768;
-    this.lampLight = new THREE.SpotLight(0xffc36e, 38, 15, Math.PI * 0.42, 0.56, 1.25);
+    this.lampLight = new THREE.SpotLight(0xffbe64, 46, 15, Math.PI * 0.39, 0.62, 1.32);
     this.lampLight.position.set(0, -1.96, 0);
     this.lampLight.castShadow = true;
     this.lampLight.shadow.mapSize.set(initShadow, initShadow);
@@ -1004,7 +1005,7 @@ export class PubScene {
     this.lampPivot.add(lampTarget);
     this.lampLight.target = lampTarget;
 
-    const faceFill = new THREE.PointLight(0xffb85c, 3.0, 8.2, 1.55);
+    const faceFill = new THREE.PointLight(0xffb454, 2.5, 7.6, 1.65);
     faceFill.position.set(0, -2.58, 0);
     this.lampPivot.add(faceFill);
 
@@ -1012,19 +1013,20 @@ export class PubScene {
     this.volumetricCone.mesh.position.set(0, -1.96, 0);
     this.lampPivot.add(this.volumetricCone.mesh);
 
-    // Crimson-amber back-bar neon light (window blue rim is provided cleanly by IBL envMap + HemisphereLight!)
-    this.neonLight = new THREE.PointLight(0xef5a3c, 7.2, 13.5, 1.35);
-    this.neonLight.position.set(0, 2.75, -5.0);
+    // Warm amber-crimson back-bar glow illuminating the turned glass bottles & brass rail!
+    this.neonLight = new THREE.PointLight(0xea6a38, 8.8, 12.5, 1.45);
+    this.neonLight.position.set(0, 2.55, -5.05);
     this.scene.add(this.neonLight);
 
-    // 2. UNDERGROUND SPEAKEASY ARCHITECTURE: PARQUET FLOOR, PERSIAN RUG, COFFERED CEILING & WAINSCOTING
+    // 2. UNDERGROUND SPEAKEASY ARCHITECTURE: AGED HARDWOOD FLOOR, PERSIAN RUG, COFFERED CEILING & WAINSCOTING
     const floorMat = new THREE.MeshStandardMaterial({
       map: woodMaps.map,
       normalMap: woodMaps.normalMap,
-      normalScale: new THREE.Vector2(0.85, 0.85),
+      normalScale: new THREE.Vector2(1.25, 1.25),
       roughnessMap: woodMaps.roughnessMap,
-      roughness: 0.78,
-      metalness: 0.08
+      roughness: 0.66,
+      metalness: 0.12,
+      envMapIntensity: 1.25
     });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), floorMat);
     floor.rotation.x = -Math.PI / 2;
@@ -1085,9 +1087,10 @@ export class PubScene {
     const brickWallMat = new THREE.MeshStandardMaterial({
       map: brickMaps.map,
       normalMap: brickMaps.normalMap,
-      normalScale: new THREE.Vector2(1.0, 1.0),
+      normalScale: new THREE.Vector2(1.45, 1.45),
       roughnessMap: brickMaps.roughnessMap,
-      roughness: 0.9
+      roughness: 0.88,
+      envMapIntensity: 0.75
     });
     const trimMat = new THREE.MeshStandardMaterial({ color: 0x20120b, roughness: 0.62, metalness: 0.08 });
     const walls = [
@@ -1359,28 +1362,122 @@ export class PubScene {
       this.scene.add(glowStrip);
     }
 
-    // 54 Backlit Liquor Bottles across 3 tiers via InstancedMesh (1 draw call!)
-    const bottleGeo = new THREE.CylinderGeometry(0.032, 0.050, 0.32, 10);
-    const bottleMat = new THREE.MeshStandardMaterial({ roughness: 0.12, metalness: 0.18, transparent: true, opacity: 0.92 });
+    // 54 Turned-Glass Liquor Bottles (LatheGeometry silhouette + vintage labels + gold/cork caps = 3 draw calls total!)
+    const bottleProfile = [
+      new THREE.Vector2(0.001, 0.0),
+      new THREE.Vector2(0.044, 0.0),
+      new THREE.Vector2(0.047, 0.014),
+      new THREE.Vector2(0.046, 0.165),
+      new THREE.Vector2(0.041, 0.205),
+      new THREE.Vector2(0.021, 0.238),
+      new THREE.Vector2(0.017, 0.296),
+      new THREE.Vector2(0.020, 0.308),
+      new THREE.Vector2(0.016, 0.312)
+    ];
+    const bottleGeo = new THREE.LatheGeometry(bottleProfile, 12);
+    const bottleMat = new THREE.MeshStandardMaterial({
+      roughness: 0.07,
+      metalness: 0.14,
+      transparent: true,
+      opacity: 0.88,
+      envMapIntensity: 2.4
+    });
     const bottleInst = new THREE.InstancedMesh(bottleGeo, bottleMat, 54);
+
+    // Vintage parchment labels wrapped around bottle bellies (1 draw call!)
+    const labelGeo = new THREE.CylinderGeometry(0.0472, 0.0472, 0.082, 12, 1, true);
+    const labelMat = new THREE.MeshStandardMaterial({
+      color: 0xd9c6a0,
+      roughness: 0.78,
+      metalness: 0.04
+    });
+    const labelInst = new THREE.InstancedMesh(labelGeo, labelMat, 54);
+
+    // Foil/cork bottle caps (1 draw call!)
+    const capGeo = new THREE.CylinderGeometry(0.0185, 0.0185, 0.036, 10);
+    const capMat = new THREE.MeshStandardMaterial({
+      color: 0xc2923c,
+      roughness: 0.28,
+      metalness: 0.85,
+      envMapIntensity: 1.8
+    });
+    const capInst = new THREE.InstancedMesh(capGeo, capMat, 54);
+
     const dummy = new THREE.Object3D();
-    const palette = [0x15803d, 0xd97706, 0x991b1b, 0xf59e0b, 0x0f766e, 0x7c2d12, 0xb45309];
+    // Authentic dark spirits glass palette (aged emerald, dark bourbon amber, cognac mahogany, burgundy wine, smoked olive)
+    const palette = [0x0f3b1e, 0x6e3609, 0x3f0c0e, 0x85440b, 0x162b1c, 0x451b09, 0x5c2b0a];
+    const labelPalette = [0xe4d4b2, 0xd8b884, 0xcab99b, 0xdfcaa0, 0xc9ae82];
     const tmpColor = new THREE.Color();
     for (let i = 0; i < 54; i++) {
       const row = Math.floor(i / 18);
       const col = i % 18;
-      const shelfY = [1.80, 2.33, 2.86][row];
-      dummy.position.set(-2.35 + col * 0.275, shelfY, -6.10 + (col % 2) * 0.04);
-      dummy.scale.set(0.9 + (col % 3) * 0.08, 0.82 + ((col + row) % 3) * 0.14, 0.9 + (col % 3) * 0.08);
-      dummy.rotation.set(0, 0, 0);
+      const shelfY = [1.65, 2.18, 2.71][row];
+      const sx = 0.86 + (col % 3) * 0.08;
+      const sy = 0.84 + ((col + row * 2) % 4) * 0.09;
+      const bx = -2.36 + col * 0.276 + ((row % 2) * 0.03 - 0.015);
+      const bz = -6.10 + (col % 2) * 0.045;
+
+      dummy.position.set(bx, shelfY, bz);
+      dummy.scale.set(sx, sy, sx);
+      dummy.rotation.set(0, ((col * 17 + row * 7) % 10) * 0.12, 0);
       dummy.updateMatrix();
       bottleInst.setMatrixAt(i, dummy.matrix);
       tmpColor.setHex(palette[(col + row * 3) % palette.length]);
       bottleInst.setColorAt(i, tmpColor);
+
+      dummy.position.set(bx, shelfY + 0.098 * sy, bz);
+      dummy.scale.set(sx, sy, sx);
+      dummy.updateMatrix();
+      labelInst.setMatrixAt(i, dummy.matrix);
+      tmpColor.setHex(labelPalette[(col + row) % labelPalette.length]);
+      labelInst.setColorAt(i, tmpColor);
+
+      dummy.position.set(bx, shelfY + 0.305 * sy, bz);
+      dummy.scale.set(sx, sy, sx);
+      dummy.updateMatrix();
+      capInst.setMatrixAt(i, dummy.matrix);
     }
     bottleInst.instanceMatrix.needsUpdate = true;
     bottleInst.instanceColor.needsUpdate = true;
+    bottleInst.matrixAutoUpdate = false;
+    labelInst.instanceMatrix.needsUpdate = true;
+    labelInst.instanceColor.needsUpdate = true;
+    labelInst.matrixAutoUpdate = false;
+    capInst.instanceMatrix.needsUpdate = true;
+    capInst.matrixAutoUpdate = false;
     this.scene.add(bottleInst);
+    this.scene.add(labelInst);
+    this.scene.add(capInst);
+
+    // Soft additive warm atmospheric glow sprites around wall sconces, floor lamps & back-bar neon (0 dynamic lights!)
+    const glowTex = createSoftGlowTexture();
+    const glowSpots = [
+      { pos: [-6.12, 3.44, -2.75], scale: 1.55, color: 0xffb357, opacity: 0.34 },
+      { pos: [-6.12, 3.44, 2.75], scale: 1.55, color: 0xffb357, opacity: 0.34 },
+      { pos: [6.12, 3.44, -2.75], scale: 1.55, color: 0xffb357, opacity: 0.34 },
+      { pos: [-4.35, 3.38, -6.10], scale: 1.45, color: 0xffb357, opacity: 0.30 },
+      { pos: [-5.55, 1.58, -2.05], scale: 1.65, color: 0xffaa44, opacity: 0.32 },
+      { pos: [5.55, 1.58, -4.45], scale: 1.65, color: 0xffaa44, opacity: 0.32 },
+      { pos: [0, 3.82, -6.12], scale: 2.8, color: 0xef4444, opacity: 0.24 },
+      { pos: [4.95, 1.42, -5.20], scale: 1.85, color: 0xf59e0b, opacity: 0.28 }
+    ];
+    for (const gs of glowSpots) {
+      const sp = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: glowTex,
+          color: gs.color,
+          transparent: true,
+          opacity: gs.opacity,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      sp.position.set(...gs.pos);
+      sp.scale.set(gs.scale, gs.scale, 1);
+      sp.matrixAutoUpdate = false;
+      sp.updateMatrix();
+      this.scene.add(sp);
+    }
 
     // Overhead green billiard pendant lamp above the rear pool table + Heavy Reinforced Speakeasy Entrance Door with peephole!
     const poolLampGroup = new THREE.Group();

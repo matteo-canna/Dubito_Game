@@ -235,10 +235,11 @@ export function createFeltMaps() {
   const { canvas: heightCanvas, ctx: hCtx } = makeCanvas(size, size);
   const { canvas: roughCanvas, ctx: rCtx } = makeCanvas(size, size);
 
-  const g = ctx.createRadialGradient(256, 256, 24, 256, 256, 260);
-  g.addColorStop(0, '#205239');
-  g.addColorStop(0.65, '#153a27');
-  g.addColorStop(1, '#091a11');
+  const g = ctx.createRadialGradient(256, 256, 18, 256, 256, 265);
+  g.addColorStop(0, '#19452f');
+  g.addColorStop(0.55, '#103121');
+  g.addColorStop(0.86, '#0a2015');
+  g.addColorStop(1, '#06130c');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
 
@@ -336,43 +337,82 @@ export function createFeltMaps() {
   return { map, normalMap, roughnessMap };
 }
 
-// Rich PBR Dark Walnut Wood with grain relief Normal Map + Roughness Map
+// Rich PBR Aged Hardwood Floor Planks with board tone variation, knots, scratches, Normal + Roughness maps
 export function createWoodMaps(repeat = 5) {
   const size = 512;
   const { canvas: albedoCanvas, ctx } = makeCanvas(size, size);
   const { canvas: heightCanvas, ctx: hCtx } = makeCanvas(size, size);
   const { canvas: roughCanvas, ctx: rCtx } = makeCanvas(size, size);
 
-  ctx.fillStyle = '#2a1910';
+  ctx.fillStyle = '#1d100a';
   ctx.fillRect(0, 0, size, size);
   hCtx.fillStyle = '#808080';
   hCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#9c9c9c';
+  rCtx.fillStyle = '#888888';
   rCtx.fillRect(0, 0, size, size);
 
-  for (let y = 0; y < size; y += 2) {
-    const wave = Math.sin(y * 0.06) * 11 + Math.sin(y * 0.23) * 5 + (Math.random() - 0.5) * 7;
-    const base = 28 + wave;
-    ctx.fillStyle = `rgb(${Math.round(base + 24)}, ${Math.round(base + 8)}, ${Math.round(Math.max(4, base - 4))})`;
-    ctx.fillRect(0, y, size, 2);
+  const plankH = 64;
+  for (let row = 0; row < size / plankH; row++) {
+    const py = row * plankH;
+    const plankShift = (row % 2) * 240 + (row % 3) * 85;
+    const toneOffset = ((row * 37) % 18) - 9;
+    const roughBase = 108 + ((row * 29) % 44);
 
-    const hv = Math.max(0, Math.min(255, Math.round(128 + wave * 3.5)));
-    hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
-    hCtx.fillRect(0, y, size, 2);
+    for (let y = py; y < py + plankH; y += 2) {
+      const ly = y - py;
+      const wave =
+        Math.sin((y + plankShift) * 0.09) * 8 +
+        Math.sin(y * 0.31 + row) * 4 +
+        (Math.random() - 0.5) * 6;
+      const base = Math.max(12, 24 + toneOffset + wave * 0.72);
+      ctx.fillStyle = `rgb(${Math.round(base + 22)}, ${Math.round(base + 7)}, ${Math.round(Math.max(4, base - 4))})`;
+      ctx.fillRect(0, y, size, 2);
 
-    const rv = Math.max(70, Math.min(220, Math.round(145 - wave * 2.5)));
-    rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
-    rCtx.fillRect(0, y, size, 2);
+      const hv = Math.max(0, Math.min(255, Math.round(128 + wave * 3.8)));
+      hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
+      hCtx.fillRect(0, y, size, 2);
+
+      // Subtle glossy wear along plank center, rougher at seams
+      const edgeWear = Math.abs(ly - plankH * 0.5) / (plankH * 0.5);
+      const rv = Math.max(58, Math.min(230, Math.round(roughBase + edgeWear * 42 - wave * 2.1)));
+      rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+      rCtx.fillRect(0, y, size, 2);
+    }
+
+    // Horizontal plank groove
+    ctx.fillStyle = 'rgba(4, 2, 1, 0.86)';
+    ctx.fillRect(0, py, size, 3);
+    hCtx.fillStyle = 'rgb(14, 14, 14)';
+    hCtx.fillRect(0, py, size, 3);
+    rCtx.fillStyle = 'rgb(245, 245, 245)';
+    rCtx.fillRect(0, py, size, 3);
+
+    // Vertical end-butt joint + aged iron nail heads
+    const jx = (plankShift + 110) % size;
+    ctx.fillStyle = 'rgba(5, 2, 1, 0.82)';
+    ctx.fillRect(jx, py, 3, plankH);
+    hCtx.fillStyle = 'rgb(18, 18, 18)';
+    hCtx.fillRect(jx, py, 3, plankH);
+    for (const ny of [py + 14, py + plankH - 14]) {
+      ctx.fillStyle = 'rgba(10, 8, 7, 0.85)';
+      ctx.beginPath();
+      ctx.arc((jx + 10) % size, ny, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
-  // Plank seams
-  for (let py = 0; py < size; py += 128) {
-    ctx.fillStyle = 'rgba(8, 4, 2, 0.72)';
-    ctx.fillRect(0, py, size, 3);
-    hCtx.fillStyle = 'rgb(20, 20, 20)';
-    hCtx.fillRect(0, py, size, 3);
-    rCtx.fillStyle = 'rgb(240, 240, 240)';
-    rCtx.fillRect(0, py, size, 3);
+  // Subtle boot scuffs & floor scratches
+  for (let i = 0; i < 48; i++) {
+    const sx = Math.random() * size;
+    const sy = Math.random() * size;
+    const len = 14 + Math.random() * 44;
+    const ang = (Math.random() - 0.5) * 0.35;
+    ctx.strokeStyle = Math.random() > 0.5 ? 'rgba(0,0,0,0.22)' : 'rgba(145,102,68,0.10)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+    ctx.stroke();
   }
 
   const map = new THREE.CanvasTexture(albedoCanvas);
@@ -382,7 +422,7 @@ export function createWoodMaps(repeat = 5) {
   map.repeat.set(repeat, repeat);
   map.anisotropy = 4;
 
-  const normalMap = heightCanvasToNormalTexture(heightCanvas, 2.2, repeat);
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, 2.6, repeat);
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
   roughnessMap.wrapS = THREE.RepeatWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
@@ -523,16 +563,16 @@ export function createBrickMaps(repeatX = 4, repeatY = 2) {
       const w = bw - mortar;
       const h = bh - mortar;
 
-      const tone = 42 + Math.floor(Math.random() * 28);
-      const red = tone + 28 + Math.floor(Math.random() * 14);
-      const green = tone + 2;
-      const blue = Math.max(12, tone - 8);
+      const tone = 30 + Math.floor(Math.random() * 24);
+      const red = tone + 22 + Math.floor(Math.random() * 14);
+      const green = tone + 1;
+      const blue = Math.max(10, tone - 8);
       ctx.fillStyle = `rgb(${red},${green},${blue})`;
       ctx.fillRect(x, y, w, h);
 
-      // Subtle grime/scorch variation inside brick
-      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(0,0,0,0.22)' : 'rgba(220,175,130,0.08)';
-      ctx.fillRect(x + 3, y + 3, w - 6, h - 6);
+      // Damp cellar soot/grime variation inside each brick
+      ctx.fillStyle = Math.random() > 0.42 ? 'rgba(0,0,0,0.32)' : 'rgba(210,155,110,0.08)';
+      ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
 
       const hv = 175 + Math.floor(Math.random() * 45);
       hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
@@ -1002,5 +1042,207 @@ export function getOrganicMicroBumpMap() {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(4, 4);
   sharedOrganicBump = tex;
+  return tex;
+}
+
+// =========================================================================
+// SHARED PHOTOREALISTIC PBR SURFACE MAPS FOR ALL 38 BLENDER .GLB ASSETS
+// (Shared in VRAM = 0 extra draw calls, massive visual realism upgrade!)
+// =========================================================================
+let sharedWoodPbr = null;
+export function getRichWoodPbrMaps() {
+  if (sharedWoodPbr) return sharedWoodPbr;
+  const size = 512;
+  const { canvas: aC, ctx: aCtx } = makeCanvas(size, size);
+  const { canvas: hC, ctx: hCtx } = makeCanvas(size, size);
+  const { canvas: rC, ctx: rCtx } = makeCanvas(size, size);
+
+  // Neutral-warm multiply albedo so each GLB material keeps its own mahogany/walnut/oak tint while gaining deep grain!
+  aCtx.fillStyle = '#d4c4b4';
+  aCtx.fillRect(0, 0, size, size);
+  hCtx.fillStyle = '#808080';
+  hCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#909090';
+  rCtx.fillRect(0, 0, size, size);
+
+  for (let y = 0; y < size; y += 2) {
+    const grain =
+      Math.sin(y * 0.085) * 18 +
+      Math.sin(y * 0.24 + Math.cos(y * 0.025) * 3.5) * 11 +
+      (Math.random() - 0.5) * 9;
+    const v = Math.max(125, Math.min(248, Math.round(205 + grain)));
+    aCtx.fillStyle = `rgb(${v}, ${Math.round(v * 0.94)}, ${Math.round(v * 0.87)})`;
+    aCtx.fillRect(0, y, size, 2);
+
+    const hv = Math.max(15, Math.min(245, Math.round(128 + grain * 2.6)));
+    hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
+    hCtx.fillRect(0, y, size, 2);
+
+    const rv = Math.max(60, Math.min(220, Math.round(135 - grain * 1.9)));
+    rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+    rCtx.fillRect(0, y, size, 2);
+  }
+
+  // Organic wood knots & subtle polish wear streaks
+  for (let k = 0; k < 5; k++) {
+    const kx = 60 + Math.random() * (size - 120);
+    const ky = 40 + Math.random() * (size - 80);
+    const kr = 12 + Math.random() * 18;
+    const kg = aCtx.createRadialGradient(kx, ky, 2, kx, ky, kr);
+    kg.addColorStop(0, 'rgba(60, 35, 18, 0.55)');
+    kg.addColorStop(0.6, 'rgba(95, 62, 34, 0.25)');
+    kg.addColorStop(1, 'rgba(0,0,0,0)');
+    aCtx.fillStyle = kg;
+    aCtx.beginPath();
+    aCtx.ellipse(kx, ky, kr * 2.1, kr * 0.85, 0, 0, Math.PI * 2);
+    aCtx.fill();
+  }
+
+  const map = new THREE.CanvasTexture(aC);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(2, 2);
+  map.anisotropy = 4;
+
+  const normalMap = heightCanvasToNormalTexture(hC, 2.2, 2);
+  const roughnessMap = new THREE.CanvasTexture(rC);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(2, 2);
+
+  sharedWoodPbr = { map, normalMap, roughnessMap };
+  return sharedWoodPbr;
+}
+
+let sharedLeatherPbr = null;
+export function getWornLeatherPbrMaps() {
+  if (sharedLeatherPbr) return sharedLeatherPbr;
+  const size = 256;
+  const { canvas: aC, ctx: aCtx } = makeCanvas(size, size);
+  const { canvas: hC, ctx: hCtx } = makeCanvas(size, size);
+  const { canvas: rC, ctx: rCtx } = makeCanvas(size, size);
+
+  aCtx.fillStyle = '#cfcac4';
+  aCtx.fillRect(0, 0, size, size);
+  hCtx.fillStyle = '#787878';
+  hCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#a0a0a0';
+  rCtx.fillRect(0, 0, size, size);
+
+  // Pebbled leather pores & aged sheen variation
+  for (let i = 0; i < 3600; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const r = 1.4 + Math.random() * 2.4;
+    const bright = Math.random() > 0.45;
+    aCtx.fillStyle = bright ? 'rgba(255,248,238,0.12)' : 'rgba(20,12,8,0.18)';
+    aCtx.beginPath();
+    aCtx.arc(x, y, r, 0, Math.PI * 2);
+    aCtx.fill();
+
+    const hv = bright ? 168 : 92;
+    hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
+    hCtx.beginPath();
+    hCtx.arc(x, y, r, 0, Math.PI * 2);
+    hCtx.fill();
+
+    const rv = bright ? 112 : 185;
+    rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+    rCtx.fillRect(x, y, 3, 3);
+  }
+
+  // Fine leather creases
+  for (let c = 0; c < 36; c++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const ang = Math.random() * Math.PI;
+    const len = 18 + Math.random() * 34;
+    aCtx.strokeStyle = 'rgba(18, 10, 6, 0.20)';
+    aCtx.lineWidth = 1;
+    aCtx.beginPath();
+    aCtx.moveTo(x, y);
+    aCtx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    aCtx.stroke();
+    hCtx.strokeStyle = 'rgb(52,52,52)';
+    hCtx.beginPath();
+    hCtx.moveTo(x, y);
+    hCtx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    hCtx.stroke();
+  }
+
+  const map = new THREE.CanvasTexture(aC);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(3, 3);
+
+  const normalMap = heightCanvasToNormalTexture(hC, 1.9, 3);
+  const roughnessMap = new THREE.CanvasTexture(rC);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(3, 3);
+
+  sharedLeatherPbr = { map, normalMap, roughnessMap };
+  return sharedLeatherPbr;
+}
+
+let sharedMetalPbr = null;
+export function getBrushedMetalPbrMaps() {
+  if (sharedMetalPbr) return sharedMetalPbr;
+  const size = 256;
+  const { canvas: hC, ctx: hCtx } = makeCanvas(size, size);
+  const { canvas: rC, ctx: rCtx } = makeCanvas(size, size);
+
+  hCtx.fillStyle = '#808080';
+  hCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#686868';
+  rCtx.fillRect(0, 0, size, size);
+
+  // Fine horizontal brushed metal streaks + tarnished patina blotches
+  for (let y = 0; y < size; y++) {
+    const v = 112 + Math.floor(Math.random() * 34);
+    hCtx.fillStyle = `rgb(${v},${v},${v})`;
+    hCtx.fillRect(0, y, size, 1);
+
+    const rv = 70 + Math.floor(Math.random() * 68);
+    rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+    rCtx.fillRect(0, y, size, 1);
+  }
+  for (let i = 0; i < 45; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const rad = 8 + Math.random() * 24;
+    const g = rCtx.createRadialGradient(x, y, 2, x, y, rad);
+    g.addColorStop(0, 'rgba(210,210,210,0.45)');
+    g.addColorStop(1, 'rgba(100,100,100,0)');
+    rCtx.fillStyle = g;
+    rCtx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+
+  const normalMap = heightCanvasToNormalTexture(hC, 1.25, 2);
+  const roughnessMap = new THREE.CanvasTexture(rC);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(2, 2);
+
+  sharedMetalPbr = { normalMap, roughnessMap };
+  return sharedMetalPbr;
+}
+
+let sharedSoftGlow = null;
+export function createSoftGlowTexture() {
+  if (sharedSoftGlow) return sharedSoftGlow;
+  const { canvas, ctx } = makeCanvas(128, 128);
+  const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  g.addColorStop(0, 'rgba(255, 232, 185, 0.92)');
+  g.addColorStop(0.28, 'rgba(255, 186, 98, 0.44)');
+  g.addColorStop(0.65, 'rgba(220, 118, 42, 0.12)');
+  g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  sharedSoftGlow = tex;
   return tex;
 }

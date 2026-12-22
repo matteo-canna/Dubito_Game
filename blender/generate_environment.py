@@ -1000,16 +1000,18 @@ def build_poker_chest():
     export_asset("poker_chest")
 
 
-# 15. SCULPTED NOIR BARTENDER (Replaces primitive cylinder/sphere bartender behind the bar!)
+# 15. SCULPTED NOIR BARTENDER (Shadowed speakeasy cap, warm realistic tones, burgundy vest & crystal glass!)
 def build_bartender_noir():
     clear_scene()
-    vest = make_pbr_mat("BartVest", (0.24, 0.06, 0.08), roughness=0.72, metallic=0.06)
-    shirt = make_pbr_mat("BartShirt", (0.84, 0.80, 0.72), roughness=0.80)
-    apron = make_pbr_mat("BartApron", (0.09, 0.08, 0.08), roughness=0.84)
-    skin = make_pbr_mat("BartSkin", (0.58, 0.42, 0.34), roughness=0.78)
-    hair = make_pbr_mat("BartHair", (0.10, 0.08, 0.07), roughness=0.82)
-    brass = make_pbr_mat("BartBrass", (0.84, 0.64, 0.22), roughness=0.25, metallic=0.92)
-    cloth = make_pbr_mat("BartCloth", (0.92, 0.89, 0.82), roughness=0.90)
+    vest = make_pbr_mat("BartVest", (0.19, 0.045, 0.055), roughness=0.76, metallic=0.05)
+    shirt = make_pbr_mat("BartShirt", (0.64, 0.59, 0.50), roughness=0.84)
+    apron = make_pbr_mat("BartApron", (0.06, 0.055, 0.055), roughness=0.86)
+    skin = make_pbr_mat("BartSkin", (0.36, 0.25, 0.19), roughness=0.82)
+    hair = make_pbr_mat("BartHair", (0.06, 0.05, 0.045), roughness=0.86)
+    hat_mat = make_pbr_mat("BartCap", (0.08, 0.065, 0.058), roughness=0.84)
+    brass = make_pbr_mat("BartBrass", (0.80, 0.58, 0.20), roughness=0.26, metallic=0.92)
+    cloth = make_pbr_mat("BartCloth", (0.76, 0.72, 0.64), roughness=0.92)
+    glass = make_pbr_mat("BartGlass", (0.85, 0.88, 0.86), roughness=0.08, metallic=0.12, alpha=0.52)
 
     # Torso in tailored burgundy vest + lower black bar apron
     add_lathe_mesh([
@@ -1052,6 +1054,19 @@ def build_bartender_noir():
     hc.data.materials.append(hair)
     shade_smooth(hc)
 
+    # Classic 1924 speakeasy newsboy flat-cap pulled low over brow for authentic noir silhouette!
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=0.158, location=(0, 0.0, 1.725))
+    cap = bpy.context.active_object
+    cap.scale = (0.98, 1.12, 0.42)
+    bpy.ops.object.transform_apply(scale=True)
+    cap.data.materials.append(hat_mat)
+    shade_smooth(cap)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=0.125, depth=0.016, location=(0, -0.105, 1.685), rotation=(0.18, 0, 0))
+    visor = bpy.context.active_object
+    visor.scale = (0.95, 0.82, 1.0)
+    visor.data.materials.append(hat_mat)
+    shade_smooth(visor)
+
     # Handlebar mustache via NURBS curve!
     add_tube_curve([
         (-0.088, -0.115, 1.585, 0.008),
@@ -1061,7 +1076,7 @@ def build_bartender_noir():
         (0.088, -0.115, 1.585, 0.008),
     ], "BartMustache", hair, res_u=10, bevel_res=4)
 
-    # Continuous rolled-sleeve arms holding bar towel & polishing glass
+    # Continuous rolled-sleeve arms holding bar towel & polishing crystal glass
     for side in (-1, 1):
         add_tube_curve([
             (side * 0.20, 0.0, 1.38, 0.062),
@@ -1074,12 +1089,16 @@ def build_bartender_noir():
             (side * 0.07, -0.39, 1.18, 0.036),
         ], f"BartFore_{side}", skin, res_u=8, bevel_res=5)
 
-    # White bar towel draped over shoulder/hand
+    # Bar towel + crystal whiskey glass being polished
     bpy.ops.mesh.primitive_cube_add(size=1, location=(0.06, -0.41, 1.19), rotation=(0.2, 0.3, 0.1))
     tw = bpy.context.active_object
     tw.scale = (0.12, 0.09, 0.09)
     add_bevel(tw, 0.018, 2)
     tw.data.materials.append(cloth)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.042, depth=0.10, location=(-0.06, -0.40, 1.21))
+    gl = bpy.context.active_object
+    gl.data.materials.append(glass)
+    shade_smooth(gl)
 
     export_asset("bartender_noir")
 
@@ -1365,9 +1384,9 @@ def build_floor_lamp_noir():
 # 21. BESPOKE BLENDER SPEAKEASY POKER TABLE (Carved Mahogany Rim, Low-Profile Padded Rail, Brass Inlays & 4 Curved Claw-Foot Legs!)
 def build_poker_table():
     clear_scene()
-    mahogany = make_pbr_mat("TableMahogany", (0.24, 0.11, 0.055), roughness=0.36, metallic=0.12)
-    dark_wood = make_pbr_mat("TableDarkWalnut", (0.14, 0.07, 0.038), roughness=0.48, metallic=0.08)
-    leather = make_pbr_mat("TablePaddedLeather", (0.16, 0.09, 0.08), roughness=0.46, metallic=0.08)
+    mahogany = make_pbr_mat("TableMahogany", (0.17, 0.075, 0.036), roughness=0.32, metallic=0.14)
+    dark_wood = make_pbr_mat("TableDarkWalnut", (0.10, 0.048, 0.025), roughness=0.44, metallic=0.10)
+    leather = make_pbr_mat("TablePaddedLeather", (0.12, 0.062, 0.052), roughness=0.44, metallic=0.06)
     brass = make_pbr_mat("TableBrass", (0.84, 0.64, 0.22), roughness=0.22, metallic=0.95)
     felt = make_pbr_mat("FeltSurfaceMat", (0.08, 0.24, 0.15), roughness=0.92, metallic=0.02)
 

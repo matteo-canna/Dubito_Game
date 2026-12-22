@@ -1,7 +1,103 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CHARACTERS } from '../../shared/constants.js';
-import { getCardBackTexture, createSmokeCloudTexture, getDieFaceTexture, getOrganicMicroBumpMap } from './cardTextures.js';
+import {
+  getCardBackTexture,
+  createSmokeCloudTexture,
+  getDieFaceTexture,
+  getOrganicMicroBumpMap,
+  getRichWoodPbrMaps,
+  getWornLeatherPbrMaps,
+  getBrushedMetalPbrMaps
+} from './cardTextures.js';
+
+function ensureBoxProjectedUVs(geometry, scale = 0.75) {
+  if (!geometry || geometry.attributes.uv || !geometry.attributes.position) return;
+  if (!geometry.attributes.normal) geometry.computeVertexNormals();
+  const pos = geometry.attributes.position;
+  const norm = geometry.attributes.normal;
+  const uvs = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    const nx = Math.abs(norm.getX(i));
+    const ny = Math.abs(norm.getY(i));
+    const nz = Math.abs(norm.getZ(i));
+    const x = pos.getX(i) * scale;
+    const y = pos.getY(i) * scale;
+    const z = pos.getZ(i) * scale;
+    if (ny >= nx && ny >= nz) {
+      uvs[i * 2] = x;
+      uvs[i * 2 + 1] = z;
+    } else if (nx >= ny && nx >= nz) {
+      uvs[i * 2] = z;
+      uvs[i * 2 + 1] = y;
+    } else {
+      uvs[i * 2] = x;
+      uvs[i * 2 + 1] = y;
+    }
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+}
+
+function enhanceBlenderMaterial(mesh, modelName) {
+  const isChar = ['scubby', 'foxy', 'bristle', 'toar'].includes(modelName);
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  const woodPbr = getRichWoodPbrMaps();
+  const leatherPbr = getWornLeatherPbrMaps();
+  const metalPbr = getBrushedMetalPbrMaps();
+  const microNormal = getOrganicMicroBumpMap();
+
+  ensureBoxProjectedUVs(mesh.geometry, modelName === 'poker_table' ? 0.65 : 0.9);
+
+  for (const m of mats) {
+    if (!m || !m.isMeshStandardMaterial) continue;
+    const mName = (m.name || '').toLowerCase();
+
+    if (isChar) {
+      if ((m.metalness || 0) < 0.45 && m.roughness > 0.35) {
+        m.normalMap = microNormal;
+        m.normalScale = new THREE.Vector2(0.32, 0.32);
+        m.envMapIntensity = 0.85;
+      } else if ((m.metalness || 0) >= 0.65) {
+        m.normalMap = metalPbr.normalMap;
+        m.normalScale = new THREE.Vector2(0.35, 0.35);
+        m.roughnessMap = metalPbr.roughnessMap;
+        m.envMapIntensity = 1.65;
+      }
+      m.needsUpdate = true;
+      continue;
+    }
+
+    // Photorealistic PBR material enrichment across all 34 Blender environment & table props!
+    if (/mahogany|walnut|oak|wood|bar|table|chair|stool|door|frame|shelf|cue|cabinet|plaque|chest|clock/i.test(mName) && (m.metalness || 0) < 0.45 && !/leather|cushion|padded|felt|glass|brass|iron|metal|chrome|gold|bulb|shade|enamel|green/i.test(mName)) {
+      m.map = woodPbr.map;
+      m.normalMap = woodPbr.normalMap;
+      m.normalScale = new THREE.Vector2(0.85, 0.85);
+      m.roughnessMap = woodPbr.roughnessMap;
+      m.roughness = Math.min(0.68, Math.max(0.32, m.roughness));
+      m.envMapIntensity = 1.15;
+      if (modelName === 'poker_table' && mName.includes('mahogany')) {
+        m.color.multiplyScalar(0.72); // Deep rich waxed speakeasy mahogany instead of pale tan!
+      }
+    } else if (/leather|cushion|padded|booth|velvet|apron|coat/i.test(mName)) {
+      m.map = leatherPbr.map;
+      m.normalMap = leatherPbr.normalMap;
+      m.normalScale = new THREE.Vector2(0.78, 0.78);
+      m.roughnessMap = leatherPbr.roughnessMap;
+      m.envMapIntensity = 0.95;
+    } else if ((m.metalness || 0) >= 0.6 || /brass|gold|iron|chrome|steel|metal|spigot|ring|foil|register/i.test(mName)) {
+      m.normalMap = metalPbr.normalMap;
+      m.normalScale = new THREE.Vector2(0.42, 0.42);
+      m.roughnessMap = metalPbr.roughnessMap;
+      m.envMapIntensity = 1.85;
+    } else if (/glass|bottle|decanter|liquid/i.test(mName)) {
+      m.roughness = Math.min(0.14, m.roughness);
+      m.envMapIntensity = 2.1;
+    } else {
+      m.envMapIntensity = 0.9;
+    }
+    m.needsUpdate = true;
+  }
+}
 
 const gltfLoader = new GLTFLoader();
 const loadedTemplates = new Map();
@@ -160,16 +256,8 @@ export async function preloadBlenderProps(onProgress = null) {
                     child.material.emissive = new THREE.Color(0xffaa22);
                     child.material.emissiveIntensity = 3.2;
                   }
-                  if (['scubby', 'foxy', 'bristle', 'toar'].includes(name) && child.material) {
-                    const mats = Array.isArray(child.material) ? child.material : [child.material];
-                    const microNormal = getOrganicMicroBumpMap();
-                    for (const m of mats) {
-                      if (m && m.isMeshStandardMaterial && (m.metalness || 0) < 0.45 && m.roughness > 0.35) {
-                        m.normalMap = microNormal;
-                        m.normalScale = new THREE.Vector2(0.32, 0.32);
-                        m.needsUpdate = true;
-                      }
-                    }
+                  if (child.material) {
+                    enhanceBlenderMaterial(child, name);
                   }
                 }
               });
