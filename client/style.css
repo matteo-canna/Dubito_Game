@@ -2697,6 +2697,7 @@ input[type="text"]:focus {
 /* Toast */
 .toast-box {
   position: fixed;
+  z-index: 48;
   pointer-events: none;
   max-width: 92vw;
   overflow-wrap: anywhere;
