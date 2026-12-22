@@ -735,3 +735,113 @@ export function createSecondaryNeonTexture(text = 'OPEN • DRINKS', glowColor =
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+
+// Crisp Vintage Ivory / Gold 3D Dice Face Texture (1..6, with 1 styled as crimson/gold wildcard star!)
+const dieFaceCache = new Map();
+export function getDieFaceTexture(face, highlight = false) {
+  const key = `${face}_${highlight ? 'hi' : 'std'}`;
+  if (dieFaceCache.has(key)) return dieFaceCache.get(key);
+
+  const { canvas, ctx } = makeCanvas(256, 256);
+  const g = ctx.createRadialGradient(128, 128, 16, 128, 128, 160);
+  if (highlight) {
+    g.addColorStop(0, '#fef08a');
+    g.addColorStop(1, '#d97706');
+  } else {
+    g.addColorStop(0, '#f5ebd6');
+    g.addColorStop(1, '#cbb792');
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+
+  ctx.strokeStyle = highlight ? '#fff7d6' : '#5e4630';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(8, 8, 240, 240);
+
+  const pips = {
+    1: [[128, 128]],
+    2: [[68, 68], [188, 188]],
+    3: [[68, 68], [128, 128], [188, 188]],
+    4: [[68, 68], [188, 68], [68, 188], [188, 188]],
+    5: [[68, 68], [188, 68], [128, 128], [68, 188], [188, 188]],
+    6: [[68, 64], [188, 64], [68, 128], [188, 128], [68, 192], [188, 192]]
+  }[face] || [[128, 128]];
+
+  if (face === 1) {
+    // Wildcard crimson/gold emblem on face 1
+    ctx.fillStyle = '#b91c1c';
+    ctx.beginPath();
+    ctx.arc(128, 128, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fde68a';
+    ctx.font = 'bold 42px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('★', 128, 130);
+  } else {
+    ctx.fillStyle = '#1a1410';
+    for (const [px, py] of pips) {
+      ctx.beginPath();
+      ctx.arc(px, py, 21, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  dieFaceCache.set(key, tex);
+  return tex;
+}
+
+// Procedural Painted Fur / Skin / Scars / Grime PBR Texture for each Blender Character!
+const charTexCache = new Map();
+export function getCharacterPaintedTexture(characterId) {
+  if (charTexCache.has(characterId)) return charTexCache.get(characterId);
+  const { canvas, ctx } = makeCanvas(512, 512);
+
+  const styles = {
+    scubby: { base: '#876243', dark: '#4a321e', light: '#b8916b', scars: '#7f1d1d', strokeLen: 16 },
+    foxy: { base: '#a84222', dark: '#541b0b', light: '#e8b992', scars: '#3b0764', strokeLen: 20 },
+    bristle: { base: '#cf918b', dark: '#8f5954', light: '#e8b9b4', scars: '#6b1c1c', strokeLen: 10 },
+    toar: { base: '#2e2724', dark: '#14100f', light: '#594b45', scars: '#991b1b', strokeLen: 18 }
+  };
+  const st = styles[characterId] || styles.scubby;
+
+  ctx.fillStyle = st.base;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Organic layered fur/skin brushstrokes
+  for (let i = 0; i < 4200; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    ctx.strokeStyle = Math.random() > 0.45 ? st.dark : st.light;
+    ctx.globalAlpha = 0.16 + Math.random() * 0.14;
+    ctx.lineWidth = 1.5 + Math.random() * 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (Math.random() - 0.5) * 6, y + st.strokeLen);
+    ctx.stroke();
+  }
+
+  // Character-specific painted grit: scars, tattoos, butcher smudges
+  ctx.globalAlpha = 0.45;
+  ctx.strokeStyle = st.scars;
+  ctx.lineWidth = 4;
+  for (let s = 0; s < 5; s++) {
+    const sx = 60 + Math.random() * 380;
+    const sy = 60 + Math.random() * 380;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + 32, sy + 44);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1.0;
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  charTexCache.set(characterId, tex);
+  return tex;
+}

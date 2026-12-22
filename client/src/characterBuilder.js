@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CHARACTERS } from '../../shared/constants.js';
-import { getCardBackTexture, createSmokeCloudTexture } from './cardTextures.js';
+import { getCardBackTexture, createSmokeCloudTexture, getCharacterPaintedTexture, getDieFaceTexture } from './cardTextures.js';
 
 const gltfLoader = new GLTFLoader();
 const loadedTemplates = new Map();
@@ -14,6 +14,8 @@ export async function preloadBlenderProps() {
     'whiskey_bottle',
     'ashtray',
     'cage_lamp',
+    'dice_cup',
+    'poison_vial',
     'scubby',
     'foxy',
     'bristle',
@@ -29,11 +31,15 @@ export async function preloadBlenderProps() {
             (gltf) => {
               gltf.scene.traverse((child) => {
                 if (child.isMesh) {
-                  child.castShadow = !['whiskey_glass', 'ashtray'].includes(name);
+                  child.castShadow = !['whiskey_glass', 'ashtray', 'poison_vial'].includes(name);
                   child.receiveShadow = true;
                   if (child.name.includes('Ember') && child.material) {
                     child.material.emissive = new THREE.Color(0xff3300);
                     child.material.emissiveIntensity = 2.6;
+                  }
+                  if (child.name.includes('PoisonLiquid') && child.material) {
+                    child.material.emissive = new THREE.Color(0x22ff55);
+                    child.material.emissiveIntensity = 2.4;
                   }
                 }
               });
@@ -46,6 +52,52 @@ export async function preloadBlenderProps() {
         })
     )
   );
+}
+
+export function createDieMesh(faceValue = 1, highlight = false) {
+  const geo = new THREE.BoxGeometry(0.044, 0.044, 0.044);
+  const topTex = getDieFaceTexture(faceValue, highlight);
+  const sideA = getDieFaceTexture(((faceValue % 6) + 1), false);
+  const sideB = getDieFaceTexture((((faceValue + 2) % 6) + 1), false);
+  const topMat = new THREE.MeshStandardMaterial({
+    map: topTex,
+    roughness: 0.32,
+    metalness: 0.06,
+    emissive: highlight ? new THREE.Color(0xf59e0b) : new THREE.Color(0x000000),
+    emissiveIntensity: highlight ? 0.45 : 0
+  });
+  const sideMatA = new THREE.MeshStandardMaterial({ map: sideA, roughness: 0.42 });
+  const sideMatB = new THREE.MeshStandardMaterial({ map: sideB, roughness: 0.42 });
+  // +x, -x, +y (top face showing value!), -y, +z, -z
+  const mesh = new THREE.Mesh(geo, [sideMatA, sideMatB, topMat, sideMatB, sideMatB, sideMatA]);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+export function createPoisonVialMesh() {
+  const glb = cloneBlenderProp('poison_vial');
+  if (glb) return glb;
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.SphereGeometry(0.035, 12, 10),
+    new THREE.MeshStandardMaterial({ color: 0x22ff55, emissive: 0x22ff55, emissiveIntensity: 2.0, roughness: 0.15 })
+  );
+  body.position.y = 0.038;
+  g.add(body);
+  return g;
+}
+
+export function createDiceCupMesh() {
+  const glb = cloneBlenderProp('dice_cup');
+  if (glb) return glb;
+  const cup = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.056, 0.072, 0.145, 18),
+    new THREE.MeshStandardMaterial({ color: 0x3b1b12, roughness: 0.58 })
+  );
+  cup.position.y = 0.0725;
+  cup.castShadow = true;
+  return cup;
 }
 
 export function cloneBlenderProp(name) {
@@ -270,7 +322,12 @@ export class CharacterAvatar {
     // Action timers
     this.cardThrowAnim = 0;
     this.accuseAnim = 0;
+    this.emoteAnim = null; // { type, elapsed, duration }
     this.rouletteAnim = null;
+    this.poisonAnim = null; // { elapsed, fatal, drank, onDrink }
+    this.gameMode = 'DECK';
+    this.cupLifted = false;
+    this.poisonDrunk = 0;
 
     this.buildMesh();
   }
@@ -498,12 +555,40 @@ export class CharacterAvatar {
     this.revolver.group.visible = false;
     this.rightElbow.add(this.revolver.group);
 
-    // Table revolver prop resting on the table in front of the player when idle
+    // Table revolver prop resting on the table in front of the player when idle (DECK mode)
     this.tableRevolver = createRevolverMesh();
     this.tableRevolver.group.position.set(0.32, 0.775, 0.66);
     this.tableRevolver.group.rotation.set(0, 0.85, Math.PI / 2);
     this.tableRevolver.group.scale.setScalar(0.88);
     this.root.add(this.tableRevolver.group);
+
+    // DICE MODE props: Leather Dice Cup + 2 Glowing Green Poison Vials + Revealed Dice + Hand Poison Vial!
+    this.dicePropsGroup = new THREE.Group();
+    this.dicePropsGroup.visible = false;
+    this.root.add(this.dicePropsGroup);
+
+    this.tableCupPivot = new THREE.Group();
+    this.tableCupPivot.position.set(0.0, 0.762, 0.68);
+    this.tableCupMesh = createDiceCupMesh();
+    this.tableCupPivot.add(this.tableCupMesh);
+    this.dicePropsGroup.add(this.tableCupPivot);
+
+    this.revealedDiceGroup = new THREE.Group();
+    this.revealedDiceGroup.position.set(0.0, 0.784, 0.68);
+    this.dicePropsGroup.add(this.revealedDiceGroup);
+
+    this.poisonVials = [];
+    for (let v = 0; v < 2; v++) {
+      const vial = createPoisonVialMesh();
+      vial.position.set(0.24 + v * 0.095, 0.762, 0.64);
+      this.dicePropsGroup.add(vial);
+      this.poisonVials.push(vial);
+    }
+
+    this.handPoisonVial = createPoisonVialMesh();
+    this.handPoisonVial.position.set(-0.06, 0.04, 0.34);
+    this.handPoisonVial.visible = false;
+    this.rightElbow.add(this.handPoisonVial);
   }
 
   applyBlenderCharacterMesh(furMat, snoutMat, jacketMat, accentColor) {
@@ -514,6 +599,19 @@ export class CharacterAvatar {
 
     if (glb) {
       this.hasBlenderMesh = true;
+      // Apply rich procedural painted fur/scar PBR texture onto FurMat!
+      const paintedTex = getCharacterPaintedTexture(this.characterId);
+      glb.traverse((child) => {
+        if (child.isMesh && child.material) {
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          mats.forEach((m) => {
+            if (m.name && m.name.startsWith('FurMat')) {
+              m.map = paintedTex;
+              m.needsUpdate = true;
+            }
+          });
+        }
+      });
       const torsoObj = glb.getObjectByName('TorsoMesh');
       const headObj = glb.getObjectByName('HeadMesh');
       const jawObj = glb.getObjectByName('JawMesh');
@@ -553,8 +651,86 @@ export class CharacterAvatar {
     this.tableRevolver.group.position.set(0.32, 0.775, 0.66);
     this.tableRevolver.group.rotation.set(0, 0.85, Math.PI / 2);
     this.tableRevolver.group.scale.setScalar(0.88);
-    this.tableRevolver.group.visible = wasTableVis;
+    this.tableRevolver.group.visible = this.gameMode === 'DECK' && wasTableVis;
     this.root.add(this.tableRevolver.group);
+
+    // Refresh Blender dice cup & poison vials
+    while (this.tableCupPivot.children.length) this.tableCupPivot.remove(this.tableCupPivot.children[0]);
+    this.tableCupMesh = createDiceCupMesh();
+    this.tableCupPivot.add(this.tableCupMesh);
+
+    for (const v of this.poisonVials) this.dicePropsGroup.remove(v);
+    this.poisonVials = [];
+    for (let i = 0; i < 2; i++) {
+      const vial = createPoisonVialMesh();
+      vial.position.set(0.24 + i * 0.095, 0.762, 0.64);
+      vial.visible = i >= this.poisonDrunk;
+      this.dicePropsGroup.add(vial);
+      this.poisonVials.push(vial);
+    }
+
+    this.rightElbow.remove(this.handPoisonVial);
+    this.handPoisonVial = createPoisonVialMesh();
+    this.handPoisonVial.position.set(-0.06, 0.04, 0.34);
+    this.handPoisonVial.visible = false;
+    this.rightElbow.add(this.handPoisonVial);
+  }
+
+  setGameMode(mode, poisonDrunk = 0) {
+    this.gameMode = mode === 'DICE' ? 'DICE' : 'DECK';
+    this.poisonDrunk = Number(poisonDrunk) || 0;
+    const isDice = this.gameMode === 'DICE';
+    this.tableRevolver.group.visible = !isDice && this.alive && !this.rouletteAnim;
+    this.dicePropsGroup.visible = isDice;
+    if (isDice) {
+      this.setCardCount(0);
+      this.poisonVials.forEach((v, idx) => {
+        v.visible = idx >= this.poisonDrunk;
+      });
+    }
+  }
+
+  setRevealedDice(diceList, targetFace = null) {
+    while (this.revealedDiceGroup.children.length) {
+      this.revealedDiceGroup.remove(this.revealedDiceGroup.children[0]);
+    }
+    if (!diceList || diceList.length === 0) {
+      this.cupLifted = false;
+      return;
+    }
+    this.cupLifted = true;
+    const offsets = [
+      [-0.065, -0.035],
+      [0.0, -0.042],
+      [0.065, -0.035],
+      [-0.036, 0.038],
+      [0.038, 0.038]
+    ];
+    diceList.forEach((val, i) => {
+      const isMatch = targetFace != null && (val === targetFace || (targetFace !== 1 && val === 1));
+      const die = createDieMesh(val, isMatch);
+      const [ox, oz] = offsets[i % offsets.length];
+      die.position.set(ox, 0, oz);
+      die.rotation.y = (i * 0.7) % Math.PI;
+      this.revealedDiceGroup.add(die);
+    });
+  }
+
+  triggerEmote(type) {
+    this.emoteAnim = {
+      type,
+      elapsed: 0,
+      duration: type === 'LAUGH' ? 1.5 : type === 'SWEAT' ? 1.6 : 1.15
+    };
+  }
+
+  triggerPoison(fatal, onDrink = null) {
+    this.poisonAnim = {
+      elapsed: 0,
+      fatal: Boolean(fatal),
+      drank: false,
+      onDrink
+    };
   }
 
   // Updates the real 3D fanned cards held in the opponent's left hand!
@@ -654,7 +830,15 @@ export class CharacterAvatar {
       return;
     }
 
-    // 2. Idle breathing + lean forward during throw/accuse
+    // Smoothly lift/lower leather dice cup on reveal!
+    if (this.tableCupPivot) {
+      const targetCupY = this.cupLifted ? 1.02 : 0.762;
+      const targetCupRotZ = this.cupLifted ? 0.35 : 0;
+      this.tableCupPivot.position.y = THREE.MathUtils.lerp(this.tableCupPivot.position.y, targetCupY, Math.min(1, dt * 8));
+      this.tableCupPivot.rotation.z = THREE.MathUtils.lerp(this.tableCupPivot.rotation.z, targetCupRotZ, Math.min(1, dt * 8));
+    }
+
+    // 2. Idle breathing + lean forward during throw/accuse/emotes
     const breath = Math.sin(time * 2.1 + this.idlePhase);
     let leanX = breath * 0.015;
     if (this.cardThrowAnim > 0) leanX += Math.sin(this.cardThrowAnim * Math.PI) * 0.14;
@@ -663,9 +847,34 @@ export class CharacterAvatar {
       leanX += Math.sin(this.accuseAnim * Math.PI) * 0.24;
     }
 
+    // 3D Emotes (SLAM, POINT, LAUGH, SWEAT)
+    let emoteJawBoost = 0;
+    let emotePitchBoost = 0;
+    let emoteShake = 0;
+    if (this.emoteAnim) {
+      this.emoteAnim.elapsed += dt;
+      const k = Math.min(1, this.emoteAnim.elapsed / this.emoteAnim.duration);
+      const env = Math.sin(k * Math.PI);
+      if (this.emoteAnim.type === 'SLAM') {
+        leanX += env * 0.28;
+        this.rightArmPivot.rotation.x = -env * 0.55;
+        this.leftArmPivot.rotation.x = -env * 0.55;
+      } else if (this.emoteAnim.type === 'POINT') {
+        leanX += env * 0.18;
+        this.rightArmPivot.rotation.x = -env * 0.78;
+        this.rightElbow.rotation.x = -env * 0.35;
+      } else if (this.emoteAnim.type === 'LAUGH') {
+        emotePitchBoost = -0.32 * env + Math.sin(this.emoteAnim.elapsed * 22) * 0.08;
+        emoteJawBoost = 0.28 + Math.abs(Math.sin(this.emoteAnim.elapsed * 18)) * 0.22;
+      } else if (this.emoteAnim.type === 'SWEAT') {
+        emoteShake = 0.045 * env;
+      }
+      if (k >= 1) this.emoteAnim = null;
+    }
+
     this.bodyPivot.position.y = 0.52 + breath * 0.009;
     this.bodyPivot.rotation.x = THREE.MathUtils.lerp(this.bodyPivot.rotation.x, leanX, Math.min(1, dt * 10));
-    this.bodyPivot.rotation.z = 0;
+    this.bodyPivot.rotation.z = emoteShake ? (Math.random() - 0.5) * emoteShake : 0;
 
     if (this.emberMat) {
       this.emberMat.emissiveIntensity = 1.9 + Math.sin(time * 2.4 + this.idlePhase) * 0.9;
@@ -711,11 +920,11 @@ export class CharacterAvatar {
     this.neckPivot.scale.y = THREE.MathUtils.lerp(this.neckPivot.scale.y, stretch, Math.min(1, dt * 10));
     this.neckPivot.rotation.y = this.currentYaw * 0.45;
     this.headGroup.rotation.y = this.currentYaw * 0.55;
-    this.headGroup.rotation.x = this.currentPitch;
+    this.headGroup.rotation.x = this.currentPitch + emotePitchBoost;
     this.headGroup.rotation.z = -this.currentYaw * 0.08;
 
-    // 5. Voice RMS jaw lip-sync
-    const targetJaw = this.mouthLevel * 0.42;
+    // 5. Voice RMS jaw lip-sync + Laugh emote
+    const targetJaw = Math.max(this.mouthLevel * 0.42, emoteJawBoost);
     this.jawPivot.rotation.x = THREE.MathUtils.lerp(this.jawPivot.rotation.x, targetJaw, Math.min(1, dt * 20));
 
     // 6. Card throw / Fist slam on LIAR!
@@ -729,11 +938,47 @@ export class CharacterAvatar {
       const slam = Math.sin(this.accuseAnim * Math.PI);
       this.rightArmPivot.rotation.x = -slam * 0.48;
       this.rightElbow.rotation.x = slam * 0.35;
-    } else if (!this.rouletteAnim) {
+    } else if (!this.rouletteAnim && !this.poisonAnim && !this.emoteAnim) {
       this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(this.rightArmPivot.rotation.x, 0, dt * 8);
       this.rightArmPivot.rotation.y = THREE.MathUtils.lerp(this.rightArmPivot.rotation.y, 0, dt * 8);
       this.rightArmPivot.rotation.z = THREE.MathUtils.lerp(this.rightArmPivot.rotation.z, 0, dt * 8);
       this.rightElbow.rotation.x = THREE.MathUtils.lerp(this.rightElbow.rotation.x, 0, dt * 8);
+      this.leftArmPivot.rotation.x = THREE.MathUtils.lerp(this.leftArmPivot.rotation.x, 0, dt * 8);
+    }
+
+    // 6b. Poison vial drinking animation (Liar's Dice!)
+    if (this.poisonAnim) {
+      this.poisonAnim.elapsed += dt;
+      const t = this.poisonAnim.elapsed;
+      if (t < 1.2) {
+        this.handPoisonVial.visible = true;
+        const k = Math.min(1, t / 0.85);
+        this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(0, -1.05, k);
+        this.rightArmPivot.rotation.y = THREE.MathUtils.lerp(0, 0.35, k);
+        this.rightElbow.rotation.x = THREE.MathUtils.lerp(0, -0.65, k);
+        this.headGroup.rotation.x = THREE.MathUtils.lerp(this.headGroup.rotation.x, -0.45, k);
+      } else {
+        if (!this.poisonAnim.drank) {
+          this.poisonAnim.drank = true;
+          this.poisonAnim.onDrink?.(this.poisonAnim.fatal);
+          if (this.poisonAnim.fatal) {
+            this.handPoisonVial.visible = false;
+            this.alive = false;
+          }
+        }
+        if (!this.poisonAnim.fatal) {
+          const k = Math.min(1, (t - 1.7) / 0.8);
+          if (k > 0) {
+            this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(-1.05, 0, k);
+            this.rightArmPivot.rotation.y = THREE.MathUtils.lerp(0.35, 0, k);
+            this.rightElbow.rotation.x = THREE.MathUtils.lerp(-0.65, 0, k);
+          }
+          if (t > 2.6) {
+            this.handPoisonVial.visible = false;
+            this.poisonAnim = null;
+          }
+        }
+      }
     }
 
     // 7. Physical Table-to-Temple Russian Roulette sequence

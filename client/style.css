@@ -89,6 +89,11 @@ html, body {
   opacity: 1;
 }
 
+#screen-flash.flash-poison {
+  background: radial-gradient(circle, rgba(34, 255, 85, 0.45) 0%, rgba(8, 70, 22, 0.82) 100%);
+  opacity: 1;
+}
+
 .hidden {
   display: none !important;
 }
@@ -683,6 +688,200 @@ input[type="text"]:focus {
   border-color: #22c55e;
   color: #86efac;
   background: rgba(20, 83, 45, 0.55);
+}
+
+.icon-btn.music-on {
+  border-color: var(--gold);
+  color: var(--gold-bright);
+}
+
+/* Mode Picker */
+.mode-picker-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.mode-pill {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--muted);
+  border-radius: 11px;
+  padding: 11px 14px;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.mode-pill.active {
+  background: linear-gradient(135deg, rgba(224, 169, 88, 0.24), rgba(185, 28, 28, 0.16));
+  border-color: var(--gold-bright);
+  color: var(--gold-bright);
+  box-shadow: 0 4px 16px rgba(224, 169, 88, 0.22);
+}
+
+/* 3D Emote Bar */
+.emote-bar {
+  position: absolute;
+  left: 18px;
+  bottom: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.emote-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  background: rgba(12, 10, 9, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text);
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 15px;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: transform 0.12s, border-color 0.15s;
+}
+
+.emote-btn span {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.emote-btn:hover {
+  border-color: var(--gold-bright);
+  transform: translateX(3px);
+}
+
+/* Liar's Dice Controls */
+.mode-controls-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+}
+
+.dice-top-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.hud-dice-tray {
+  display: flex;
+  gap: 7px;
+}
+
+.die-chip {
+  width: 42px;
+  height: 42px;
+  border-radius: 9px;
+  background: linear-gradient(180deg, #f5e9ce, #d0b88f);
+  color: #1c1511;
+  border: 2px solid #6b4e32;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: Georgia, serif;
+  font-size: 19px;
+  font-weight: 900;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+}
+
+.die-chip.die-wild {
+  background: linear-gradient(180deg, #8f1d1d, #4c0b0b);
+  color: #fde68a;
+  border-color: #f59e0b;
+}
+
+.dice-bid-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(12, 10, 9, 0.84);
+  border: 1px solid rgba(224, 169, 88, 0.35);
+  border-radius: 12px;
+  padding: 6px 12px;
+  backdrop-filter: blur(8px);
+}
+
+.bid-stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.step-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.step-btn:hover {
+  border-color: var(--gold);
+}
+
+.qty-val {
+  min-width: 26px;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--gold-bright);
+}
+
+.bid-times {
+  color: var(--muted);
+  font-weight: 800;
+}
+
+.face-picker {
+  display: flex;
+  gap: 5px;
+}
+
+.face-btn {
+  min-width: 34px;
+  height: 32px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.face-btn.active {
+  background: var(--gold);
+  color: #160f08;
+  border-color: var(--gold-bright);
+}
+
+.btn-spoton {
+  background: linear-gradient(135deg, #16a34a, #15803d);
+  color: #fff;
+  box-shadow: 0 6px 20px rgba(22, 163, 74, 0.35);
+}
+
+.dice-buttons .btn {
+  min-width: 150px;
+  padding: 11px 16px;
 }
 
 .icon-btn.danger-ghost:hover {

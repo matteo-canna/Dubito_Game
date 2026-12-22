@@ -1,11 +1,15 @@
-// Procedural Web Audio API sound effects engine (zero external files required)
+// Procedural Web Audio API SFX + Smoky Noir Jazz/Blues Pub Music Synthesizer
 
 export class SoundEngine {
   constructor() {
     this.ctx = null;
     this.enabled = true;
+    this.musicEnabled = true;
     this.ambienceStarted = false;
     this.ambienceGain = null;
+    this.musicGain = null;
+    this.musicTimer = null;
+    this.musicStep = 0;
   }
 
   ensureContext() {
@@ -22,7 +26,14 @@ export class SoundEngine {
   setEnabled(flag) {
     this.enabled = Boolean(flag);
     if (this.ambienceGain && this.ctx) {
-      this.ambienceGain.gain.setTargetAtTime(this.enabled ? 0.04 : 0, this.ctx.currentTime, 0.15);
+      this.ambienceGain.gain.setTargetAtTime(this.enabled ? 0.035 : 0, this.ctx.currentTime, 0.15);
+    }
+  }
+
+  setMusicEnabled(flag) {
+    this.musicEnabled = Boolean(flag);
+    if (this.musicGain && this.ctx) {
+      this.musicGain.gain.setTargetAtTime(this.musicEnabled ? 0.14 : 0, this.ctx.currentTime, 0.25);
     }
   }
 
@@ -42,23 +53,114 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     this.ambienceStarted = true;
 
-    // Subtle dark pub room drone + warm air
+    // 1. Subtle dark pub room air
     const noise = ctx.createBufferSource();
     noise.buffer = this.createNoiseBuffer(3.0);
     noise.loop = true;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 180;
+    filter.frequency.value = 170;
 
     const gain = ctx.createGain();
-    gain.gain.value = this.enabled ? 0.04 : 0;
+    gain.gain.value = this.enabled ? 0.035 : 0;
     this.ambienceGain = gain;
 
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
     noise.start();
+
+    // 2. Smoky Noir Jazz / Slow Blues Lounge Loop (D minor 12-bar walking bass + muffled Rhodes chords + soft brush)
+    this.musicGain = ctx.createGain();
+    this.musicGain.gain.value = this.musicEnabled ? 0.14 : 0;
+    this.musicGain.connect(ctx.destination);
+    this.startNoirJazzLoop();
+  }
+
+  startNoirJazzLoop() {
+    if (this.musicTimer) return;
+    // Slow noir tempo (~76 BPM -> beat = 780ms)
+    const bassLine = [
+      73.42, 87.31, 98.0, 103.83, // Dm: D2 F2 G2 Ab2
+      110.0, 98.0, 87.31, 82.41,  // A2 G2 F2 E2
+      98.0, 116.54, 130.81, 110.0, // Gm: G2 Bb2 C3 A2
+      110.0, 103.83, 98.0, 82.41   // A7 turnaround
+    ];
+    const chords = [
+      [146.83, 174.61, 220.0, 261.63, 329.63], // Dm9
+      [146.83, 174.61, 220.0, 261.63, 329.63], // Dm9
+      [196.0, 233.08, 293.66, 349.23],         // Gm7
+      [110.0, 138.59, 196.0, 233.08]           // A7b9 (noir tension!)
+    ];
+
+    const playBeat = () => {
+      if (!this.ctx || !this.musicEnabled || this.ctx.state !== 'running') return;
+      const ctx = this.ctx;
+      const t = ctx.currentTime;
+      const step = this.musicStep % bassLine.length;
+
+      // Upright plucked acoustic bass
+      const bassOsc = ctx.createOscillator();
+      const bassFilt = ctx.createBiquadFilter();
+      const bassEnv = ctx.createGain();
+      bassOsc.type = 'triangle';
+      bassOsc.frequency.setValueAtTime(bassLine[step], t);
+      bassFilt.type = 'lowpass';
+      bassFilt.frequency.setValueAtTime(260, t);
+      bassEnv.gain.setValueAtTime(0.001, t);
+      bassEnv.gain.linearRampToValueAtTime(0.42, t + 0.025);
+      bassEnv.gain.exponentialRampToValueAtTime(0.001, t + 0.68);
+      bassOsc.connect(bassFilt);
+      bassFilt.connect(bassEnv);
+      bassEnv.connect(this.musicGain);
+      bassOsc.start(t);
+      bassOsc.stop(t + 0.72);
+
+      // Soft muffled noir Rhodes chord every 4 beats
+      if (step % 4 === 0) {
+        const chord = chords[Math.floor(step / 4) % chords.length];
+        for (const freq of chord) {
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          const lp = ctx.createBiquadFilter();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(freq, t);
+          lp.type = 'lowpass';
+          lp.frequency.value = 620;
+          g.gain.setValueAtTime(0.001, t);
+          g.gain.linearRampToValueAtTime(0.075, t + 0.14);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 2.75);
+          o.connect(lp);
+          lp.connect(g);
+          g.connect(this.musicGain);
+          o.start(t);
+          o.stop(t + 2.8);
+        }
+      }
+
+      // Soft jazz snare brush shimmer on beats 1 & 3
+      if (step % 2 === 1) {
+        const br = ctx.createBufferSource();
+        br.buffer = this.createNoiseBuffer(0.14);
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'bandpass';
+        hp.frequency.value = 3400;
+        hp.Q.value = 1.2;
+        const bg = ctx.createGain();
+        bg.gain.setValueAtTime(0.055, t);
+        bg.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+        br.connect(hp);
+        hp.connect(bg);
+        bg.connect(this.musicGain);
+        br.start(t);
+        br.stop(t + 0.14);
+      }
+
+      this.musicStep += 1;
+    };
+
+    this.musicTimer = setInterval(playBeat, 780);
   }
 
   playCardSelect() {
@@ -127,12 +229,152 @@ export class SoundEngine {
     src.stop(t + 0.11);
   }
 
+  playDiceShake() {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    const t = ctx.currentTime;
+    for (let i = 0; i < 8; i++) {
+      const off = i * 0.065 + Math.random() * 0.02;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(900 + Math.random() * 1400, t + off);
+      osc.frequency.exponentialRampToValueAtTime(320, t + off + 0.03);
+      g.gain.setValueAtTime(0.09, t + off);
+      g.gain.exponentialRampToValueAtTime(0.001, t + off + 0.035);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t + off);
+      osc.stop(t + off + 0.04);
+    }
+  }
+
+  playTableSlam() {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    const t = ctx.currentTime;
+    const thud = ctx.createOscillator();
+    const g = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(120, t);
+    thud.frequency.exponentialRampToValueAtTime(36, t + 0.24);
+    g.gain.setValueAtTime(0.55, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    thud.connect(g);
+    g.connect(ctx.destination);
+    thud.start(t);
+    thud.stop(t + 0.3);
+
+    const slap = ctx.createBufferSource();
+    slap.buffer = this.createNoiseBuffer(0.12);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 650;
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.32, t);
+    sg.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+    slap.connect(lp);
+    lp.connect(sg);
+    sg.connect(ctx.destination);
+    slap.start(t);
+    slap.stop(t + 0.12);
+  }
+
+  playPoisonDrink(fatal = false) {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    const t = ctx.currentTime;
+    // Bubbling toxic glugs
+    for (let i = 0; i < 4; i++) {
+      const off = i * 0.22;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(220 + i * 35, t + off);
+      osc.frequency.exponentialRampToValueAtTime(480 + i * 40, t + off + 0.12);
+      g.gain.setValueAtTime(0.14, t + off);
+      g.gain.exponentialRampToValueAtTime(0.001, t + off + 0.15);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t + off);
+      osc.stop(t + off + 0.16);
+    }
+    if (fatal) {
+      // Eerie descending toxic death drone
+      const d = ctx.createOscillator();
+      const dg = ctx.createGain();
+      d.type = 'sawtooth';
+      d.frequency.setValueAtTime(145, t + 0.9);
+      d.frequency.exponentialRampToValueAtTime(42, t + 2.1);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 420;
+      dg.gain.setValueAtTime(0.22, t + 0.9);
+      dg.gain.exponentialRampToValueAtTime(0.001, t + 2.2);
+      d.connect(lp);
+      lp.connect(dg);
+      dg.connect(ctx.destination);
+      d.start(t + 0.9);
+      d.stop(t + 2.25);
+    }
+  }
+
+  playSpotOn() {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    const t = ctx.currentTime;
+    const notes = [293.66, 369.99, 440.0, 587.33];
+    notes.forEach((f, i) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(f, t + i * 0.08);
+      g.gain.setValueAtTime(0.15, t + i * 0.08);
+      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.08 + 0.55);
+      o.connect(g);
+      g.connect(ctx.destination);
+      o.start(t + i * 0.08);
+      o.stop(t + i * 0.08 + 0.6);
+    });
+  }
+
+  playEmoteSfx(emote) {
+    if (!this.enabled) return;
+    if (emote === 'SLAM') {
+      this.playTableSlam();
+    } else if (emote === 'LAUGH') {
+      const ctx = this.ensureContext();
+      const t = ctx.currentTime;
+      for (let i = 0; i < 4; i++) {
+        const off = i * 0.13;
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(240 - i * 18, t + off);
+        o.frequency.exponentialRampToValueAtTime(160 - i * 12, t + off + 0.09);
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 700;
+        g.gain.setValueAtTime(0.09, t + off);
+        g.gain.exponentialRampToValueAtTime(0.001, t + off + 0.1);
+        o.connect(lp);
+        lp.connect(g);
+        g.connect(ctx.destination);
+        o.start(t + off);
+        o.stop(t + off + 0.11);
+      }
+    } else if (emote === 'SWEAT') {
+      this.playHeartbeat();
+    } else {
+      this.playCardSelect();
+    }
+  }
+
   playLiarCall() {
     if (!this.enabled) return;
     const ctx = this.ensureContext();
     const t = ctx.currentTime;
 
-    // Dramatic low brass/sub-bass impact
     const freqs = [110, 164.8, 220];
     for (const f of freqs) {
       const osc = ctx.createOscillator();
@@ -162,7 +404,6 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     const t = ctx.currentTime;
 
-    // Tritone horror chord
     const freqs = [92.5, 130.81, 185.0, 261.63];
     for (const f of freqs) {
       const osc = ctx.createOscillator();
@@ -249,7 +490,6 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     const t = ctx.currentTime;
 
-    // 1. Sub punch
     const punch = ctx.createOscillator();
     const punchGain = ctx.createGain();
     punch.type = 'sine';
@@ -262,7 +502,6 @@ export class SoundEngine {
     punch.start(t);
     punch.stop(t + 0.36);
 
-    // 2. Explosive crack + pub room reverb tail
     const noise = ctx.createBufferSource();
     noise.buffer = this.createNoiseBuffer(1.1);
 

@@ -672,12 +672,108 @@ CHARACTER_SPECS = [
 ]
 
 
+def build_dice_cup():
+    clear_scene()
+    leather = make_pbr_mat("CupLeather", (0.20, 0.09, 0.06), roughness=0.58, metallic=0.06)
+    felt_inner = make_pbr_mat("CupFeltInner", (0.09, 0.22, 0.14), roughness=0.95, metallic=0.0)
+    brass = make_pbr_mat("CupBrassRim", (0.68, 0.50, 0.18), roughness=0.28, metallic=0.92)
+
+    # Inverted leather dice shaker cup sitting upside-down on the table (z=0 at rim, z=0.145 at top)
+    bpy.ops.mesh.primitive_cone_add(vertices=24, radius1=0.072, radius2=0.056, depth=0.145, location=(0, 0, 0.0725))
+    cup = bpy.context.active_object
+    cup.name = "DiceCupBody"
+    solid = cup.modifiers.new("Solidify", "SOLIDIFY")
+    solid.thickness = 0.006
+    cup.data.materials.append(leather)
+    shade_smooth(cup)
+
+    # Brass decorative rings near rim & base
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.073, minor_radius=0.0045, location=(0, 0, 0.012))
+    rim1 = bpy.context.active_object
+    rim1.data.materials.append(brass)
+    shade_smooth(rim1)
+
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.058, minor_radius=0.004, location=(0, 0, 0.135))
+    rim2 = bpy.context.active_object
+    rim2.data.materials.append(brass)
+    shade_smooth(rim2)
+
+    # Top leather cap
+    bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.056, depth=0.008, location=(0, 0, 0.144))
+    cap = bpy.context.active_object
+    cap.data.materials.append(felt_inner)
+    shade_smooth(cap)
+
+    export_asset("dice_cup")
+
+
+def build_poison_vial():
+    clear_scene()
+    glass = make_pbr_mat("PoisonGlass", (0.85, 0.96, 0.88), roughness=0.08, metallic=0.06, alpha=0.35)
+    toxic = make_pbr_mat(
+        "ToxicLiquid",
+        (0.10, 0.92, 0.25),
+        roughness=0.14,
+        metallic=0.0,
+        alpha=0.92,
+        emission=(0.12, 1.0, 0.28),
+        emission_strength=2.8,
+    )
+    cork = make_pbr_mat("PoisonCork", (0.45, 0.30, 0.16), roughness=0.92, metallic=0.0)
+    label = make_pbr_mat("PoisonLabel", (0.14, 0.12, 0.10), roughness=0.8, metallic=0.05)
+
+    # Apothecary bulbous vial body
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=14, radius=0.036, location=(0, 0, 0.036))
+    bulb = bpy.context.active_object
+    bulb.name = "VialGlass"
+    bulb.scale = (1.0, 1.0, 1.08)
+    bpy.ops.object.transform_apply(scale=True)
+    bulb.data.materials.append(glass)
+    shade_smooth(bulb)
+
+    # Glowing emerald poison liquid inside
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=12, radius=0.030, location=(0, 0, 0.032))
+    liq = bpy.context.active_object
+    liq.name = "PoisonLiquid"
+    liq.scale = (1.0, 1.0, 0.95)
+    bpy.ops.object.transform_apply(scale=True)
+    liq.data.materials.append(toxic)
+    shade_smooth(liq)
+
+    # Narrow neck + lip
+    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.013, depth=0.042, location=(0, 0, 0.085))
+    neck = bpy.context.active_object
+    neck.data.materials.append(glass)
+    shade_smooth(neck)
+
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.014, minor_radius=0.003, location=(0, 0, 0.105))
+    lip = bpy.context.active_object
+    lip.data.materials.append(glass)
+    shade_smooth(lip)
+
+    # Cork stopper
+    bpy.ops.mesh.primitive_cone_add(vertices=14, radius1=0.010, radius2=0.013, depth=0.022, location=(0, 0, 0.114))
+    stopper = bpy.context.active_object
+    stopper.data.materials.append(cork)
+    shade_smooth(stopper)
+
+    # Dark poison band around waist
+    bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=0.0365, depth=0.018, location=(0, 0, 0.038))
+    band = bpy.context.active_object
+    band.data.materials.append(label)
+    shade_smooth(band)
+
+    export_asset("poison_vial")
+
+
 if __name__ == "__main__":
     build_revolver()
     build_whiskey_glass()
     build_whiskey_bottle()
     build_ashtray()
     build_cage_lamp()
+    build_dice_cup()
+    build_poison_vial()
     for sp in CHARACTER_SPECS:
         build_character(sp)
-    print("[Blender] All 9 props & organic character models exported successfully!")
+    print("[Blender] All 11 props & organic character models exported successfully!")

@@ -33,10 +33,24 @@ Hai due modi semplicissimi:
   ```
   Incolla il link `https://xxxx.trycloudflare.com` nella tab **🌐 Online** della scheda QR Code: il QR si aggiorna all'istante!
 
+## App Desktop Nativa per macOS (`.app`)
+
+Puoi avviare o impacchettare il gioco come **vera applicazione macOS** (con server multiplayer + QR Code integrati e icona sul Dock):
+
+```bash
+# Avvia la finestra nativa Electron in sviluppo
+npm run electron:dev
+
+# Crea il bundle nativo macOS (release/mac/Liar's Bar.app)
+npm run build:mac
+```
+
+Trascina poi `release/mac/Liar's Bar.app` nella cartella **Applicazioni** o sul **Dock** del tuo Mac!
+
 ## Comandi di Gioco
 - **Muovi il mouse**: guarda naturalmente intorno al tavolo (gli amici vedono la tua testa girarsi in 3D!)
-- **Tasto destro + trascina**: ruota la testa fino a fissare i giocatori alla tua sinistra/destra (doppio click resetta)
-- **Click sinistro sulle carte 3D**: seleziona 1–3 carte (o la *Carta del Diavolo* da sola)
-- **Invio** / **GIOCA CARTE**: lancia le carte coperte sul tavolo
-- **Spazio** o **L** / **CHIAMA LIAR!**: accusa il giocatore precedente
-- **V**: attiva/disattiva il microfono (Voice Chat Spaziale 3D con lip-sync della mascella)
+- **Tasto destro + trascina** (o trascina col dito su telefono): ruota la testa per fissare gli altri giocatori (doppio click resetta)
+- **Liar's Deck**: click sinistro sulle carte 3D (o nella barra in basso) → **Invio** per giocare, **Spazio / L** per chiamare `LIAR!`
+- **Liar's Dice**: **👀 Sbircia Bicchiere** per guardare i tuoi 5 dadi 3D (`1 ★` = Jolly), scegli quantità × faccia → **Invio** per rilanciare, **CHIAMA LIAR!** o **🎯 SPOT ON!** (2 fiale di veleno = eliminato)
+- **Tasti `1` `2` `3` `4`**: Emote 3D al tavolo (✊ Sbatti pugno, 🫵 Sospetta, 😈 Risata beffarda, 😰 Panico)
+- **V**: attiva/disattiva microfono (Voice Chat Spaziale 3D con lip-sync) • **M**: Musica Jazz Noir • **F**: Contatore FPS

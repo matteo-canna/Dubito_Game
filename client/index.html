@@ -21,9 +21,9 @@
   <div id="lobby-overlay" class="overlay visible">
     <div class="lobby-card">
       <div class="brand">
-        <div class="brand-badge">3D MULTIPLAYER • LIAR'S DECK</div>
+        <div class="brand-badge">3D MULTIPLAYER • LIAR'S DECK &amp; DICE</div>
         <h1>LIAR'S <span>BAR</span></h1>
-        <p class="subtitle">Bluffa, guarda negli occhi i tuoi amici e sopravvivi al tamburo.</p>
+        <p class="subtitle">Bluffa con carte o dadi, guarda negli occhi i tuoi amici e sopravvivi.</p>
       </div>
 
       <!-- View 1: Entry (Create or Join) -->
@@ -46,13 +46,19 @@
             <input id="player-name-input" type="text" maxlength="18" placeholder="Es. Matteo" autocomplete="off" />
           </div>
 
+          <div class="mode-picker-row">
+            <button id="btn-entry-mode-deck" class="mode-pill active">🃏 Liar's Deck (Carte &amp; Revolver)</button>
+            <button id="btn-entry-mode-dice" class="mode-pill">🎲 Liar's Dice (Dadi &amp; Veleno)</button>
+          </div>
+
           <div class="entry-actions">
             <div class="action-box">
               <h3>Crea Tavolo Multiplayer</h3>
-              <label class="toggle-row">
+              <label id="entry-devil-wrap" class="toggle-row">
                 <input id="create-devil-toggle" type="checkbox" />
                 <span>Attiva <strong>Devil's Deck</strong> (Carta del Diavolo)</span>
               </label>
+              <p id="entry-dice-note" class="box-desc hidden">5 dadi a testa, l'<strong>1 ★</strong> è jolly, 2 fiale di veleno = eliminato!</p>
               <button id="btn-create-room" class="btn btn-primary">CREA STANZA AMICI</button>
             </div>
 
@@ -109,6 +115,8 @@
             <div class="section-head">
               <span>GIOCATORI SEDUTI</span>
               <div class="bot-controls-wrap">
+                <button id="btn-lobby-mode-toggle" class="btn-chip hidden">Modalità: 🃏 Deck</button>
+                <span id="lobby-mode-badge" class="badge-host hidden">🃏 DECK</span>
                 <button id="btn-add-bot" class="btn-chip hidden">+ Aggiungi Bot</button>
                 <button id="btn-remove-bot" class="btn-chip hidden">− Rimuovi Bot</button>
                 <label id="lobby-devil-wrap" class="toggle-row compact hidden">
@@ -193,6 +201,7 @@
         <button id="btn-fps-badge" class="icon-btn fps-badge" title="Mostra/Nascondi FPS (F)">60 FPS</button>
         <button id="btn-quality-toggle" class="icon-btn" title="Cambia qualità grafica (Alta / 60 FPS / Turbo)">✨ Alta</button>
         <button id="btn-mic-toggle" class="icon-btn" title="Attiva/Disattiva Microfono (V)">🎙️ <span id="mic-status-text">Voce OFF</span></button>
+        <button id="btn-music-toggle" class="icon-btn music-on" title="Attiva/Disattiva Musica Jazz Noir (M)">🎵</button>
         <button id="btn-sfx-toggle" class="icon-btn" title="Attiva/Disattiva Effetti Sonori">🔊</button>
         <button id="btn-chat-toggle" class="icon-btn" title="Apri Chat del Tavolo">💬</button>
         <button id="btn-hud-leave" class="icon-btn danger-ghost" title="Esci dal tavolo">✕</button>
@@ -236,22 +245,64 @@
     <!-- Toast notification -->
     <div id="toast-box" class="toast-box hidden"></div>
 
+    <!-- 3D Emote Strip (bottom-left) -->
+    <div id="emote-bar" class="emote-bar">
+      <button class="emote-btn" data-emote="SLAM" title="Sbatti pugno (1)">✊ <span>1</span></button>
+      <button class="emote-btn" data-emote="POINT" title="Indica sospettoso (2)">🫵 <span>2</span></button>
+      <button class="emote-btn" data-emote="LAUGH" title="Risata beffarda (3)">😈 <span>3</span></button>
+      <button class="emote-btn" data-emote="SWEAT" title="Suda freddo (4)">😰 <span>4</span></button>
+    </div>
+
     <!-- Bottom Action Bar -->
     <div class="hud-bottom">
-      <div id="hud-hand-tray" class="hud-hand-tray"></div>
-      <div id="action-hint" class="action-hint">Clicca sulle tue carte (in 3D o qui sotto) per selezionarle (1–3)</div>
-      <div id="action-buttons" class="action-buttons">
-        <button id="btn-play-cards" class="btn btn-primary" disabled>GIOCA CARTE (0)</button>
-        <button id="btn-call-liar" class="btn btn-danger" disabled>CHIAMA LIAR!</button>
+      <!-- Liar's Deck Controls -->
+      <div id="deck-controls-wrap" class="mode-controls-wrap">
+        <div id="hud-hand-tray" class="hud-hand-tray"></div>
+        <div id="action-hint" class="action-hint">Clicca sulle tue carte (in 3D o qui sotto) per selezionarle (1–3)</div>
+        <div id="action-buttons" class="action-buttons">
+          <button id="btn-play-cards" class="btn btn-primary" disabled>GIOCA CARTE (0)</button>
+          <button id="btn-call-liar" class="btn btn-danger" disabled>CHIAMA LIAR!</button>
+        </div>
       </div>
+
+      <!-- Liar's Dice Controls -->
+      <div id="dice-controls-wrap" class="mode-controls-wrap hidden">
+        <div class="dice-top-row">
+          <div id="hud-dice-tray" class="hud-dice-tray"></div>
+          <button id="btn-peek-dice" class="btn-chip btn-chip-gold">👀 Sbircia Bicchiere</button>
+        </div>
+        <div id="dice-action-hint" class="action-hint">Scegli quantità e faccia per rilanciare, oppure chiama LIAR / SPOT ON!</div>
+        <div class="dice-bid-bar">
+          <div class="bid-stepper">
+            <button id="btn-qty-minus" class="step-btn">−</button>
+            <span id="bid-qty-display" class="qty-val">2</span>
+            <button id="btn-qty-plus" class="step-btn">+</button>
+          </div>
+          <span class="bid-times">×</span>
+          <div id="bid-face-picker" class="face-picker">
+            <button class="face-btn" data-face="1" title="1 = Jolly ★">★1</button>
+            <button class="face-btn" data-face="2">2</button>
+            <button class="face-btn" data-face="3">3</button>
+            <button class="face-btn active" data-face="4">4</button>
+            <button class="face-btn" data-face="5">5</button>
+            <button class="face-btn" data-face="6">6</button>
+          </div>
+        </div>
+        <div class="action-buttons dice-buttons">
+          <button id="btn-place-bid" class="btn btn-primary" disabled>RILANCIA (2 × 4)</button>
+          <button id="btn-dice-liar" class="btn btn-danger" disabled>CHIAMA LIAR!</button>
+          <button id="btn-dice-spoton" class="btn btn-spoton" disabled>🎯 SPOT ON!</button>
+        </div>
+      </div>
+
       <div class="controls-legend">
         <span>Mouse: guarda intorno</span>
         <span>•</span>
-        <span>Tasto Destro + Trascina: gira la testa</span>
+        <span>Tasto Destro: gira testa</span>
         <span>•</span>
-        <span>Click carte: seleziona</span>
+        <span>1-4: Emote 3D</span>
         <span>•</span>
-        <span>V: Microfono</span>
+        <span>V: Mic • M: Jazz</span>
       </div>
     </div>
   </div>

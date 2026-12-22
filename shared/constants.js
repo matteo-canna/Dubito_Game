@@ -1,3 +1,8 @@
+export const GAME_MODES = {
+  DECK: 'DECK',
+  DICE: 'DICE'
+};
+
 export const CARD_TYPES = {
   ACE: 'ACE',
   KING: 'KING',
@@ -22,7 +27,15 @@ export const GAME_PHASES = {
   PLAYING: 'PLAYING',
   REVEALING: 'REVEALING',
   ROULETTE: 'ROULETTE',
+  POISON: 'POISON',
   MATCH_OVER: 'MATCH_OVER'
+};
+
+export const EMOTES = {
+  SLAM: { id: 'SLAM', label: 'Sbatti Pugno', icon: '✊', key: '1' },
+  POINT: { id: 'POINT', label: 'Sospetta', icon: '🫵', key: '2' },
+  LAUGH: { id: 'LAUGH', label: 'Beffardo', icon: '😈', key: '3' },
+  SWEAT: { id: 'SWEAT', label: 'Panico', icon: '😰', key: '4' }
 };
 
 export const CHARACTERS = [
@@ -72,7 +85,6 @@ export const CHARACTERS = [
   }
 ];
 
-// 4 seats equally spaced around the circular table (radius 1.72m), all facing (0, 0)
 export const SEAT_RADIUS = 1.72;
 export const SEAT_POSITIONS = [
   { index: 0, angle: 0, x: 0, z: SEAT_RADIUS, yaw: Math.PI },
