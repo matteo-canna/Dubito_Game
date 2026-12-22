@@ -22,6 +22,7 @@ import {
   createDartboardTexture,
   createMirrorTexture,
   createRugMaps,
+  createRugFringeTexture,
   createChalkboardTexture,
   createSoftGlowTexture,
   createRainyWindowTexture,
@@ -1063,12 +1064,12 @@ export class PubScene {
       }
     });
 
-    // 7. 4 Tufted Burgundy Leather Speakeasy Booth Benches flanking the side tables against walls!
+    // 7. 4 Deep-Tufted Oxblood Leather Chesterfield Speakeasy Sofas framing the side lounge alcoves!
     const boothSpots = [
-      { pos: [-5.88, 0, -3.35], rotY: Math.PI / 2 },
-      { pos: [5.88, 0, -3.25], rotY: -Math.PI / 2 },
-      { pos: [-5.88, 0, 3.55], rotY: Math.PI / 2 },
-      { pos: [5.88, 0, 3.55], rotY: -Math.PI / 2 }
+      { pos: [-5.62, 0, -3.28], rotY: Math.PI / 2 - 0.14 },
+      { pos: [5.62, 0, -3.22], rotY: -Math.PI / 2 + 0.14 },
+      { pos: [-5.62, 0, 3.48], rotY: Math.PI / 2 + 0.12 },
+      { pos: [5.62, 0, 3.48], rotY: -Math.PI / 2 - 0.12 }
     ];
     for (const bs of boothSpots) {
       const booth = cloneBlenderProp('speakeasy_booth');
@@ -1358,25 +1359,72 @@ export class PubScene {
     floorAO.position.y = 0.002;
     this.scene.add(floorAO);
 
-    // Ornate Woven Vintage Persian Rug (with real woven thread normal map!) + Speakeasy Entrance Runner Rug
+    // Ornate 1024px Hand-Knotted Vintage Persian Tabriz Rug (with woven wool normal map, grounded drop shadow & cotton fringe tassels!)
     const rugMat = new THREE.MeshStandardMaterial({
       map: rugMaps.map,
       normalMap: rugMaps.normalMap,
-      normalScale: new THREE.Vector2(1.15, 1.15),
+      normalScale: new THREE.Vector2(1.35, 1.35),
       roughnessMap: rugMaps.roughnessMap,
-      roughness: 0.94,
+      roughness: 0.92,
       metalness: 0.02,
-      envMapIntensity: 0.65
+      envMapIntensity: 0.72
     });
-    const rug = new THREE.Mesh(new THREE.BoxGeometry(4.65, 0.012, 4.65), rugMat);
-    rug.position.y = 0.006;
+    const rugW = 5.15;
+    const rugD = 4.95;
+    // Tight realistic shadow rim right under the Persian rug's thickness (grounds the woven edge cleanly onto oak planks!)
+    const rugDropShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(rugW + 0.09, rugD + 0.09),
+      new THREE.MeshBasicMaterial({
+        color: 0x050302,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false
+      })
+    );
+    rugDropShadow.rotation.x = -Math.PI / 2;
+    rugDropShadow.position.y = 0.0032;
+    this.scene.add(rugDropShadow);
+
+    const rug = new THREE.Mesh(new THREE.BoxGeometry(rugW, 0.014, rugD), rugMat);
+    rug.position.y = 0.009;
     rug.receiveShadow = true;
     this.scene.add(rug);
 
-    const entranceRunner = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.010, 3.6), rugMat);
-    entranceRunner.position.set(-2.55, 0.005, 4.35);
+    // Authentic cream hand-knotted linen fringe strips along left & right edges of the Persian rug + entrance runner!
+    const fringeTex = createRugFringeTexture();
+    const fringeMat = new THREE.MeshStandardMaterial({
+      map: fringeTex,
+      transparent: true,
+      alphaTest: 0.14,
+      roughness: 0.94,
+      metalness: 0.0,
+      side: THREE.DoubleSide
+    });
+    const fringeGroup = new THREE.Group();
+    const fringeLen = 0.15;
+    for (const side of [-1, 1]) {
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(rugD, fringeLen), fringeMat);
+      strip.rotation.x = -Math.PI / 2;
+      strip.rotation.z = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+      strip.position.set(side * (rugW * 0.5 + fringeLen * 0.46), 0.0055, 0);
+      strip.receiveShadow = true;
+      fringeGroup.add(strip);
+    }
+
+    const entranceRunner = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.011, 3.65), rugMat);
+    entranceRunner.position.set(-2.55, 0.007, 4.35);
     entranceRunner.receiveShadow = true;
     this.scene.add(entranceRunner);
+
+    for (const end of [-1, 1]) {
+      const rStrip = new THREE.Mesh(new THREE.PlaneGeometry(1.48, 0.12), fringeMat);
+      rStrip.rotation.x = -Math.PI / 2;
+      rStrip.rotation.z = end > 0 ? 0 : Math.PI;
+      rStrip.position.set(-2.55, 0.005, 4.35 + end * (3.65 * 0.5 + 0.055));
+      rStrip.receiveShadow = true;
+      fringeGroup.add(rStrip);
+    }
+    this.addBatchedStaticGroup(fringeGroup);
 
     // Pressed-tin 1924 cellar ceiling (textured + embossed normal map!)
     const ceil = new THREE.Mesh(

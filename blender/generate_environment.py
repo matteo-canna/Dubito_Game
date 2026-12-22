@@ -837,58 +837,181 @@ def build_coat_rack():
     export_asset("coat_rack")
 
 
-# 12. TUFTED BURGUNDY LEATHER SPEAKEASY BOOTH BENCH (for side walls behind side tables!)
+# 12. LUXURY 1924 DEEP-TUFTED OXBLOOD LEATHER CHESTERFIELD SOFA (for speakeasy lounge alcoves!)
 def build_speakeasy_booth():
     clear_scene()
-    leather = make_pbr_mat("BoothLeather", (0.30, 0.055, 0.065), roughness=0.44, metallic=0.08)
-    wood = make_pbr_mat("BoothWalnut", (0.16, 0.08, 0.045), roughness=0.50, metallic=0.06)
-    brass = make_pbr_mat("BoothButton", (0.76, 0.56, 0.20), roughness=0.28, metallic=0.90)
+    leather = make_pbr_mat("BoothLeather", (0.34, 0.055, 0.062), roughness=0.40, metallic=0.08)
+    leather_dark = make_pbr_mat("BoothLeatherDark", (0.16, 0.025, 0.030), roughness=0.58, metallic=0.05)
+    wood = make_pbr_mat("BoothWalnut", (0.16, 0.075, 0.040), roughness=0.44, metallic=0.07)
+    brass = make_pbr_mat("BoothButton", (0.82, 0.60, 0.22), roughness=0.24, metallic=0.92)
+    pillow_emerald = make_pbr_mat("PillowEmeraldVelvet", (0.06, 0.24, 0.16), roughness=0.86, metallic=0.02)
+    pillow_gold = make_pbr_mat("PillowGoldVelvet", (0.58, 0.36, 0.10), roughness=0.84, metallic=0.04)
 
-    # Wooden plinth base
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0.02, 0.14))
+    # 1. Four Turned Mahogany Bun Feet (lifting the Chesterfield off the hardwood floor cleanly!)
+    bun_profile = [
+        (0.028, 0.000),
+        (0.036, 0.014),
+        (0.052, 0.042),
+        (0.048, 0.072),
+        (0.034, 0.095),
+        (0.042, 0.118),
+    ]
+    for lx in (-0.82, 0.82):
+        for ly in (-0.30, 0.28):
+            foot = add_lathe_mesh(bun_profile, f"SofaFoot_{lx}_{ly}", wood, segs=14, cap=True)
+            foot.location = (lx, ly, 0.0)
+
+    # 2. Carved Mahogany Base Frame & Molded Front Apron with Brass Corner Brackets
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0.0, 0.175))
     base = bpy.context.active_object
-    base.scale = (1.68, 0.68, 0.28)
+    base.name = "SofaBaseFrame"
+    base.scale = (1.76, 0.74, 0.13)
     bpy.ops.object.transform_apply(scale=True)
-    add_bevel(base, 0.012, 2)
+    add_bevel(base, 0.014, 2)
     base.data.materials.append(wood)
 
-    # Thick plush seat cushion
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.02, 0.37))
-    seat = bpy.context.active_object
-    seat.scale = (1.64, 0.64, 0.20)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.365, 0.145))
+    apron = bpy.context.active_object
+    apron.name = "SofaFrontTrim"
+    apron.scale = (1.80, 0.045, 0.065)
     bpy.ops.object.transform_apply(scale=True)
-    add_bevel(seat, 0.045, 3)
-    seat.data.materials.append(leather)
+    add_bevel(apron, 0.010, 2)
+    apron.data.materials.append(wood)
 
-    # Tall tufted backrest cushion
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0.24, 0.80))
-    back = bpy.context.active_object
-    back.scale = (1.64, 0.20, 0.72)
-    bpy.ops.object.transform_apply(scale=True)
-    add_bevel(back, 0.045, 3)
-    back.data.materials.append(leather)
+    # Brass stud row along the front mahogany base rail
+    for nx in (-0.72, -0.54, -0.36, -0.18, 0.0, 0.18, 0.36, 0.54, 0.72):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=6, ring_count=5, radius=0.0085, location=(nx, -0.388, 0.185))
+        bpy.context.active_object.data.materials.append(brass)
 
-    # Carved wooden top rail & curved side armrests
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0.26, 1.18))
-    top_rail = bpy.context.active_object
-    top_rail.scale = (1.72, 0.22, 0.075)
-    bpy.ops.object.transform_apply(scale=True)
-    add_bevel(top_rail, 0.016, 2)
-    top_rail.data.materials.append(wood)
-
-    for sx in (-0.82, 0.82):
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(sx, 0.0, 0.52))
-        arm = bpy.context.active_object
-        arm.scale = (0.09, 0.68, 0.56)
+    # 3. Three Individual Plush Sculpted Oxblood Leather Seat Cushions + Front Welt Piping!
+    for cx in (-0.51, 0.0, 0.51):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(cx, -0.055, 0.335))
+        cush = bpy.context.active_object
+        cush.name = f"SeatCushion_{cx}"
+        cush.scale = (0.50, 0.62, 0.19)
         bpy.ops.object.transform_apply(scale=True)
-        add_bevel(arm, 0.022, 2)
-        arm.data.materials.append(wood)
+        add_bevel(cush, 0.052, 3)
+        cush.data.materials.append(leather)
 
-    # 10 Tufted brass buttons across the leather backrest
-    for row_z in (0.66, 0.92):
-        for bx in (-0.56, -0.28, 0.0, 0.28, 0.56):
-            bpy.ops.mesh.primitive_uv_sphere_add(segments=8, ring_count=6, radius=0.014, location=(bx, 0.135, row_z))
+        # Raised stitched leather welt seam along front top lip of each cushion
+        add_tube_curve([
+            (cx - 0.22, -0.355, 0.415, 0.009),
+            (cx, -0.362, 0.422, 0.009),
+            (cx + 0.22, -0.355, 0.415, 0.009),
+        ], f"SeatWelt_{cx}", leather_dark, res_u=6, bevel_res=3)
+
+    # 4. Deep-Tufted Chesterfield Backrest: Dark Recessed Shell + 15 Sculpted Diamond Leather Bolsters + Brass Tuft Buttons!
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0.285, 0.74))
+    back_shell = bpy.context.active_object
+    back_shell.name = "BackShell"
+    back_shell.scale = (1.76, 0.17, 0.74)
+    bpy.ops.object.transform_apply(scale=True)
+    add_bevel(back_shell, 0.040, 2)
+    back_shell.data.materials.append(leather_dark)
+
+    # Staggered diamond-tufted puffy leather bolsters across the backrest!
+    tuft_rows = [
+        (0.55, (-0.64, -0.32, 0.0, 0.32, 0.64), 0.172),
+        (0.75, (-0.48, -0.16, 0.16, 0.48), 0.172),
+        (0.95, (-0.64, -0.32, 0.0, 0.32, 0.64), 0.165),
+    ]
+    for rz, xs, rad_x in tuft_rows:
+        for bx in xs:
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=1.0, location=(bx, 0.195, rz))
+            bol = bpy.context.active_object
+            bol.name = f"TuftBolster_{rz}_{bx}"
+            bol.scale = (rad_x, 0.088, 0.128)
+            bpy.ops.object.transform_apply(scale=True)
+            bol.data.materials.append(leather)
+            shade_smooth(bol)
+
+    # Padded top leather bolster roll curving gently along top of backrest
+    add_tube_curve([
+        (-0.84, 0.23, 1.07, 0.082),
+        (-0.42, 0.22, 1.11, 0.092),
+        (0.0, 0.215, 1.13, 0.096),
+        (0.42, 0.22, 1.11, 0.092),
+        (0.84, 0.23, 1.07, 0.082),
+    ], "BackTopRoll", leather, res_u=10, bevel_res=5)
+
+    # Recessed antique brass Chesterfield tuft buttons tucked into the diamond dimples!
+    button_rows = [
+        (0.65, (-0.48, -0.16, 0.16, 0.48)),
+        (0.85, (-0.64, -0.32, 0.0, 0.32, 0.64)),
+    ]
+    for bz, xs in button_rows:
+        for bx in xs:
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=8, ring_count=6, radius=0.015, location=(bx, 0.165, bz))
+            btn = bpy.context.active_object
+            btn.data.materials.append(brass)
+            shade_smooth(btn)
+
+    # 5. Arched Carved Mahogany Crest Rail + Center Art Deco Brass Medallion Plaque
+    add_tube_curve([
+        (-0.90, 0.27, 1.11, 0.034),
+        (-0.45, 0.26, 1.175, 0.038),
+        (0.0, 0.255, 1.205, 0.044),
+        (0.45, 0.26, 1.175, 0.038),
+        (0.90, 0.27, 1.11, 0.034),
+    ], "CrestRail", wood, res_u=12, bevel_res=5)
+
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=8, radius=1.0, location=(0, 0.215, 1.205))
+    crest_emblem = bpy.context.active_object
+    crest_emblem.scale = (0.072, 0.018, 0.038)
+    bpy.ops.object.transform_apply(scale=True)
+    crest_emblem.data.materials.append(brass)
+    shade_smooth(crest_emblem)
+
+    # 6. Iconic Rolled Chesterfield Scroll Armrests + Studded Mahogany Scroll Facings!
+    for side in (-1, 1):
+        ax = side * 0.88
+        # Lower padded arm base
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(ax, -0.02, 0.44))
+        arm_body = bpy.context.active_object
+        arm_body.name = f"ArmBody_{side}"
+        arm_body.scale = (0.20, 0.72, 0.44)
+        bpy.ops.object.transform_apply(scale=True)
+        add_bevel(arm_body, 0.045, 3)
+        arm_body.data.materials.append(leather)
+
+        # Plush cylindrical outward-rolled Chesterfield scroll arm top
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=16, radius=0.125, depth=0.75,
+            location=(ax + side * 0.045, -0.02, 0.67), rotation=(math.pi / 2, 0, 0)
+        )
+        scroll = bpy.context.active_object
+        scroll.name = f"ArmScroll_{side}"
+        scroll.data.materials.append(leather)
+        shade_smooth(scroll)
+
+        # Curved dark mahogany scroll front facing cap + arc of gleaming brass nailheads!
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=14, radius=0.105, depth=0.028,
+            location=(ax + side * 0.045, -0.39, 0.67), rotation=(math.pi / 2, 0, 0)
+        )
+        cap = bpy.context.active_object
+        cap.data.materials.append(wood)
+        shade_smooth(cap)
+
+        for ni in range(7):
+            ang = -math.pi * 0.15 + (ni / 6.0) * math.pi * 1.30
+            nx = (ax + side * 0.045) + math.cos(ang) * 0.088
+            nz = 0.67 + math.sin(ang) * 0.088
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=6, ring_count=5, radius=0.008, location=(nx, -0.405, nz))
             bpy.context.active_object.data.materials.append(brass)
+
+    # 7. Two Plush Velvet Accent Throw Pillows tucked casually into the sofa corners!
+    for px, rot_z, pmat, pname in [
+        (-0.62, 0.42, pillow_emerald, "ThrowPillowLeft"),
+        (0.60, -0.38, pillow_gold, "ThrowPillowRight"),
+    ]:
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(px, -0.01, 0.56), rotation=(0.24, 0.08 if px < 0 else -0.08, rot_z))
+        pil = bpy.context.active_object
+        pil.name = pname
+        pil.scale = (0.31, 0.115, 0.30)
+        bpy.ops.object.transform_apply(scale=True)
+        add_bevel(pil, 0.048, 3)
+        pil.data.materials.append(pmat)
 
     export_asset("speakeasy_booth")
 
@@ -1764,6 +1887,11 @@ def build_trophy_stag_head():
 
 
 if __name__ == "__main__":
+    import sys
+    if "--only-booth" in sys.argv:
+        build_speakeasy_booth()
+        print("[Blender Env] Exported speakeasy_booth.glb successfully!")
+        sys.exit(0)
     build_pub_chair()
     build_bar_stool()
     build_oak_barrel()

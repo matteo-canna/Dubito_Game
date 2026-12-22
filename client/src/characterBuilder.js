@@ -200,14 +200,29 @@ function enhanceBlenderMaterial(mesh, modelName) {
       if (modelName === 'poker_table' && mName.includes('mahogany')) {
         m.color.multiplyScalar(0.76);
       }
-    } else if (/leather|cushion|padded|booth|velvet|apron|coat|fabric|shade/i.test(mName) && !/lamp|bulb|glass/i.test(mName)) {
+    } else if (/pillow|velvet/i.test(mName) && !/lamp|bulb|glass/i.test(mName)) {
+      if (isPbr) {
+        m.map = fabricPbr.map;
+        m.normalMap = fabricPbr.normalMap;
+        m.normalScale = new THREE.Vector2(0.85, 0.85);
+        m.roughnessMap = fabricPbr.roughnessMap;
+      }
+      m.roughness = 0.88;
+      m.metalness = 0.02;
+      m.envMapIntensity = 0.65;
+    } else if (/leather|cushion|padded|booth|apron|coat|fabric|shade/i.test(mName) && !/lamp|bulb|glass/i.test(mName)) {
       if (isPbr) {
         m.map = leatherPbr.map;
         m.normalMap = leatherPbr.normalMap;
-        m.normalScale = new THREE.Vector2(0.85, 0.85);
+        m.normalScale = new THREE.Vector2(modelName === 'speakeasy_booth' ? 1.05 : 0.85, modelName === 'speakeasy_booth' ? 1.05 : 0.85);
         m.roughnessMap = leatherPbr.roughnessMap;
       }
-      m.envMapIntensity = 1.05;
+      if (modelName === 'speakeasy_booth') {
+        m.roughness = /dark/i.test(mName) ? 0.56 : 0.40;
+        m.envMapIntensity = /dark/i.test(mName) ? 0.95 : 1.48;
+      } else {
+        m.envMapIntensity = 1.05;
+      }
     } else if ((m.metalness || 0) >= 0.55 || /brass|gold|iron|chrome|steel|metal|spigot|ring|foil|register|hoop|hinge|knob|horn|tap|pipe|bronze|copper/i.test(mName)) {
       if (isPbr) {
         m.normalMap = metalPbr.normalMap;

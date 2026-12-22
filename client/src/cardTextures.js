@@ -1772,118 +1772,263 @@ export function getCharacterPaintedTexture(characterId) {
   return tex;
 }
 
-// Photorealistic Woven Vintage Persian Speakeasy Rug (Albedo + Woven Thread Normal Map + Worn Pile Roughness!)
+// Photorealistic 1024x1024 Hand-Knotted 1924 Persian Tabriz/Heriz Speakeasy Rug (Albedo + Woven Wool Knot Normal Map + Pile Roughness!)
 export function createRugMaps() {
-  const size = 512;
+  const size = 1024;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
   const { canvas, ctx } = makeCanvas(size, size);
   const { canvas: hCanvas, ctx: hCtx } = makeCanvas(size, size);
   const { canvas: rCanvas, ctx: rCtx } = makeCanvas(size, size);
 
-  ctx.fillStyle = '#361112';
+  // 1. Rich hand-dyed madder-crimson wool field with subtle authentic abrash horizontal tonal bands
+  ctx.fillStyle = '#471215';
   ctx.fillRect(0, 0, size, size);
+  for (let y = 0; y < size; y += 8) {
+    const abrash = (smoothNoise2D(y * 0.018, 2.3, 409) - 0.5) * 20;
+    ctx.fillStyle = abrash > 0 ? `rgba(128,36,30,${(abrash / 90).toFixed(3)})` : `rgba(20,5,6,${(-abrash / 85).toFixed(3)})`;
+    ctx.fillRect(0, y, size, 8);
+  }
   hCtx.fillStyle = '#808080';
   hCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#e6e6e6';
+  rCtx.fillStyle = '#e0e0e0';
   rCtx.fillRect(0, 0, size, size);
 
-  // Outer ornate Persian & Art Deco borders
+  // 2. Multi-layered Tabriz Guard Borders + Wide Antique Ivory Floral Palmette Main Border!
   const borders = [
-    [8, '#8a5d28', 8],
-    [22, '#17100e', 16],
-    [40, '#c28b42', 4],
-    [54, '#4c1415', 14],
-    [72, '#1d2733', 10],
-    [86, '#d4a152', 3]
+    [10, '#22120b', 18, 175],     // outer whipped wool selvedge binding
+    [28, '#a67634', 7, 155],      // outer antique gold guard
+    [42, '#141e2b', 20, 140],     // midnight indigo minor border
+    [60, '#d8a958', 5, 165],      // fine saffron-gold pinstripe
+    [98, '#cbb082', 66, 150],     // wide antique-ivory main floral palmette border!
+    [136, '#d8a958', 5, 165],     // inner gold pinstripe
+    [154, '#141e2b', 22, 140],    // inner midnight-indigo guard
+    [172, '#8b2323', 10, 160],    // crimson braided step
+    [182, '#e0b464', 4, 175]      // fine gilded field frame
   ];
-  for (const [inset, col, lw] of borders) {
+  for (const [inset, col, lw, hv] of borders) {
     ctx.strokeStyle = col;
     ctx.lineWidth = lw;
     ctx.strokeRect(inset, inset, size - inset * 2, size - inset * 2);
-    hCtx.strokeStyle = 'rgb(168,168,168)';
-    hCtx.lineWidth = lw * 0.7;
+    hCtx.strokeStyle = `rgb(${hv},${hv},${hv})`;
+    hCtx.lineWidth = lw * 0.65;
     hCtx.strokeRect(inset, inset, size - inset * 2, size - inset * 2);
   }
 
-  // Geometric diamond & rosette motifs along border
-  ctx.fillStyle = 'rgba(218, 168, 94, 0.62)';
-  for (let i = 34; i <= 478; i += 28) {
-    for (const [x, y] of [[i, 22], [i, 490], [22, i], [490, i]]) {
+  // Helper: Draw a detailed Persian Shah Abbasi Lotus Palmette flower motif
+  const drawPalmette = (px, py, rot, sc = 1.0) => {
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(rot);
+    ctx.scale(sc, sc);
+    // Outer indigo petals
+    ctx.fillStyle = '#172536';
+    for (let k = -2; k <= 2; k++) {
       ctx.beginPath();
-      ctx.moveTo(x, y - 5.5);
-      ctx.lineTo(x + 5.5, y);
-      ctx.lineTo(x, y + 5.5);
-      ctx.lineTo(x - 5.5, y);
+      ctx.ellipse(k * 7, -Math.abs(k) * 2.5, 6, 13, k * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Inner madder crimson rosette
+    ctx.fillStyle = '#7c191d';
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 11, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Saffron-gold center & highlights
+    ctx.fillStyle = '#dca850';
+    ctx.beginPath();
+    ctx.arc(0, 2, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#dca850';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(-14, -14, 28, 28);
+    ctx.restore();
+  };
+
+  // Scrolling crimson-navy vine & alternating Shah Abbasi Palmettes all around the 4 main ivory borders!
+  const step = 64;
+  for (let i = 132; i <= size - 132; i += step) {
+    const flip = ((i / step) % 2 === 0) ? 0 : Math.PI;
+    drawPalmette(i, 98, flip, 0.92);
+    drawPalmette(i, size - 98, flip + Math.PI, 0.92);
+    drawPalmette(98, i, flip + Math.PI * 0.5, 0.92);
+    drawPalmette(size - 98, i, flip - Math.PI * 0.5, 0.92);
+
+    // Connecting antique-gold diamond rosette on indigo guard bands
+    ctx.fillStyle = '#dfb15f';
+    for (const [gx, gy] of [[i, 42], [i, size - 42], [42, i], [size - 42, i], [i, 154], [i, size - 154], [154, i], [size - 154, i]]) {
+      ctx.beginPath();
+      ctx.moveTo(gx, gy - 6); ctx.lineTo(gx + 6, gy); ctx.lineTo(gx, gy + 6); ctx.lineTo(gx - 6, gy);
       ctx.closePath();
       ctx.fill();
     }
   }
-
-  // Corner floral filigree spandrels
-  ctx.strokeStyle = 'rgba(214, 162, 86, 0.36)';
-  ctx.lineWidth = 2.5;
-  for (const [cx, cy] of [[98, 98], [414, 98], [98, 414], [414, 414]]) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, 24, 0, Math.PI * 2);
-    ctx.stroke();
+  // Corner square medallions in the ivory main border
+  for (const [bx, by] of [[98, 98], [size - 98, 98], [98, size - 98], [size - 98, size - 98]]) {
+    ctx.fillStyle = '#581518';
+    ctx.fillRect(bx - 28, by - 28, 56, 56);
+    ctx.strokeStyle = '#e0b464';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(bx - 24, by - 24, 48, 48);
+    drawPalmette(bx, by, 0, 1.05);
   }
 
-  // Center layered Persian medallion
-  const med = ctx.createRadialGradient(256, 256, 16, 256, 256, 152);
-  med.addColorStop(0, '#5a1a1b');
-  med.addColorStop(0.45, '#19222e');
-  med.addColorStop(0.76, '#361112');
-  med.addColorStop(1, '#2a0d0e');
-  ctx.fillStyle = med;
-  ctx.beginPath();
-  ctx.arc(256, 256, 148, 0, Math.PI * 2);
-  ctx.fill();
+  // 3. Intricate Persian Arabesque Corner Spandrels inside the crimson inner field
+  const corners = [
+    [186, 186, 0],
+    [size - 186, 186, Math.PI * 0.5],
+    [size - 186, size - 186, Math.PI],
+    [186, size - 186, Math.PI * 1.5]
+  ];
+  for (const [sx, sy, rot] of corners) {
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(rot);
+    ctx.fillStyle = '#152230';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(142, 0);
+    ctx.quadraticCurveTo(92, 92, 0, 142);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#dfb15f';
+    ctx.lineWidth = 4;
+    ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(218, 168, 94, 0.62)';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.arc(256, 256, 134, 0, Math.PI * 2);
-  ctx.stroke();
+    ctx.fillStyle = '#c5a572';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(86, 0);
+    ctx.quadraticCurveTo(54, 54, 0, 86);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
 
-  ctx.strokeStyle = 'rgba(218, 168, 94, 0.28)';
+  // Subtle Herati diamond floral lattice scattered across the crimson inner field
+  ctx.strokeStyle = 'rgba(218, 174, 96, 0.24)';
   ctx.lineWidth = 2;
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
+  for (let fy = 228; fy <= size - 228; fy += 72) {
+    for (let fx = 228; fx <= size - 228; fx += 72) {
+      if (Math.hypot(fx - cx, fy - cy) < 250) continue;
+      ctx.beginPath();
+      ctx.moveTo(fx, fy - 18); ctx.lineTo(fx + 18, fy); ctx.lineTo(fx, fy + 18); ctx.lineTo(fx - 18, fy);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(20, 34, 50, 0.55)';
+      ctx.fill();
+      ctx.fillStyle = 'rgba(224, 180, 100, 0.52)';
+      ctx.beginPath();
+      ctx.arc(fx, fy, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 4. Grand 16-Lobed Persian Star Medallion in the Center!
+  const drawLobedStar = (outerR, innerR, lobes, fill, stroke, lw = 3) => {
     ctx.beginPath();
-    ctx.moveTo(256 + Math.cos(a) * 32, 256 + Math.sin(a) * 32);
-    ctx.lineTo(256 + Math.cos(a) * 130, 256 + Math.sin(a) * 130);
+    for (let i = 0; i < lobes * 2; i++) {
+      const a = (i / (lobes * 2)) * Math.PI * 2;
+      const r = i % 2 === 0 ? outerR : innerR;
+      const x = cx + Math.cos(a) * r;
+      const y = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw;
+      ctx.stroke();
+    }
+  };
+
+  drawLobedStar(248, 214, 16, '#14202e', '#dfb15f', 5);
+  drawLobedStar(202, 170, 16, '#c8ad7f', '#5a1619', 4);
+  drawLobedStar(154, 126, 16, '#5c1519', '#e5ba68', 4);
+  drawLobedStar(104, 82, 8, '#172536', '#e5ba68', 3.5);
+  drawLobedStar(54, 34, 8, '#d4a048', '#3c0f12', 2.5);
+
+  // Delicate radial floral filigree inside the medallion
+  ctx.strokeStyle = 'rgba(228, 186, 104, 0.42)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * 58, cy + Math.sin(a) * 58);
+    ctx.lineTo(cx + Math.cos(a) * 200, cy + Math.sin(a) * 200);
     ctx.stroke();
   }
 
-  // Woven carpet pile micro-grid (gives real woven wool tactile relief under oblique light!)
+  // 5. Crisp 1024px Hand-Knotted Wool Warp & Weft Relief (gives authentic woven carpet tactile grain!)
   for (let y = 0; y < size; y += 3) {
     const odd = (y / 3) % 2 === 0;
-    ctx.fillStyle = odd ? 'rgba(255,235,205,0.032)' : 'rgba(0,0,0,0.065)';
+    ctx.fillStyle = odd ? 'rgba(255,238,210,0.036)' : 'rgba(0,0,0,0.072)';
     ctx.fillRect(0, y, size, 1.5);
-    hCtx.fillStyle = odd ? 'rgb(156,156,156)' : 'rgb(104,104,104)';
+    hCtx.fillStyle = odd ? 'rgb(164,164,164)' : 'rgb(94,94,94)';
     hCtx.fillRect(0, y, size, 1.5);
+    rCtx.fillStyle = odd ? 'rgb(218,218,218)' : 'rgb(242,242,242)';
+    rCtx.fillRect(0, y, size, 1.5);
   }
   for (let x = 0; x < size; x += 3) {
     const odd = (x / 3) % 2 === 0;
-    hCtx.fillStyle = odd ? 'rgba(180,180,180,0.45)' : 'rgba(80,80,80,0.45)';
+    hCtx.fillStyle = odd ? 'rgba(186,186,186,0.48)' : 'rgba(72,72,72,0.48)';
     hCtx.fillRect(x, 0, 1.5, size);
   }
 
-  // Aged foot-traffic fade ring around table perimeter
-  const wear = ctx.createRadialGradient(256, 256, 120, 256, 256, 225);
-  wear.addColorStop(0, 'rgba(0,0,0,0)');
-  wear.addColorStop(0.55, 'rgba(220, 195, 160, 0.08)');
-  wear.addColorStop(1, 'rgba(0,0,0,0.28)');
+  // Realistic aged foot-traffic patina ring around table chairs + subtle darkened outer selvedge wear
+  const wear = ctx.createRadialGradient(cx, cy, 240, cx, cy, 510);
+  wear.addColorStop(0, 'rgba(0,0,0,0.16)');
+  wear.addColorStop(0.55, 'rgba(235, 210, 175, 0.08)');
+  wear.addColorStop(1, 'rgba(0,0,0,0.34)');
   ctx.fillStyle = wear;
   ctx.fillRect(0, 0, size, size);
 
-  addParchmentNoise(ctx, size, size, 0.12);
+  addParchmentNoise(ctx, size, size, 0.09);
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
-  const normalMap = heightCanvasToNormalTexture(hCanvas, 1.9, 1);
+  const normalMap = heightCanvasToNormalTexture(hCanvas, 2.35, 1);
   const roughnessMap = new THREE.CanvasTexture(rCanvas);
   return { map, normalMap, roughnessMap };
+}
+
+// Hand-knotted cream cotton Persian rug fringe tassel texture (alpha-transparent edges!)
+export function createRugFringeTexture() {
+  const w = 256;
+  const h = 64;
+  const { canvas, ctx } = makeCanvas(w, h);
+  ctx.clearRect(0, 0, w, h);
+
+  // Braided knotted header along top edge (attaches cleanly to rug selvedge)
+  ctx.fillStyle = '#c8b694';
+  ctx.fillRect(0, 0, w, 9);
+  ctx.fillStyle = 'rgba(60, 42, 24, 0.45)';
+  for (let x = 0; x < w; x += 8) {
+    ctx.fillRect(x, 0, 2, 10);
+  }
+
+  // Individual organic cotton fringe strands with varied lengths & soft shadows
+  for (let x = 2; x < w; x += 4) {
+    const jitter = (hash2(x, 7, 991) - 0.5) * 2.2;
+    const len = 36 + hash2(x, 13, 991) * 24;
+    const bright = 188 + Math.floor(hash2(x, 19, 991) * 44);
+    ctx.strokeStyle = `rgb(${bright}, ${Math.round(bright * 0.91)}, ${Math.round(bright * 0.76)})`;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(x, 8);
+    ctx.quadraticCurveTo(x + jitter * 1.4, 8 + len * 0.55, x + jitter, 8 + len);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(9, 1);
+  return tex;
 }
 
 export function createRugTexture() {
