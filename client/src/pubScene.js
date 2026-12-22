@@ -216,7 +216,7 @@ export class PubScene {
     this.canvas = canvas;
     this.callbacks = callbacks;
 
-    this.qualityKey = 'high';
+    this.qualityKey = 'balanced';
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY_PRESETS[this.qualityKey].maxPixelRatio));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -235,7 +235,7 @@ export class PubScene {
     this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.08, 42);
     this.camera.position.set(0, 2.2, 3.8);
 
-    // Post-processing: RenderPass -> UnrealBloomPass -> NoirGradeShader (Grain + Color Grading + CA) -> OutputPass
+    // Post-processing: RenderPass -> UnrealBloomPass -> OutputPass (ToneMap + sRGB) -> NoirGradeShader (LDR!)
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
@@ -244,10 +244,12 @@ export class PubScene {
       0.45,
       0.82
     );
+    this.bloomPass.enabled = QUALITY_PRESETS[this.qualityKey].bloom;
     this.composer.addPass(this.bloomPass);
-    this.noirPass = new ShaderPass(NoirGradeShader);
-    this.composer.addPass(this.noirPass);
     this.composer.addPass(new OutputPass());
+    this.noirPass = new ShaderPass(NoirGradeShader);
+    this.noirPass.enabled = QUALITY_PRESETS[this.qualityKey].noirGrade;
+    this.composer.addPass(this.noirPass);
 
     this.clock = new THREE.Clock();
     this.raycaster = new THREE.Raycaster();
@@ -292,11 +294,11 @@ export class PubScene {
     this.myDiceGroup.visible = false;
     this.scene.add(this.myDiceGroup);
     this.myCupPivot = new THREE.Group();
-    this.myCupPivot.position.set(0, 0.762, 0.68);
+    this.myCupPivot.position.set(0, 0.762, 0.92);
     this.myCupPivot.add(createDiceCupMesh());
     this.myDiceGroup.add(this.myCupPivot);
     this.myDiceMeshesGroup = new THREE.Group();
-    this.myDiceMeshesGroup.position.set(0, 0.785, 0.68);
+    this.myDiceMeshesGroup.position.set(0, 0.785, 0.92);
     this.myDiceGroup.add(this.myDiceMeshesGroup);
     this.myPoisonVials = [];
     for (let v = 0; v < 2; v++) {
@@ -1521,12 +1523,14 @@ export class PubScene {
         entry.avatar.update(dt, elapsed);
       }
 
-      // Smoothly lift/lower player's own 3D leather dice cup when peeking!
+      // Smoothly lift & slide aside player's own 3D leather dice cup when peeking so all 5 ivory dice shine clearly!
       if (this.myDiceGroup.visible) {
-        const targetY = this.peekingDice ? 1.06 : 0.762;
-        const targetRot = this.peekingDice ? -0.45 : 0;
+        const targetY = this.peekingDice ? 1.04 : 0.762;
+        const targetX = this.peekingDice ? -0.18 : 0.0;
+        const targetRot = this.peekingDice ? -0.32 : 0;
         this.myCupPivot.position.y = THREE.MathUtils.lerp(this.myCupPivot.position.y, targetY, Math.min(1, dt * 10));
-        this.myCupPivot.rotation.x = THREE.MathUtils.lerp(this.myCupPivot.rotation.x, targetRot, Math.min(1, dt * 10));
+        this.myCupPivot.position.x = THREE.MathUtils.lerp(this.myCupPivot.position.x, targetX, Math.min(1, dt * 10));
+        this.myCupPivot.rotation.z = THREE.MathUtils.lerp(this.myCupPivot.rotation.z, targetRot, Math.min(1, dt * 10));
       }
 
       // First-person poison vial drinking animation

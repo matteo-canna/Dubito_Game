@@ -153,7 +153,7 @@ const el = {
   matchOverWait: document.getElementById('match-over-wait')
 };
 
-const QUALITY_ORDER = ['high', 'balanced', 'turbo'];
+const QUALITY_ORDER = ['balanced', 'high', 'turbo'];
 let qualityIdx = 0;
 
 const pubScene = new PubScene(el.canvas, {

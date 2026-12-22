@@ -4,14 +4,14 @@
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
-  "description": "Liar's Bar 3D Multiplayer & Solo Bot Prototype (Three.js + Socket.IO + WebRTC + Electron macOS App)",
+  "description": "Liar's Bar / Dubito! 3D Multiplayer & Solo Bot Prototype (Three.js + Socket.IO + WebRTC + Electron macOS App)",
   "scripts": {
     "dev": "concurrently -k \"npm run dev:server\" \"npm run dev:client\"",
     "dev:server": "node server/index.js",
     "dev:client": "vite",
     "build": "vite build",
     "start": "node server/index.js",
-    "test": "node server/test_engine.js",
+    "test": "node --test test/*.test.js",
     "electron:dev": "npm run build && electron .",
     "build:mac": "npm run build && electron-builder --mac dir"
   },

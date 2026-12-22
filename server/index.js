@@ -14,6 +14,7 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 
 export function getLocalIPs() {
+  if (process.env.NODE_ENV === 'production') return [];
   const interfaces = os.networkInterfaces();
   const ips = [];
   for (const name of Object.keys(interfaces)) {
@@ -26,12 +27,32 @@ export function getLocalIPs() {
   return ips;
 }
 
+function isPlainObject(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function isOriginAllowed(req) {
+  const origin = req.headers.origin;
+  const host = req.headers.host;
+  if (!origin || !host) return true;
+  try {
+    const parsed = new URL(origin);
+    // Allow same host (or localhost dev Vite proxy port)
+    const hostNameOnly = host.split(':')[0];
+    return parsed.host === host || (parsed.hostname === hostNameOnly && (hostNameOnly === 'localhost' || hostNameOnly === '127.0.0.1'));
+  } catch {
+    return false;
+  }
+}
+
 export function createGameServer(port = Number(process.env.PORT || 3000)) {
   const app = express();
   const server = http.createServer(app);
 
   const io = new Server(server, {
-    cors: { origin: '*', methods: ['GET', 'POST'] }
+    allowRequest: (req, callback) => {
+      callback(null, isOriginAllowed(req));
+    }
   });
 
   const rooms = new Map();
@@ -69,6 +90,11 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
     return code ? rooms.get(code) : null;
   }
 
+  function sameRoom(socketA, socketB) {
+    const roomA = socketToRoom.get(socketA);
+    return Boolean(roomA && roomA === socketToRoom.get(socketB));
+  }
+
   function leaveCurrentRoom(socket) {
     const code = socketToRoom.get(socket.id);
     if (!code) return;
@@ -82,16 +108,17 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
     const isEmpty = room.removePlayer(socket.id);
     if (isEmpty) {
       rooms.delete(code);
-      console.log(`[Room ${code}] Closed (empty)`);
     } else {
       broadcastRoomState(room);
     }
   }
 
   io.on('connection', (socket) => {
-    console.log(`[Socket] Connected: ${socket.id}`);
-
-    socket.on('room:create', ({ playerName, characterId, devilMode, gameMode } = {}, ack) => {
+    socket.on('room:create', (payload, ack) => {
+      if (payload !== undefined && !isPlainObject(payload)) {
+        return ack?.({ ok: false, error: 'Dati stanza non validi.' });
+      }
+      const { playerName, characterId, devilMode, gameMode } = payload || {};
       leaveCurrentRoom(socket);
       const code = generateRoomCode(rooms);
       const room = new GameRoom(
@@ -101,7 +128,7 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
         characterId,
         devilMode,
         () => broadcastRoomState(room),
-        (eventName, payload) => broadcastRoomEvent(room, eventName, payload),
+        (eventName, data) => broadcastRoomEvent(room, eventName, data),
         gameMode || GAME_MODES.DECK
       );
       rooms.set(code, room);
@@ -109,10 +136,13 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
       socket.join(code);
       broadcastRoomState(room);
       ack?.({ ok: true, code });
-      console.log(`[Room ${code}] Created (${room.gameMode}) by ${playerName || socket.id}`);
     });
 
-    socket.on('room:createSolo', ({ playerName, characterId, devilMode, gameMode, botCount = 3 } = {}, ack) => {
+    socket.on('room:createSolo', (payload, ack) => {
+      if (payload !== undefined && !isPlainObject(payload)) {
+        return ack?.({ ok: false, error: 'Dati non validi.' });
+      }
+      const { playerName, characterId, devilMode, gameMode, botCount = 3 } = payload || {};
       leaveCurrentRoom(socket);
       const code = generateRoomCode(rooms);
       const room = new GameRoom(
@@ -122,7 +152,7 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
         characterId,
         devilMode,
         () => broadcastRoomState(room),
-        (eventName, payload) => broadcastRoomEvent(room, eventName, payload),
+        (eventName, data) => broadcastRoomEvent(room, eventName, data),
         gameMode || GAME_MODES.DECK
       );
       const totalSeats = Math.max(2, Math.min(4, 1 + Number(botCount || 3)));
@@ -132,7 +162,6 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
       socket.join(code);
       room.startMatch(socket.id);
       ack?.({ ok: true, code });
-      console.log(`[Room ${code}] Solo ${room.gameMode} vs ${totalSeats - 1} Bots started by ${playerName || socket.id}`);
     });
 
     socket.on('room:addBot', (_data, ack) => {
@@ -151,27 +180,36 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
       ack?.(res);
     });
 
-    socket.on('room:setGameMode', ({ gameMode } = {}, ack) => {
+    socket.on('room:setGameMode', (payload, ack) => {
+      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
       const room = getRoomForSocket(socket.id);
       if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      const res = room.setGameMode(socket.id, gameMode);
+      const res = room.setGameMode(socket.id, payload.gameMode);
       if (res.ok) broadcastRoomState(room);
       ack?.(res);
     });
 
-    socket.on('room:join', ({ roomCode, playerName, characterId } = {}, ack) => {
-      const normalized = String(roomCode || '').trim().toUpperCase();
+    socket.on('room:join', (payload, ack) => {
+      if (!isPlainObject(payload) || typeof payload.roomCode !== 'string') {
+        return ack?.({ ok: false, error: 'Codice stanza non valido.' });
+      }
+      const { roomCode, playerName, characterId } = payload;
+      const normalized = roomCode.trim().toUpperCase();
       const room = rooms.get(normalized);
       if (!room) {
-        ack?.({ ok: false, error: `Stanza "${normalized}" non trovata.` });
-        return;
+        return ack?.({ ok: false, error: `Stanza "${normalized}" non trovata.` });
+      }
+
+      // Already seated in this exact room -> clean idempotent no-op
+      if (socketToRoom.get(socket.id) === normalized) {
+        broadcastRoomState(room);
+        return ack?.({ ok: true, code: normalized });
       }
 
       leaveCurrentRoom(socket);
       const res = room.addPlayer(socket.id, playerName, characterId);
       if (!res.ok) {
-        ack?.(res);
-        return;
+        return ack?.(res);
       }
 
       socketToRoom.set(socket.id, normalized);
@@ -183,21 +221,22 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
 
     socket.on('room:leave', () => leaveCurrentRoom(socket));
 
-    socket.on('room:selectCharacter', ({ characterId } = {}, ack) => {
+    socket.on('room:selectCharacter', (payload, ack) => {
+      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
       const room = getRoomForSocket(socket.id);
       if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      const res = room.selectCharacter(socket.id, characterId);
+      const res = room.selectCharacter(socket.id, payload.characterId);
       if (res.ok) broadcastRoomState(room);
       ack?.(res);
     });
 
-    socket.on('room:toggleDevilMode', ({ devilMode } = {}, ack) => {
+    socket.on('room:toggleDevilMode', (payload, ack) => {
+      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
       const room = getRoomForSocket(socket.id);
       if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      if (room.hostId !== socket.id) return ack?.({ ok: false, error: 'Solo l’host può cambiare le regole.' });
-      room.devilMode = Boolean(devilMode);
-      broadcastRoomState(room);
-      ack?.({ ok: true });
+      const res = room.setDevilMode(socket.id, payload.devilMode);
+      if (res.ok) broadcastRoomState(room);
+      ack?.(res);
     });
 
     socket.on('room:start', (_data, ack) => {
@@ -209,7 +248,7 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
     socket.on('room:rematch', (_data, ack) => {
       const room = getRoomForSocket(socket.id);
       if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      ack?.(room.startMatch(socket.id));
+      ack?.(room.startMatch(socket.id, { rematch: true }));
     });
 
     socket.on('room:returnLobby', (_data, ack) => {
@@ -218,23 +257,27 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
       ack?.(room.returnToLobby(socket.id));
     });
 
-    socket.on('game:playCards', ({ cardIds } = {}, ack) => {
+    socket.on('game:playCards', (payload, ack) => {
+      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
       const room = getRoomForSocket(socket.id);
       if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      ack?.(room.playCards(socket.id, cardIds));
+      ack?.(room.playCards(socket.id, payload.cardIds));
     });
 
-    socket.on('game:placeBid', ({ quantity, face } = {}, ack) => {
+    socket.on('game:placeBid', (payload, ack) => {
+      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
       const room = getRoomForSocket(socket.id);
       if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      ack?.(room.placeBid(socket.id, quantity, face));
+      ack?.(room.placeBid(socket.id, payload.quantity, payload.face));
     });
 
-    socket.on('game:callLiar', (_data, ack) => {
+    const handleCallLiar = (_data, ack) => {
       const room = getRoomForSocket(socket.id);
       if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
       ack?.(room.callLiar(socket.id));
-    });
+    };
+    socket.on('game:callLiar', handleCallLiar);
+    socket.on('game:challenge', handleCallLiar);
 
     socket.on('game:callSpotOn', (_data, ack) => {
       const room = getRoomForSocket(socket.id);
@@ -242,36 +285,37 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
       ack?.(room.callSpotOn(socket.id));
     });
 
-    // Real-time 3D head tracking
-    socket.on('player:look', ({ yaw, pitch } = {}) => {
+    socket.on('player:look', (payload) => {
+      if (!isPlainObject(payload)) return;
       const code = socketToRoom.get(socket.id);
       if (!code) return;
       socket.volatile.to(code).emit('player:look', {
         playerId: socket.id,
-        yaw: Number(yaw) || 0,
-        pitch: Number(pitch) || 0
+        yaw: Number(payload.yaw) || 0,
+        pitch: Number(payload.pitch) || 0
       });
     });
 
-    // Real-time 3D table emotes (Slam, Point, Laugh, Sweat)
-    socket.on('player:emote', ({ emote } = {}) => {
+    socket.on('player:emote', (payload) => {
+      if (!isPlainObject(payload) || !EMOTES[payload.emote]) return;
       const room = getRoomForSocket(socket.id);
-      if (!room || !EMOTES[emote]) return;
+      if (!room) return;
       const player = room.players.find((p) => p.id === socket.id);
       if (!player || !player.alive) return;
       io.to(room.code).emit('player:emote', {
         playerId: socket.id,
         playerName: player.name,
-        emote
+        emote: payload.emote
       });
     });
 
-    socket.on('chat:send', ({ text } = {}) => {
+    socket.on('chat:send', (payload) => {
+      if (!isPlainObject(payload)) return;
       const room = getRoomForSocket(socket.id);
       if (!room) return;
       const player = room.players.find((p) => p.id === socket.id);
       if (!player) return;
-      const clean = String(text || '').trim().slice(0, 140);
+      const clean = String(payload.text || '').trim().slice(0, 140);
       if (!clean) return;
       io.to(room.code).emit('chat:message', {
         playerId: player.id,
@@ -281,39 +325,42 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
       });
     });
 
-    // WebRTC Voice Chat signaling
+    // WebRTC Voice Chat signaling (strictly bounded to players in the SAME room!)
     socket.on('rtc:ready', () => {
       const code = socketToRoom.get(socket.id);
       if (!code) return;
       socket.to(code).emit('rtc:peerReady', { peerId: socket.id });
     });
 
-    socket.on('rtc:offer', ({ targetId, sdp } = {}) => {
-      if (!targetId || !sdp) return;
-      io.to(targetId).emit('rtc:offer', { fromId: socket.id, sdp });
+    socket.on('rtc:offer', (payload) => {
+      if (!isPlainObject(payload) || !payload.targetId || !payload.sdp) return;
+      if (!sameRoom(socket.id, payload.targetId)) return;
+      io.to(payload.targetId).emit('rtc:offer', { fromId: socket.id, sdp: payload.sdp });
     });
 
-    socket.on('rtc:answer', ({ targetId, sdp } = {}) => {
-      if (!targetId || !sdp) return;
-      io.to(targetId).emit('rtc:answer', { fromId: socket.id, sdp });
+    socket.on('rtc:answer', (payload) => {
+      if (!isPlainObject(payload) || !payload.targetId || !payload.sdp) return;
+      if (!sameRoom(socket.id, payload.targetId)) return;
+      io.to(payload.targetId).emit('rtc:answer', { fromId: socket.id, sdp: payload.sdp });
     });
 
-    socket.on('rtc:ice', ({ targetId, candidate } = {}) => {
-      if (!targetId || !candidate) return;
-      io.to(targetId).emit('rtc:ice', { fromId: socket.id, candidate });
+    socket.on('rtc:ice', (payload) => {
+      if (!isPlainObject(payload) || !payload.targetId || !payload.candidate) return;
+      if (!sameRoom(socket.id, payload.targetId)) return;
+      io.to(payload.targetId).emit('rtc:ice', { fromId: socket.id, candidate: payload.candidate });
     });
 
-    socket.on('rtc:mute', ({ muted } = {}) => {
+    socket.on('rtc:mute', (payload) => {
+      if (!isPlainObject(payload)) return;
       const room = getRoomForSocket(socket.id);
       if (!room) return;
       const player = room.players.find((p) => p.id === socket.id);
       if (!player) return;
-      player.muted = Boolean(muted);
+      player.muted = Boolean(payload.muted);
       broadcastRoomState(room);
     });
 
     socket.on('disconnect', () => {
-      console.log(`[Socket] Disconnected: ${socket.id}`);
       leaveCurrentRoom(socket);
     });
   });
@@ -339,8 +386,11 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
   return { app, server, io, start };
 }
 
-// Auto-start when invoked directly via `node server/index.js`
+// Default exported instance for unit/network tests (does NOT listen automatically on import)
+const defaultInstance = createGameServer();
+export const { app, server, io } = defaultInstance;
+
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === __filename;
 if (isDirectRun) {
-  createGameServer().start();
+  defaultInstance.start();
 }

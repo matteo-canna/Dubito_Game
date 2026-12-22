@@ -774,13 +774,27 @@ export class CharacterAvatar {
     this.alive = Boolean(alive);
     if (this.alive) {
       this.deathProgress = 0;
+      this.rouletteAnim = null;
+      this.poisonAnim = null;
       this.bodyPivot.rotation.set(0, 0, 0);
       this.bodyPivot.position.set(0, 0.52, -0.04);
       this.revolver.group.visible = false;
-      this.tableRevolver.group.visible = true;
+      this.handPoisonVial.visible = false;
+      this.tableRevolver.group.visible = this.gameMode === 'DECK';
     } else {
       this.setCardCount(0);
     }
+  }
+
+  resetActions() {
+    this.cardThrowAnim = 0;
+    this.accuseAnim = 0;
+    this.emoteAnim = null;
+    this.rouletteAnim = null;
+    this.poisonAnim = null;
+    this.revolver.group.visible = false;
+    this.handPoisonVial.visible = false;
+    this.tableRevolver.group.visible = this.gameMode === 'DECK' && this.alive;
   }
 
   triggerCardThrow() {
@@ -816,8 +830,14 @@ export class CharacterAvatar {
       s.sprite.material.opacity = this.alive ? (1 - s.phase) * 0.18 : 0;
     }
 
-    // 1. Death slump collapse
-    if (!this.alive) {
+    // 1. Death slump collapse (wait until any active elimination animation pulls the trigger / drinks!)
+    const activeElimination =
+      (this.rouletteAnim && !this.rouletteAnim.pulled) ||
+      (this.poisonAnim && !this.poisonAnim.drank);
+
+    if (!this.alive && !activeElimination) {
+      if (this.rouletteAnim) this.rouletteAnim = null;
+      if (this.poisonAnim) this.poisonAnim = null;
       this.deathProgress = Math.min(1, this.deathProgress + dt * 2.4);
       const ease = 1 - Math.pow(1 - this.deathProgress, 3);
       this.bodyPivot.rotation.x = THREE.MathUtils.lerp(0, 0.94, ease);
@@ -1017,9 +1037,10 @@ export class CharacterAvatar {
             this.revolver.flashMat.opacity = 1;
             this.revolver.flashLight.intensity = 12;
             this.alive = false;
+            this.rouletteAnim = null;
           }
         }
-        if (!this.rouletteAnim.fired) {
+        if (this.rouletteAnim && !this.rouletteAnim.fired) {
           const k = Math.min(1, (t - 2.3) / 0.85);
           if (k > 0) {
             this.rightArmPivot.rotation.x = THREE.MathUtils.lerp(-1.05, 0, k);

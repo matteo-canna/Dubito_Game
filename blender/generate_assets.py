@@ -1,5 +1,5 @@
 """
-Headless Blender 4.5 LTS asset generator for Liar's Bar 3D Demo.
+Headless Blender 4.5 LTS asset generator for Dubito! 3D Demo.
 Generates editable .blend files in blender/sources/ and optimized .glb files in client/public/models/:
   - Props: revolver, whiskey_glass, ashtray, whiskey_bottle, cage_lamp
   - Organic sculpted Characters (modular TorsoMesh / HeadMesh / JawMesh): scubby, foxy, bristle, toar
