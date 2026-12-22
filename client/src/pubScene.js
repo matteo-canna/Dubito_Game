@@ -651,10 +651,19 @@ export class PubScene {
         g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
       }
 
-      let bucket = buckets.get(obj.material);
+      // Bucket by BOTH material AND spatial room zone (front/rear/left/right) so frustum culling
+      // still skips off-camera props behind the player while merging nearby clones into 1 draw call!
+      const wp = new THREE.Vector3().setFromMatrixPosition(relMat);
+      const zoneKey = `${wp.z < 0.2 ? 'F' : 'R'}_${wp.x < -1.5 ? 'L' : wp.x > 1.5 ? 'R' : 'C'}`;
+      let zoneMap = buckets.get(obj.material);
+      if (!zoneMap) {
+        zoneMap = new Map();
+        buckets.set(obj.material, zoneMap);
+      }
+      let bucket = zoneMap.get(zoneKey);
       if (!bucket) {
         bucket = { geos: [], receiveShadow: false, castShadow: false };
-        buckets.set(obj.material, bucket);
+        zoneMap.set(zoneKey, bucket);
       }
       bucket.geos.push(g);
       if (obj.receiveShadow) bucket.receiveShadow = true;
@@ -671,24 +680,27 @@ export class PubScene {
       rootGroup.remove(rootGroup.children[0]);
     }
 
-    for (const [mat, bucket] of buckets.entries()) {
-      const merged = bucket.geos.length === 1 ? bucket.geos[0] : mergeGeometries(bucket.geos, false);
-      if (merged) {
-        if (bucket.geos.length > 1) {
-          for (const g of bucket.geos) g.dispose();
-        }
-        const mesh = new THREE.Mesh(merged, mat);
-        mesh.receiveShadow = bucket.receiveShadow;
-        mesh.castShadow = bucket.castShadow;
-        mesh.matrixAutoUpdate = false;
-        rootGroup.add(mesh);
-      } else {
-        for (const g of bucket.geos) {
-          const mesh = new THREE.Mesh(g, mat);
+    for (const [mat, zoneMap] of buckets.entries()) {
+      for (const bucket of zoneMap.values()) {
+        const merged = bucket.geos.length === 1 ? bucket.geos[0] : mergeGeometries(bucket.geos, false);
+        if (merged) {
+          if (bucket.geos.length > 1) {
+            for (const g of bucket.geos) g.dispose();
+          }
+          merged.computeBoundingSphere();
+          const mesh = new THREE.Mesh(merged, mat);
           mesh.receiveShadow = bucket.receiveShadow;
           mesh.castShadow = bucket.castShadow;
           mesh.matrixAutoUpdate = false;
           rootGroup.add(mesh);
+        } else {
+          for (const g of bucket.geos) {
+            const mesh = new THREE.Mesh(g, mat);
+            mesh.receiveShadow = bucket.receiveShadow;
+            mesh.castShadow = bucket.castShadow;
+            mesh.matrixAutoUpdate = false;
+            rootGroup.add(mesh);
+          }
         }
       }
     }
@@ -750,20 +762,21 @@ export class PubScene {
       envMapIntensity: 2.1
     });
     const amberLiquidMat = new THREE.MeshStandardMaterial({
-      color: 0xb85812,
-      emissive: 0x3b1502,
-      emissiveIntensity: 0.45,
+      color: 0xb8480b,
+      emissive: 0x4e1b03,
+      emissiveIntensity: 0.65,
       roughness: 0.08,
       metalness: 0.08,
       envMapIntensity: 2.2
     });
     const iceMat = new THREE.MeshStandardMaterial({
-      color: 0xe6f2ff,
-      roughness: 0.08,
-      metalness: 0.05,
+      color: 0xd8ebff,
+      roughness: 0.06,
+      metalness: 0.06,
       transparent: true,
-      opacity: 0.58,
-      envMapIntensity: 2.4
+      opacity: 0.28,
+      depthWrite: false,
+      envMapIntensity: 2.2
     });
 
     // 4 Engraved Brass Coaster Rings + Blender Crystal Whiskey Glasses with Amber Bourbon & Ice Cubes!
@@ -799,12 +812,12 @@ export class PubScene {
         glass.position.set(gx, 0.812, gz);
         this.tablePropsGroup.add(glass);
       }
-      // Subtle amber bourbon & tilted ice cube gleaming inside each glass
-      const liq = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.029, 0.036, 12), amberLiquidMat);
-      liq.position.set(gx, 0.790, gz);
+      // Rich amber bourbon & subtle translucent ice cube gleaming inside each crystal glass
+      const liq = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.029, 0.048, 12), amberLiquidMat);
+      liq.position.set(gx, 0.796, gz);
       this.tablePropsGroup.add(liq);
-      const ice = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.020, 0.022), iceMat);
-      ice.position.set(gx + 0.006, 0.803, gz - 0.004);
+      const ice = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.014, 0.016), iceMat);
+      ice.position.set(gx + 0.005, 0.812, gz - 0.004);
       ice.rotation.set(0.32, ang + 0.5, 0.24);
       this.tablePropsGroup.add(ice);
     }

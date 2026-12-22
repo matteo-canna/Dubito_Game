@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CHARACTERS, CHARACTER_VARIANTS } from '../../shared/constants.js';
 import {
   getCardBackTexture,
@@ -678,6 +679,35 @@ export function createFirstPersonHands(characterId, variantIndex = 0) {
     thumbNail.position.set(0, 0.003, 0.040);
     thumbPivot.add(thumbNail);
     armGroup.add(thumbPivot);
+
+    // Batch all finger segments, knuckles, claws & jewelry inside each arm by shared material (~45 draw calls -> ~6!)
+    armGroup.updateMatrixWorld(true);
+    const invArm = new THREE.Matrix4().copy(armGroup.matrixWorld).invert();
+    const armBuckets = new Map();
+    armGroup.traverse((child) => {
+      if (!child.isMesh || !child.geometry || Array.isArray(child.material)) return;
+      const rel = new THREE.Matrix4().multiplyMatrices(invArm, child.matrixWorld);
+      let g = child.geometry.clone();
+      g.applyMatrix4(rel);
+      if (g.index) g = g.toNonIndexed();
+      for (const attr of Object.keys(g.attributes)) {
+        if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') g.deleteAttribute(attr);
+      }
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      if (!armBuckets.has(child.material)) armBuckets.set(child.material, []);
+      armBuckets.get(child.material).push(g);
+    });
+    while (armGroup.children.length) armGroup.remove(armGroup.children[0]);
+    for (const [m, geos] of armBuckets.entries()) {
+      const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+      if (merged) {
+        if (geos.length > 1) for (const g of geos) g.dispose();
+        armGroup.add(new THREE.Mesh(merged, m));
+      } else {
+        for (const g of geos) armGroup.add(new THREE.Mesh(g, m));
+      }
+    }
 
     if (side === -1) leftArm = armGroup;
     else rightArm = armGroup;
