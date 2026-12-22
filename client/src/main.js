@@ -146,6 +146,7 @@ const el = {
   chamberSvgWrap: document.getElementById('chamber-svg-wrap'),
   chamberOddsText: document.getElementById('chamber-odds-text'),
   btnHudQr: document.getElementById('btn-hud-qr'),
+  btnRecenterCam: document.getElementById('btn-recenter-cam'),
   btnFpsBadge: document.getElementById('btn-fps-badge'),
   btnLobbySettings: document.getElementById('btn-lobby-settings'),
   btnHudSettings: document.getElementById('btn-hud-settings'),
@@ -1138,6 +1139,11 @@ document.querySelectorAll('.emote-btn').forEach((btn) => {
   btn.addEventListener('click', () => sendEmote(btn.dataset.emote));
 });
 
+el.btnRecenterCam?.addEventListener('click', () => {
+  pubScene.recenterCamera(false);
+  sound.playCardSelect();
+});
+
 // Liar's Dice Bid Controls
 function refreshDiceBidUI() {
   const aliveCount = currentState ? currentState.players.filter((p) => p.alive).length : 4;
@@ -1269,6 +1275,9 @@ window.addEventListener('keydown', (e) => {
     handleToggleMic();
   } else if (k === 'm') {
     el.btnMusicToggle.click();
+  } else if (k === 'c') {
+    pubScene.recenterCamera(false);
+    sound.playCardSelect();
   } else if (k === 'f') {
     userSettings.showFps = !userSettings.showFps;
     applySettingsToEngine(true);
@@ -1929,6 +1938,7 @@ socket.on('game:roundStart', (payload) => {
   const { gameMode, roundNumber, tableCard, devilMode } = payload;
   pubScene.clearPile();
   pubScene.clearRevealedDice();
+  pubScene.recenterCamera(false);
   peekingDice = false;
   if (gameMode !== GAME_MODES.DICE) {
     sound.playCardDealRiffle(5);

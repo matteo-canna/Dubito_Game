@@ -352,6 +352,9 @@ export class PubScene {
     this.tmpTargetPos = new THREE.Vector3();
     this.tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
     this.tmpQuat = new THREE.Quaternion();
+    this.tmpLookMat = new THREE.Matrix4();
+    this.tmpCamUp = new THREE.Vector3(0, 1, 0);
+    this.lobbyLookTarget = new THREE.Vector3(0, 0.98, 0);
 
     this.fpsFrames = 0;
     this.fpsLastSample = performance.now();
@@ -373,6 +376,9 @@ export class PubScene {
     this.parallaxPitch = -0.22;
     this.lookSensitivity = 1.0;
     this.isRightDragging = false;
+    this.isLeftLookDragging = false;
+    this.leftDownPos = null;
+    this.dragReleasedAt = 0;
     this.lastMouse = { x: 0, y: 0 };
     this.lastLookSentAt = 0;
     this.cameraShake = 0;
@@ -2167,22 +2173,61 @@ export class PubScene {
     this.scene.add(this.dustPoints);
   }
 
+  recenterCamera(immediate = false) {
+    this.dragYawOffset = 0;
+    this.dragPitchOffset = 0;
+    this.parallaxYaw = 0;
+    this.parallaxPitch = -0.22;
+    this.isRightDragging = false;
+    this.isLeftLookDragging = false;
+    this.leftDownPos = null;
+    if (immediate && this.mode === 'SEATED') {
+      const seat = this.getSeatPos(this.mySeatIndex);
+      this.camera.position.set(seat.x, 1.52, seat.z);
+      this.tmpEuler.set(-0.22, this.camBaseYaw, 0, 'YXZ');
+      this.camera.quaternion.setFromEuler(this.tmpEuler);
+    }
+  }
+
   bindInputEvents() {
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
+    const stopDragging = () => {
+      if (this.isRightDragging || this.isLeftLookDragging) {
+        this.dragReleasedAt = performance.now();
+      }
+      this.isRightDragging = false;
+      this.isLeftLookDragging = false;
+      this.leftDownPos = null;
+    };
+
     this.canvas.addEventListener('pointerdown', (e) => {
+      if (this.mode !== 'SEATED') return;
       if (e.button === 2 || e.pointerType === 'touch') {
         this.isRightDragging = true;
         this.lastMouse = { x: e.clientX, y: e.clientY };
         return;
       }
-      if (e.button === 0 && this.mode === 'SEATED' && this.canSelectCards) {
-        this.handleCardClick(e);
+      if (e.button === 0) {
+        // Track left-down on canvas so dragging empty space also pans smoothly (great for Mac trackpads!),
+        // while a clean tap/click selects a 3D card as usual.
+        this.leftDownPos = { x: e.clientX, y: e.clientY };
+        this.lastMouse = { x: e.clientX, y: e.clientY };
+        this.isLeftLookDragging = false;
       }
     });
 
     window.addEventListener('pointerup', (e) => {
-      if (e.button === 2 || e.pointerType === 'touch') this.isRightDragging = false;
+      if (e.button === 0 && this.leftDownPos && !this.isLeftLookDragging && this.mode === 'SEATED' && this.canSelectCards) {
+        this.handleCardClick(e);
+      }
+      stopDragging();
+    });
+
+    window.addEventListener('pointercancel', stopDragging);
+    window.addEventListener('blur', stopDragging);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stopDragging();
     });
 
     window.addEventListener('pointermove', (e) => {
@@ -2192,22 +2237,41 @@ export class PubScene {
 
       if (this.mode !== 'SEATED') return;
 
-      if (this.isRightDragging) {
+      // Bulletproof stuck-drag guard: if no mouse buttons are physically held, stop dragging immediately!
+      if (e.pointerType === 'mouse' && e.buttons === 0 && (this.isRightDragging || this.isLeftLookDragging || this.leftDownPos)) {
+        stopDragging();
+      }
+
+      // Activate smooth left-drag lookaround on Mac trackpad/mouse only after 7px movement away from cards
+      if (this.leftDownPos && !this.isLeftLookDragging && (e.buttons & 1)) {
+        const dist = Math.hypot(e.clientX - this.leftDownPos.x, e.clientY - this.leftDownPos.y);
+        if (dist > 7 && !this.hoveredCardId) {
+          this.isLeftLookDragging = true;
+        }
+      }
+
+      if (this.isRightDragging || this.isLeftLookDragging) {
         const dx = e.clientX - this.lastMouse.x;
         const dy = e.clientY - this.lastMouse.y;
         this.lastMouse = { x: e.clientX, y: e.clientY };
         const sens = this.lookSensitivity;
-        this.dragYawOffset = THREE.MathUtils.clamp(this.dragYawOffset - dx * 0.0055 * sens, -1.55, 1.55);
-        this.dragPitchOffset = THREE.MathUtils.clamp(this.dragPitchOffset - dy * 0.004 * sens, -0.35, 0.35);
+        this.dragYawOffset = THREE.MathUtils.clamp(this.dragYawOffset - dx * 0.0048 * sens, -1.35, 1.35);
+        this.dragPitchOffset = THREE.MathUtils.clamp(this.dragPitchOffset - dy * 0.0034 * sens, -0.26, 0.30);
+        return;
       }
 
-      this.parallaxYaw = -this.pointerNDC.x * 0.34 * this.lookSensitivity;
-      this.parallaxPitch = this.pointerNDC.y * 0.14 * this.lookSensitivity - 0.22;
+      // Only apply subtle natural head-parallax when pointer is over the 3D scene (never tilt into floor while clicking HUD!)
+      if (e.target === this.canvas) {
+        this.parallaxYaw = -this.pointerNDC.x * 0.18 * this.lookSensitivity;
+        this.parallaxPitch = this.pointerNDC.y * 0.08 * this.lookSensitivity - 0.22;
+      } else {
+        this.parallaxYaw *= 0.85;
+        this.parallaxPitch = THREE.MathUtils.lerp(this.parallaxPitch, -0.22, 0.2);
+      }
     });
 
     this.canvas.addEventListener('dblclick', () => {
-      this.dragYawOffset = 0;
-      this.dragPitchOffset = 0;
+      this.recenterCamera(false);
     });
   }
 
@@ -2450,11 +2514,13 @@ export class PubScene {
         if (entry) entry.avatar.setRevealedDice(diceList, targetFace);
       }
     }
-    const seat = this.getSeatPos(this.mySeatIndex);
-    this.targetFov = 52;
+    const mySeat = this.getSeatPos(this.mySeatIndex);
+    this.dragYawOffset = 0;
+    this.dragPitchOffset = 0;
+    this.targetFov = 50;
     this.focusOverride = {
-      targetPos: new THREE.Vector3(seat.x * 0.72, 1.72, seat.z * 0.72),
-      lookAt: new THREE.Vector3(0, 0.82, 0),
+      targetPos: new THREE.Vector3(mySeat.x * 0.80, 1.64, mySeat.z * 0.80),
+      lookAt: new THREE.Vector3(0, 0.80, 0),
       until: performance.now() + 3400
     };
   }
@@ -2484,9 +2550,13 @@ export class PubScene {
       setTimeout(() => onDrink?.(fatal), 1200);
     }
 
+    const mySeat = this.getSeatPos(this.mySeatIndex);
+    this.dragYawOffset = 0;
+    this.dragPitchOffset = 0;
+    // Stay grounded at your seat with a smooth lean-in & gaze pan onto the opponent (never teleports across the table!)
     this.focusOverride = {
-      targetPos: new THREE.Vector3(seat.x * 0.14, 1.48, seat.z * 0.14),
-      lookAt: new THREE.Vector3(seat.x, 1.28, seat.z),
+      targetPos: new THREE.Vector3(mySeat.x * 0.78, 1.54, mySeat.z * 0.78),
+      lookAt: new THREE.Vector3(seat.x * 0.92, 1.24, seat.z * 0.92),
       until: performance.now() + (fatal ? 3700 : 3000)
     };
   }
@@ -2716,10 +2786,13 @@ export class PubScene {
       });
     });
 
-    this.targetFov = 50;
+    this.dragYawOffset = 0;
+    this.dragPitchOffset = 0;
+    this.targetFov = 51;
+    // Gentle lean-in over the rim of the table (never clips through your hand!) looking smoothly onto the fanned reveal cards
     this.focusOverride = {
-      targetPos: new THREE.Vector3(seat.x * 0.55, 1.54, seat.z * 0.55),
-      lookAt: new THREE.Vector3(0, 0.78, 0),
+      targetPos: new THREE.Vector3(seat.x * 0.82, 1.62, seat.z * 0.82),
+      lookAt: new THREE.Vector3(0, 0.79, 0),
       until: performance.now() + 2700 + count * 450
     };
   }
@@ -2761,8 +2834,13 @@ export class PubScene {
       }, 1950);
     }
 
-    const lookPos = new THREE.Vector3(seat.x, 1.28, seat.z);
-    const camPos = new THREE.Vector3(seat.x * 0.12, 1.48, seat.z * 0.12);
+    const mySeat = this.getSeatPos(this.mySeatIndex);
+    this.dragYawOffset = 0;
+    this.dragPitchOffset = 0;
+    this.targetFov = 46;
+    // Stay seated on your side of the table with a smooth lean-in & gentle zoom onto the opponent's head + revolver!
+    const lookPos = new THREE.Vector3(seat.x * 0.92, 1.24, seat.z * 0.92);
+    const camPos = new THREE.Vector3(mySeat.x * 0.76, 1.54, mySeat.z * 0.76);
     this.focusOverride = {
       targetPos: camPos,
       lookAt: lookPos,
@@ -3072,7 +3150,9 @@ export class PubScene {
         }
 
         const targetX = item.basePos.x + partX;
-        const targetY = item.basePos.y + handBreath + (isSelected ? 0.082 : isHovered ? 0.060 : 0) + popBoost;
+        // Smoothly tuck your own 3D cards down out of the way during Reveal/Roulette/Poison focus so center drama stays 100% unobstructed!
+        const focusDip = this.focusOverride ? -0.18 : 0;
+        const targetY = item.basePos.y + handBreath + focusDip + (isSelected ? 0.082 : isHovered ? 0.060 : 0) + popBoost;
         // Pull hovered/selected card slightly TOWARD the camera (smaller local Z) so it pops cleanly in front!
         const targetZ = item.basePos.z - (isHovered ? 0.048 : isSelected ? 0.032 : 0);
         const targetRotX = isHovered ? -0.14 : isSelected ? -0.17 : item.baseRot.x;
@@ -3147,35 +3227,51 @@ export class PubScene {
         const dist = (this.mode === 'SPECTATE' ? 3.25 : 3.6) * (this.tableMetrics?.cameraDistFactor || 1.0);
         const camY = this.mode === 'SPECTATE' ? 2.25 : 2.05 * (this.tableMetrics?.cameraDistFactor || 1.0);
         if (this.focusOverride && now < this.focusOverride.until) {
-          this.camera.position.lerp(this.focusOverride.targetPos, Math.min(1, dt * 5.5));
-          this.camera.lookAt(this.focusOverride.lookAt);
+          this.camera.position.lerp(this.focusOverride.targetPos, Math.min(1, dt * 4.2));
+          this.tmpLookMat.lookAt(this.camera.position, this.focusOverride.lookAt, this.tmpCamUp);
+          this.tmpQuat.setFromRotationMatrix(this.tmpLookMat);
+          this.camera.quaternion.slerp(this.tmpQuat, Math.min(1, dt * 5.2));
         } else {
           this.focusOverride = null;
           this.tmpTargetPos.set(Math.sin(orbitAngle) * dist, camY, Math.cos(orbitAngle) * dist);
           this.camera.position.lerp(this.tmpTargetPos, Math.min(1, dt * 4.5));
-          this.camera.lookAt(0, 0.98, 0);
+          this.tmpLookMat.lookAt(this.camera.position, this.lobbyLookTarget, this.tmpCamUp);
+          this.tmpQuat.setFromRotationMatrix(this.tmpLookMat);
+          this.camera.quaternion.slerp(this.tmpQuat, Math.min(1, dt * 5.5));
           this.targetFov = this.baseFov;
         }
       } else {
         if (this.focusOverride && now < this.focusOverride.until) {
-          this.camera.position.lerp(this.focusOverride.targetPos, Math.min(1, dt * 5.5));
-          this.camera.lookAt(this.focusOverride.lookAt);
+          // Smooth cinema position lerp + silky quaternion slerp (ZERO jarring instant camera snap!)
+          this.camera.position.lerp(this.focusOverride.targetPos, Math.min(1, dt * 3.8));
+          this.tmpLookMat.lookAt(this.camera.position, this.focusOverride.lookAt, this.tmpCamUp);
+          this.tmpQuat.setFromRotationMatrix(this.tmpLookMat);
+          this.camera.quaternion.slerp(this.tmpQuat, Math.min(1, dt * 4.8));
         } else {
           if (this.focusOverride) {
             this.focusOverride = null;
             this.targetFov = this.baseFov;
           }
+          // After releasing a look-around drag, gently auto-recenter back to the poker table after a 0.9s grace pause!
+          if (!this.isRightDragging && !this.isLeftLookDragging && now - this.dragReleasedAt > 900) {
+            const recenterK = Math.min(1, dt * 3.2);
+            this.dragYawOffset = THREE.MathUtils.lerp(this.dragYawOffset, 0, recenterK);
+            this.dragPitchOffset = THREE.MathUtils.lerp(this.dragPitchOffset, 0, recenterK);
+            if (Math.abs(this.dragYawOffset) < 0.002) this.dragYawOffset = 0;
+            if (Math.abs(this.dragPitchOffset) < 0.002) this.dragPitchOffset = 0;
+          }
+
           const seat = this.getSeatPos(this.mySeatIndex);
           const camBreath = Math.sin(elapsed * 1.65) * 0.008;
           this.tmpTargetPos.set(seat.x, 1.52 + camBreath, seat.z);
-          this.camera.position.lerp(this.tmpTargetPos, Math.min(1, dt * 8));
+          this.camera.position.lerp(this.tmpTargetPos, Math.min(1, dt * 6.5));
 
           const totalYaw = this.camBaseYaw + this.dragYawOffset + this.parallaxYaw;
-          const totalPitch = THREE.MathUtils.clamp(this.dragPitchOffset + this.parallaxPitch, -0.58, 0.42);
+          const totalPitch = THREE.MathUtils.clamp(this.dragPitchOffset + this.parallaxPitch, -0.52, 0.36);
 
           this.tmpEuler.set(totalPitch, totalYaw, 0, 'YXZ');
           this.tmpQuat.setFromEuler(this.tmpEuler);
-          this.camera.quaternion.slerp(this.tmpQuat, Math.min(1, dt * 10));
+          this.camera.quaternion.slerp(this.tmpQuat, Math.min(1, dt * 8.5));
 
           if (now - this.lastLookSentAt > 50) {
             this.lastLookSentAt = now;
