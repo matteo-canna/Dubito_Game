@@ -2,8 +2,9 @@ const { app, BrowserWindow, session, shell, Menu } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-// Force hardware-accelerated Apple Metal WebGL & zero-copy rasterization on macOS for rock-solid 60 FPS
+// Force hardware-accelerated Apple Metal WebGL & discrete high-performance GPU (AMD Radeon Pro) on macOS for 60 FPS
 if (process.platform === 'darwin') {
+  app.commandLine.appendSwitch('force_high_performance_gpu');
   app.commandLine.appendSwitch('ignore-gpu-blocklist');
   app.commandLine.appendSwitch('enable-gpu-rasterization');
   app.commandLine.appendSwitch('enable-zero-copy');

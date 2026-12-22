@@ -208,6 +208,10 @@ const pubScene = new PubScene(el.canvas, {
   },
   onFpsUpdate: (fps) => {
     el.btnFpsBadge.textContent = `${fps} FPS`;
+    const perf = pubScene.getPerfStats?.();
+    if (perf) {
+      el.btnFpsBadge.title = `${fps} FPS • ${perf.calls} calls • ${Math.round(perf.triangles / 1000)}k tri • DPR ${perf.pixelRatio} (${perf.quality})`;
+    }
     el.btnFpsBadge.classList.toggle('fps-mid', fps >= 30 && fps < 50);
     el.btnFpsBadge.classList.toggle('fps-low', fps < 30);
   }

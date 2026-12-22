@@ -135,7 +135,7 @@ def voxel_sculpt_fuse(objs, name, material, voxel_size=0.011, smooth_iters=8, de
     smooth.iterations = smooth_iters
 
     dec = fused.modifiers.new("Optimize", "DECIMATE")
-    dec.ratio = decimate_ratio
+    dec.ratio = max(0.06, decimate_ratio * 0.44)
 
     apply_all_modifiers(fused)
     fused.data.validate(verbose=False)
@@ -185,9 +185,9 @@ def add_tube_curve(points_radii, name, material, res_u=10, bevel_res=5, fill_cap
     """
     curve_data = bpy.data.curves.new(name=f"{name}_Curve", type="CURVE")
     curve_data.dimensions = "3D"
-    curve_data.resolution_u = res_u
+    curve_data.resolution_u = min(res_u, 7)
     curve_data.bevel_depth = 1.0
-    curve_data.bevel_resolution = bevel_res
+    curve_data.bevel_resolution = min(bevel_res, 3)
     curve_data.use_fill_caps = fill_caps
 
     spline = curve_data.splines.new("NURBS")

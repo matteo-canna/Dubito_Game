@@ -34,6 +34,7 @@
       "target": "dir",
       "icon": "build/icon.png",
       "extendInfo": {
+        "NSSupportsAutomaticGraphicsSwitching": false,
         "NSMicrophoneUsageDescription": "Liar's Bar utilizza il microfono per la chat vocale spaziale 3D al tavolo."
       }
     }

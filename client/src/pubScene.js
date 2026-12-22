@@ -4,6 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SEAT_POSITIONS } from '../../shared/constants.js';
 import {
   getCardBackTexture,
@@ -219,7 +220,8 @@ export class PubScene {
     this.callbacks = callbacks;
 
     this.qualityKey = 'balanced';
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    const isRetina = (window.devicePixelRatio || 1) >= 1.5;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !isRetina, powerPreference: 'high-performance' });
     this.adaptivePixelScale = 1.0;
     this.lowFpsStreak = 0;
     this.highFpsStreak = 0;
@@ -450,6 +452,54 @@ export class PubScene {
       if (obj.name && obj.name.includes('CandleFlame')) return;
       obj.matrixAutoUpdate = false;
     });
+  }
+
+  /**
+   * Batches a group of static architectural meshes by shared material into a handful of
+   * merged BufferGeometries (turns ~135 wall/beam/window/pipe draw calls into ~10 draw calls!).
+   */
+  addBatchedStaticGroup(sourceGroup) {
+    sourceGroup.updateMatrixWorld(true);
+    const buckets = new Map(); // material -> { geos: [], receiveShadow: boolean }
+
+    sourceGroup.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry || Array.isArray(obj.material)) return;
+      let g = obj.geometry.clone();
+      g.applyMatrix4(obj.matrixWorld);
+      if (g.index) g = g.toNonIndexed();
+      // Normalize attributes so mergeGeometries never fails across Box/Plane/Cylinder
+      for (const attrName of Object.keys(g.attributes)) {
+        if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+          g.deleteAttribute(attrName);
+        }
+      }
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (!g.attributes.uv) {
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      }
+
+      let bucket = buckets.get(obj.material);
+      if (!bucket) {
+        bucket = { geos: [], receiveShadow: false };
+        buckets.set(obj.material, bucket);
+      }
+      bucket.geos.push(g);
+      if (obj.receiveShadow) bucket.receiveShadow = true;
+      obj.geometry.dispose();
+    });
+
+    const batchedRoot = new THREE.Group();
+    for (const [mat, bucket] of buckets.entries()) {
+      const merged = mergeGeometries(bucket.geos, false);
+      for (const g of bucket.geos) g.dispose();
+      if (!merged) continue;
+      const mesh = new THREE.Mesh(merged, mat);
+      mesh.receiveShadow = bucket.receiveShadow;
+      mesh.matrixAutoUpdate = false;
+      batchedRoot.add(mesh);
+    }
+    batchedRoot.matrixAutoUpdate = false;
+    this.scene.add(batchedRoot);
   }
 
   addContactShadow(parent, x, y, z, radius = 0.14) {
@@ -972,6 +1022,9 @@ export class PubScene {
     ceil.rotation.x = Math.PI / 2;
     this.scene.add(ceil);
 
+    // Static architectural geometry container — merged by material at end of build for ~10 draw calls total!
+    const staticArch = new THREE.Group();
+
     // Coffered timber ceiling beams (cross-hatched heavy walnut rafters!)
     const beamMat = new THREE.MeshStandardMaterial({ color: 0x1e110a, roughness: 0.72, metalness: 0.06 });
     const darkWalnutMat = new THREE.MeshStandardMaterial({ color: 0x26140c, roughness: 0.56, metalness: 0.1 });
@@ -981,24 +1034,24 @@ export class PubScene {
     for (const bz of [-4.4, -2.2, 0, 2.2, 4.4]) {
       const beam = new THREE.Mesh(new THREE.BoxGeometry(13.2, 0.28, 0.26), beamMat);
       beam.position.set(0, 5.12, bz);
-      this.scene.add(beam);
+      staticArch.add(beam);
 
       // Diagonal timber knee-braces with wrought-iron straps tying beams to side walls (true cellar tavern vaulting!)
       for (const sx of [-1, 1]) {
         const brace = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.20, 0.20), darkWalnutMat);
         brace.position.set(sx * 5.88, 4.62, bz);
         brace.rotation.z = sx * 0.78;
-        this.scene.add(brace);
+        staticArch.add(brace);
         const strap = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.24), ironMat);
         strap.position.set(sx * 5.65, 4.82, bz);
         strap.rotation.z = sx * 0.78;
-        this.scene.add(strap);
+        staticArch.add(strap);
       }
     }
     for (const bx of [-4.2, -1.4, 1.4, 4.2]) {
       const joist = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 13.0), beamMat);
       joist.position.set(bx, 5.16, 0);
-      this.scene.add(joist);
+      staticArch.add(joist);
     }
 
     // Exposed weathered brick walls + molded dark wood wainscoting + chair rail + crown molding!
@@ -1056,13 +1109,13 @@ export class PubScene {
         cap.position.set(px, 4.95, 0.14);
         wg.add(cap);
       }
-      this.scene.add(wg);
+      staticArch.add(wg);
     }
 
     for (const [px, pz] of [[-6.2, -6.2], [6.2, -6.2], [-6.2, 6.2], [6.2, 6.2]]) {
       const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.48, 5.4, 0.48), beamMat);
       pillar.position.set(px, 2.7, pz);
-      this.scene.add(pillar);
+      staticArch.add(pillar);
     }
 
     // 3. TALL PUB WINDOWS WITH VENETIAN BLINDS, HEAVY VELVET DRAPES & COOL STREETLIGHT SHAFTS!
@@ -1114,7 +1167,7 @@ export class PubScene {
       shaft.rotation.x = -0.95;
       winGroup.add(shaft);
 
-      this.scene.add(winGroup);
+      staticArch.add(winGroup);
     }
 
     // 4. WALL ART, CHALKBOARD MENU, DARTBOARD, NEON, COPPER PIPES & OVERHEAD GLASS RACK
@@ -1126,11 +1179,14 @@ export class PubScene {
       const pipeH = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 12.6, 10), copperMat);
       pipeH.rotation.x = Math.PI / 2;
       pipeH.position.set(side * 6.08, 4.78, 0);
-      this.scene.add(pipeH);
+      staticArch.add(pipeH);
       const pipeV = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 4.8, 10), copperMat);
       pipeV.position.set(side * 6.08, 2.4, -5.85);
-      this.scene.add(pipeV);
+      staticArch.add(pipeV);
     }
+
+    // Flush batched walls, beams, wainscoting, windows & copper pipes into ~10 merged draw calls!
+    this.addBatchedStaticGroup(staticArch);
 
     // Overhead wrought-iron & mahogany stemware rack + Bar counter fallback (replaced cleanly by Blender speakeasy_bar_counter.glb!)
     this.legacyBarGroup = new THREE.Group();
@@ -1402,13 +1458,13 @@ export class PubScene {
 
     this.populateTableProps();
 
-    // 9. SOFT VOLUMETRIC BILLBOARD SMOKE CLOUDS
+    // 9. SOFT VOLUMETRIC BILLBOARD SMOKE CLOUDS (7 soft clouds = crisp atmosphere with 60% less alpha overdraw!)
     const smokeTex = createSmokeCloudTexture();
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 7; i++) {
       const sMat = new THREE.SpriteMaterial({
         map: smokeTex,
         transparent: true,
-        opacity: 0.07 + Math.random() * 0.08,
+        opacity: 0.08 + Math.random() * 0.07,
         depthWrite: false,
         color: 0xe8d5bf
       });

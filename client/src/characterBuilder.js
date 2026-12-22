@@ -119,7 +119,7 @@ export async function preloadBlenderProps() {
 
   const noShadowModels = new Set([
     'whiskey_glass', 'ashtray', 'poison_vial',
-    'bar_stool', 'oak_barrel', 'wurlitzer_jukebox',
+    'pub_chair', 'bar_stool', 'oak_barrel', 'wurlitzer_jukebox',
     'wall_sconce', 'beer_tap_tower', 'cash_register', 'side_table',
     'vintage_gramophone', 'wall_clock', 'coat_rack',
     'speakeasy_booth', 'wall_shelf_decor', 'poker_chest',
