@@ -215,9 +215,30 @@ def add_tube_curve(points_radii, name, material, res_u=10, bevel_res=5, fill_cap
 
 
 def export_asset(name):
-    for obj in bpy.data.objects:
+    for obj in list(bpy.data.objects):
         if obj.type == "MESH" and obj.data:
+            apply_all_modifiers(obj)
             obj.data.validate(verbose=False)
+
+    # For non-character props, merge static meshes into one multi-material mesh (keeping animated/emissive parts separate!)
+    if name not in ("scubby", "foxy", "bristle", "toar"):
+        keep_separate = ("Cylinder",) if name == "revolver" else ("Ember", "PoisonLiquid")
+        static_meshes = [
+            o for o in bpy.data.objects
+            if o.type == "MESH" and o.data and not any(
+                (o.name == k if name == "revolver" else k in o.name) for k in keep_separate
+            )
+        ]
+        if len(static_meshes) > 1:
+            bpy.ops.object.select_all(action="DESELECT")
+            for o in static_meshes:
+                o.select_set(True)
+            bpy.context.view_layer.objects.active = static_meshes[0]
+            bpy.ops.object.join()
+            merged = bpy.context.active_object
+            merged.name = f"{name}_Mesh"
+            merged.data.validate(verbose=False)
+
     blend_path = os.path.join(SOURCES_DIR, f"{name}.blend")
     glb_path = os.path.join(MODELS_DIR, f"{name}.glb")
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)

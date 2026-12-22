@@ -10,6 +10,9 @@ if (process.platform === 'darwin') {
   app.commandLine.appendSwitch('enable-zero-copy');
   app.commandLine.appendSwitch('use-angle', 'metal');
   app.commandLine.appendSwitch('enable-features', 'Metal,CanvasOopRasterization');
+  app.commandLine.appendSwitch('disable-renderer-backgrounding');
+  app.commandLine.appendSwitch('disable-background-timer-throttling');
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 }
 
 let mainWindow = null;

@@ -275,13 +275,12 @@ export function createRevolverMesh() {
   }
 
   const flashMat = new THREE.MeshBasicMaterial({ color: 0xffe488, transparent: true, opacity: 0 });
-  const flashMesh = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), flashMat);
+  const flashMesh = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), flashMat);
   flashMesh.position.set(0, 0.02, 0.28);
   group.add(flashMesh);
 
-  const flashLight = new THREE.PointLight(0xffaa33, 0, 7);
-  flashLight.position.set(0, 0.02, 0.3);
-  group.add(flashLight);
+  // Use a lightweight intensity proxy instead of spawning 7 permanent PBR PointLights in the scene!
+  const flashLight = { intensity: 0 };
 
   return { group, cylinder, flashMesh, flashMat, flashLight };
 }
@@ -927,7 +926,7 @@ export class CharacterAvatar {
       const card = new THREE.Mesh(cardGeo, backMat);
       card.position.set(offset * 0.04, Math.abs(offset) * -0.006, offset * 0.006);
       card.rotation.z = -offset * 0.16;
-      card.castShadow = true;
+      card.castShadow = false;
       this.opponentCardsGroup.add(card);
     }
   }

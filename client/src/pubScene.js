@@ -2020,23 +2020,23 @@ export class PubScene {
         this.fpsLastSample = now;
         this.callbacks.onFpsUpdate?.(this.currentFps);
 
-        // Adaptive FPS Guard: keep gameplay smoothly >= 30 FPS and push toward stable 60 FPS!
-        if (this.currentFps > 0 && this.currentFps < 34) {
+        // Adaptive FPS Guard: keep gameplay smoothly >= 30 FPS and push toward stable 60 FPS without stutter!
+        if (this.currentFps > 0 && this.currentFps < 30) {
           this.lowFpsStreak += 1;
           this.highFpsStreak = 0;
-          if (this.lowFpsStreak >= 4) {
+          if (this.lowFpsStreak >= 6) {
             this.lowFpsStreak = 0;
             if (this.bloomPass.enabled) {
               this.bloomPass.enabled = false;
-            } else if (this.adaptivePixelScale > 0.72) {
-              this.adaptivePixelScale = Math.max(0.72, Number((this.adaptivePixelScale - 0.12).toFixed(2)));
+            } else if (this.adaptivePixelScale > 0.76) {
+              this.adaptivePixelScale = Math.max(0.76, Number((this.adaptivePixelScale - 0.12).toFixed(2)));
               this.applyEffectivePixelRatio();
             }
           }
         } else if (this.currentFps >= 55 && this.adaptivePixelScale < 1.0) {
           this.highFpsStreak += 1;
           this.lowFpsStreak = 0;
-          if (this.highFpsStreak >= 6) {
+          if (this.highFpsStreak >= 10) {
             this.highFpsStreak = 0;
             this.adaptivePixelScale = Math.min(1.0, Number((this.adaptivePixelScale + 0.12).toFixed(2)));
             this.applyEffectivePixelRatio();

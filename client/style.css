@@ -173,14 +173,12 @@ html, body {
   align-items: center;
   justify-content: center;
   padding: 18px 20px;
-  background: radial-gradient(circle at 50% 24%, rgba(28, 14, 10, 0.36) 0%, rgba(8, 5, 4, 0.72) 100%);
-  backdrop-filter: blur(3px);
+  background: radial-gradient(circle at 50% 24%, rgba(28, 14, 10, 0.44) 0%, rgba(8, 5, 4, 0.80) 100%);
 }
 
 #settings-modal, #qr-modal, #match-over-overlay {
   z-index: 35;
-  background: rgba(6, 4, 3, 0.74);
-  backdrop-filter: blur(8px);
+  background: rgba(6, 4, 3, 0.84);
 }
 
 .prematch-topbar {
@@ -211,7 +209,6 @@ html, body {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 1.8px;
-  backdrop-filter: blur(8px);
 }
 
 .club-dot {
@@ -912,7 +909,6 @@ input[type="text"]:focus {
   background: linear-gradient(180deg, rgba(24, 15, 11, 0.90), rgba(11, 7, 6, 0.90));
   border: 1px solid rgba(218, 167, 84, 0.42);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 232, 180, 0.14);
-  backdrop-filter: blur(8px);
   font-size: 12px;
 }
 
@@ -970,7 +966,6 @@ input[type="text"]:focus {
     0 12px 34px rgba(0, 0, 0, 0.72),
     inset 0 0 0 2px rgba(10, 6, 5, 0.72),
     inset 0 0 0 3px rgba(218, 167, 84, 0.26);
-  backdrop-filter: blur(8px);
 }
 
 .plaque-rivet {
@@ -1037,7 +1032,6 @@ input[type="text"]:focus {
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-  backdrop-filter: blur(8px);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.48);
   transition: border-color 0.15s, background 0.15s, transform 0.12s;
 }
@@ -1090,7 +1084,6 @@ input[type="text"]:focus {
   border: 1px solid rgba(218, 167, 84, 0.30);
   border-radius: 6px;
   padding: 6px 18px;
-  backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   gap: 9px;
@@ -1192,7 +1185,6 @@ input[type="text"]:focus {
   border-radius: 7px;
   padding: 8px 11px;
   font-size: 12px;
-  backdrop-filter: blur(6px);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
 }
 
@@ -1280,9 +1272,8 @@ input[type="text"]:focus {
   gap: 5px;
   padding: 8px 6px;
   border-radius: 9px;
-  background: rgba(14, 9, 7, 0.80);
-  border: 1px solid rgba(218, 167, 84, 0.26);
-  backdrop-filter: blur(6px);
+  background: rgba(14, 9, 7, 0.92);
+  border: 1px solid rgba(218, 167, 84, 0.28);
 }
 
 .emote-title {
@@ -1481,7 +1472,6 @@ input[type="text"]:focus {
   border: 1px solid rgba(224, 169, 88, 0.38);
   border-radius: 10px;
   padding: 6px 12px;
-  backdrop-filter: blur(8px);
 }
 
 .bid-stepper { display: flex; align-items: center; gap: 8px; }
@@ -1788,7 +1778,6 @@ input[type="text"]:focus {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  backdrop-filter: blur(8px);
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72);
 }
 
