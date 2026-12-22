@@ -2973,11 +2973,341 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--gold-brigh
 .turn-indicator:has(.last-play-sub:empty) { gap: 8px; }
 .seat-label-name > span:last-child { max-width: 155px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* ================================================================
+   12-PLAYER GRAND TABLE & PARALLEL MULTI-TABLES (Art Deco 1924)
+   ================================================================ */
+.table-setup-strip {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(218, 167, 84, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.setup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.setup-label {
+  font-family: var(--serif);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: var(--gold);
+  min-width: 72px;
+}
+
+.seg-picker {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.seg-picker.layout-picker {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 5px, 100% calc(100% - 5px), calc(100% - 5px) 100%, 5px 100%, 0 calc(100% - 5px), 0 5px);
+  background: linear-gradient(180deg, #1d120c 0%, #100906 100%);
+  border: 1px solid rgba(218, 167, 84, 0.28);
+  color: var(--muted);
+  padding: 6px 8px;
+  font-family: var(--serif);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, filter 0.14s ease;
+}
+
+.seg-btn:hover {
+  border-color: rgba(243, 204, 122, 0.65);
+  color: var(--text);
+}
+
+.seg-btn.active {
+  background: linear-gradient(180deg, #4f2e12 0%, #261408 100%);
+  border-color: #f3cc7a;
+  color: #fff3d2;
+  box-shadow: inset 0 0 0 2px rgba(10, 6, 4, 0.72);
+}
+
+.seg-btn .inline-ico {
+  width: 13px;
+  height: 13px;
+}
+
+.setup-hint {
+  font-size: 11px;
+  color: rgba(232, 214, 185, 0.76);
+  text-align: center;
+  letter-spacing: 0.3px;
+}
+
+/* Lobby 12-player & multi-table controls */
+.lobby-seats-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.seat-cap-btn.active {
+  background: linear-gradient(180deg, #523013 0%, #271508 100%);
+  border-color: #f3cc7a;
+  color: #fff3d2;
+}
+
+.lobby-players {
+  max-height: 220px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.lobby-players.multi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  max-height: 265px;
+}
+
+.lobby-table-col {
+  background: linear-gradient(180deg, rgba(24, 15, 10, 0.92), rgba(12, 8, 6, 0.95));
+  border: 1px solid rgba(218, 167, 84, 0.30);
+  border-radius: 6px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lobby-table-col.my-table {
+  border-color: #f3cc7a;
+  box-shadow: inset 0 0 0 1px rgba(243, 204, 122, 0.25);
+}
+
+.lobby-table-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(218, 167, 84, 0.20);
+  font-family: var(--serif);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: var(--gold-bright);
+  text-transform: uppercase;
+}
+
+.variant-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 5px;
+  vertical-align: middle;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+/* In-Game Live Parallel Multi-Table Switcher */
+.multi-table-bar {
+  position: absolute;
+  top: 74px;
+  left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 218px;
+  z-index: 12;
+  pointer-events: auto;
+}
+
+.mt-card {
+  position: relative;
+  text-align: left;
+  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px), calc(100% - 7px) 100%, 7px 100%, 0 calc(100% - 7px), 0 7px);
+  background: linear-gradient(135deg, rgba(24, 15, 11, 0.94), rgba(11, 7, 6, 0.95));
+  border: 1px solid rgba(218, 167, 84, 0.32);
+  color: var(--text);
+  padding: 8px 11px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, filter 0.15s ease, transform 0.14s ease;
+}
+
+.mt-card:hover {
+  border-color: #f3cc7a;
+  filter: brightness(1.12);
+  transform: translateX(2px);
+}
+
+.mt-card.viewing {
+  background: linear-gradient(135deg, rgba(64, 38, 16, 0.95), rgba(26, 15, 8, 0.96));
+  border-color: #f6d58a;
+  box-shadow: inset 0 0 0 2px rgba(10, 6, 4, 0.72);
+}
+
+.mt-card.needs-action {
+  border-color: #ef4444;
+  animation: mtPulse 1.1s ease-in-out infinite;
+}
+
+@keyframes mtPulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.26); }
+}
+
+.mt-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: var(--serif);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  color: #f6dba0;
+}
+
+.mt-badge {
+  font-size: 9px;
+  padding: 2px 5px;
+  border: 1px solid rgba(218, 167, 84, 0.45);
+  color: var(--gold-bright);
+  background: rgba(12, 8, 6, 0.8);
+}
+
+.mt-badge.done {
+  border-color: #38c996;
+  color: #7ee8c2;
+}
+
+.mt-meta {
+  margin-top: 3px;
+  font-size: 10.5px;
+  color: var(--muted);
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* Spectator Banner */
+.spectate-banner {
+  position: absolute;
+  top: 116px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px);
+  background: linear-gradient(180deg, rgba(28, 17, 11, 0.96), rgba(14, 9, 6, 0.97));
+  border: 1px solid #d4a14d;
+  color: #f8e4bc;
+  font-family: var(--serif);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  pointer-events: auto;
+}
+
+.spectate-banner.urgent {
+  border-color: #ef4444;
+  background: linear-gradient(180deg, rgba(104, 22, 22, 0.96), rgba(48, 10, 10, 0.97));
+}
+
+/* Scrollable & compact HUD roster for 5-12 players */
+.hud-roster {
+  max-height: calc(100vh - 220px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding-right: 2px;
+}
+
+.hud-roster.compact-roster {
+  gap: 5px;
+  width: 216px;
+}
+
+.hud-roster.compact-roster .roster-item {
+  padding: 5px 9px;
+}
+
+.hud-roster.compact-roster .roster-name {
+  font-size: 12px;
+}
+
+.hud-roster.compact-roster .roster-sub {
+  margin-top: 2px;
+  font-size: 10px;
+}
+
+/* Match-Over Multi-Table Standings */
+.multi-table-standings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+  margin: 14px 0 18px;
+  width: 100%;
+  text-align: left;
+}
+
+.standings-card {
+  background: linear-gradient(180deg, rgba(28, 17, 11, 0.94), rgba(14, 9, 6, 0.96));
+  border: 1px solid rgba(218, 167, 84, 0.35);
+  padding: 10px 12px;
+  border-radius: 6px;
+}
+
+.standings-card.finished {
+  border-color: #f3cc7a;
+}
+
+.standings-head {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--serif);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: var(--gold-bright);
+  margin-bottom: 5px;
+  text-transform: uppercase;
+}
+
+.standings-winner {
+  font-family: var(--serif);
+  font-size: 14px;
+  font-weight: 800;
+  color: #fff3d2;
+}
+
+.standings-sub {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
 @media (max-width: 1050px) {
   .hud-top { top: 9px; left: 10px; right: 10px; gap: 6px; align-items: center; }
   .icon-btn { padding: 7px 9px; font-size: 11px; }
   #btn-hud-settings span { display: none; }
   .hud-roster, .controls-legend { display: none; }
+  .multi-table-bar { top: 64px; left: 10px; width: 175px; }
   .table-card-banner { padding: 7px 24px; }
   #hud-table-card { font-size: 16px; letter-spacing: 1px; }
   .turn-indicator { top: 70px; max-width: 94vw; }

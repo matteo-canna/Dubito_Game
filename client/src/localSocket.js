@@ -1,6 +1,19 @@
 import { io } from 'socket.io-client';
 import { GameRoom, generateRoomCode } from '../../server/gameEngine.js';
-import { EMOTES, GAME_MODES } from '../../shared/constants.js';
+import { EMOTES, GAME_MODES, MAX_PLAYERS, TABLE_LAYOUTS } from '../../shared/constants.js';
+
+const TABLE_SCOPED_EVENTS = new Set([
+  'game:roundStart',
+  'game:cardsPlayed',
+  'game:liarCalled',
+  'game:challenged',
+  'game:roulette',
+  'game:bidPlaced',
+  'game:diceReveal',
+  'game:poison',
+  'player:look',
+  'player:emote'
+]);
 
 function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -90,6 +103,22 @@ class LocalSocketClient {
     }
   }
 
+  _dispatchRoomEvent(room, evName, evData) {
+    if (
+      TABLE_SCOPED_EVENTS.has(evName) &&
+      evData &&
+      typeof evData.tableIndex === 'number' &&
+      room.tables.length > 1
+    ) {
+      const me = room.players.find((p) => p.id === this.id);
+      const viewing = room.spectateMap.has(this.id)
+        ? room.spectateMap.get(this.id)
+        : (me?.tableIndex ?? 0);
+      if (viewing !== evData.tableIndex) return;
+    }
+    this._dispatch(evName, evData);
+  }
+
   emit(event, payload, maybeAck) {
     let data = payload;
     let ack = maybeAck;
@@ -100,7 +129,7 @@ class LocalSocketClient {
 
     switch (event) {
       case 'room:create': {
-        const { playerName, characterId, devilMode, gameMode } = isPlainObject(data) ? data : {};
+        const { playerName, characterId, devilMode, gameMode, maxPlayers, tableLayout } = isPlainObject(data) ? data : {};
         this._leaveCurrentRoom();
         const code = generateRoomCode(this.rooms);
         const room = new GameRoom(
@@ -110,8 +139,9 @@ class LocalSocketClient {
           characterId,
           devilMode,
           () => this._broadcastState(room),
-          (evName, evData) => this._dispatch(evName, evData),
-          gameMode || GAME_MODES.DECK
+          (evName, evData) => this._dispatchRoomEvent(room, evName, evData),
+          gameMode || GAME_MODES.DECK,
+          { maxPlayers: maxPlayers || 4, tableLayout: tableLayout || TABLE_LAYOUTS.SINGLE }
         );
         // Pre-fill 1 bot in GitHub Pages custom room so the player can tweak or start quickly
         room.addBot(this.id);
@@ -123,9 +153,18 @@ class LocalSocketClient {
       }
 
       case 'room:createSolo': {
-        const { playerName, characterId, devilMode, gameMode, botCount = 3 } = isPlainObject(data) ? data : {};
+        const {
+          playerName,
+          characterId,
+          devilMode,
+          gameMode,
+          botCount = 3,
+          maxPlayers,
+          tableLayout = TABLE_LAYOUTS.SINGLE
+        } = isPlainObject(data) ? data : {};
         this._leaveCurrentRoom();
         const code = generateRoomCode(this.rooms);
+        const totalSeats = Math.max(2, Math.min(MAX_PLAYERS, Number(maxPlayers) || (1 + Number(botCount || 3))));
         const room = new GameRoom(
           code,
           this.id,
@@ -133,15 +172,60 @@ class LocalSocketClient {
           characterId,
           devilMode,
           () => this._broadcastState(room),
-          (evName, evData) => this._dispatch(evName, evData),
-          gameMode || GAME_MODES.DECK
+          (evName, evData) => this._dispatchRoomEvent(room, evName, evData),
+          gameMode || GAME_MODES.DECK,
+          { maxPlayers: totalSeats, tableLayout }
         );
-        const totalSeats = Math.max(2, Math.min(4, 1 + Number(botCount || 3)));
         room.fillWithBots(totalSeats);
         this.rooms.set(code, room);
         this.currentRoomCode = code;
         room.startMatch(this.id);
         ack?.({ ok: true, code });
+        return this;
+      }
+
+      case 'room:setMaxPlayers': {
+        const room = this._getRoom();
+        if (!room || !isPlainObject(data)) return ack?.({ ok: false, error: 'Dati non validi.' }), this;
+        const res = room.setMaxPlayers(this.id, data.maxPlayers);
+        if (res.ok) this._broadcastState(room);
+        ack?.(res);
+        return this;
+      }
+
+      case 'room:setTableLayout': {
+        const room = this._getRoom();
+        if (!room || !isPlainObject(data)) return ack?.({ ok: false, error: 'Dati non validi.' }), this;
+        const res = room.setTableLayout(this.id, data.tableLayout);
+        if (res.ok) this._broadcastState(room);
+        ack?.(res);
+        return this;
+      }
+
+      case 'room:moveTable': {
+        const room = this._getRoom();
+        if (!room || !isPlainObject(data)) return ack?.({ ok: false, error: 'Dati non validi.' }), this;
+        const res = room.movePlayerToTable(this.id, data.playerId, data.tableIndex);
+        if (res.ok) this._broadcastState(room);
+        ack?.(res);
+        return this;
+      }
+
+      case 'room:spectateTable': {
+        const room = this._getRoom();
+        if (!room || !isPlainObject(data)) return ack?.({ ok: false, error: 'Dati non validi.' }), this;
+        const res = room.setSpectateTable(this.id, data.tableIndex);
+        if (res.ok) this._broadcastState(room);
+        ack?.(res);
+        return this;
+      }
+
+      case 'room:fillBots': {
+        const room = this._getRoom();
+        if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' }), this;
+        room.fillWithBots(data?.targetCount || room.maxPlayers);
+        this._broadcastState(room);
+        ack?.({ ok: true });
         return this;
       }
 

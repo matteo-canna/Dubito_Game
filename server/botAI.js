@@ -7,6 +7,13 @@ const BOT_PERSONALITIES = {
   toar: { bluffChance: 0.38, callAggression: 0.70, name: 'Toar (Bot)' }
 };
 
+const BOT_VARIANT_NAMES = {
+  scubby: ['Scubby (Bot)', 'Rocco (Bot)', 'Vito (Bot)'],
+  foxy: ['Foxy (Bot)', 'Vera (Bot)', 'Cleo (Bot)'],
+  bristle: ['Bristle (Bot)', 'Bruno (Bot)', 'Gino (Bot)'],
+  toar: ['Toar (Bot)', 'Dante (Bot)', 'Nadia (Bot)']
+};
+
 const TAUNTS_PLAY = [
   'Tutte vere, giuro sul tavolo.',
   'Guarda altrove, non sto bluffando.',
@@ -34,8 +41,18 @@ const TAUNTS_SPOT_ON = [
   'Ho fatto i conti giusti: bevete tutti!'
 ];
 
-export function getBotProfile(characterId) {
-  return BOT_PERSONALITIES[characterId] || { bluffChance: 0.35, callAggression: 0.5, name: 'Bot' };
+export function getBotProfile(characterId, variantIndex = 0) {
+  const base = BOT_PERSONALITIES[characterId] || { bluffChance: 0.35, callAggression: 0.5, name: 'Bot' };
+  const names = BOT_VARIANT_NAMES[characterId];
+  const vIdx = Math.max(0, Number(variantIndex) || 0);
+  const name = names ? names[vIdx % names.length] : base.name;
+  // Slightly vary bluff/aggression across variants so 11 bots feel distinct!
+  const offset = (vIdx - 1) * 0.05;
+  return {
+    bluffChance: Math.max(0.15, Math.min(0.65, base.bluffChance + offset)),
+    callAggression: Math.max(0.25, Math.min(0.85, base.callAggression - offset * 0.6)),
+    name
+  };
 }
 
 export function decideBotMove(room, botPlayer) {
@@ -58,12 +75,16 @@ function decideBotDeckMove(room, botPlayer) {
       (c) => c.type === room.tableCard || c.type === CARD_TYPES.JOKER
     ).length;
 
+    const aliveCount = room.getAlivePlayers().length;
+    const deckCount = Math.max(1, Math.ceil(aliveCount / 4));
+    const maxMatchingPerDeck = 8 * deckCount; // 6 matching + 2 jokers per deck
+
     let suspicion = 0.14;
     if (claimedCount === 2) suspicion += 0.16;
     if (claimedCount === 3) suspicion += 0.38;
-    if (myMatchingCount >= 3) suspicion += 0.18;
-    if (myMatchingCount + claimedCount >= 6) suspicion += 0.28;
-    if (room.tablePileCount >= 6) suspicion += 0.14;
+    if (myMatchingCount >= 3) suspicion += 0.14;
+    if (myMatchingCount + claimedCount >= Math.min(6, Math.ceil(maxMatchingPerDeck * 0.72))) suspicion += 0.26;
+    if (room.tablePileCount >= 6 * deckCount) suspicion += 0.14;
 
     const prevPlayer = room.players.find((p) => p.id === room.lastPlay.playerId);
     if (prevPlayer && prevPlayer.hand.length === 0) suspicion += 0.22;

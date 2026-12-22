@@ -90,10 +90,77 @@ export const CHARACTERS = [
   }
 ];
 
-export const SEAT_RADIUS = 1.72;
-export const SEAT_POSITIONS = [
-  { index: 0, angle: 0, x: 0, z: SEAT_RADIUS, yaw: Math.PI },
-  { index: 1, angle: Math.PI / 2, x: SEAT_RADIUS, z: 0, yaw: -Math.PI / 2 },
-  { index: 2, angle: Math.PI, x: 0, z: -SEAT_RADIUS, yaw: 0 },
-  { index: 3, angle: (3 * Math.PI) / 2, x: -SEAT_RADIUS, z: 0, yaw: Math.PI / 2 }
+export const MAX_PLAYERS = 12;
+export const DEFAULT_MAX_PLAYERS = 4;
+export const MAX_PLAYERS_PER_PARALLEL_TABLE = 4;
+
+export const TABLE_LAYOUTS = {
+  SINGLE: 'SINGLE',
+  MULTI: 'MULTI'
+};
+
+export const CHARACTER_VARIANTS = [
+  {
+    id: 0,
+    label: 'Classico',
+    badgeColor: '#d4a02c',
+    tintHex: null,
+    accentHex: 0xd4a02c
+  },
+  {
+    id: 1,
+    label: 'Cremisi',
+    badgeColor: '#d94848',
+    tintHex: 0x7c1d24,
+    accentHex: 0xe65c5c
+  },
+  {
+    id: 2,
+    label: 'Smeraldo',
+    badgeColor: '#2ea87e',
+    tintHex: 0x164e3e,
+    accentHex: 0x38c996
+  }
 ];
+
+export const SEAT_RADIUS = 1.72;
+
+export function getTableMetrics(seatCount = 4) {
+  const n = Math.max(2, Math.min(MAX_PLAYERS, Number(seatCount) || 4));
+  if (n <= 4) {
+    return {
+      seatCount: n,
+      seatRadius: SEAT_RADIUS,
+      tableScale: 1.0,
+      feltRadius: 1.14,
+      avatarScale: 1.0,
+      cameraDistFactor: 1.0
+    };
+  }
+  const extra = (n - 4) / (MAX_PLAYERS - 4); // 0..1 for 4..12 seats
+  return {
+    seatCount: n,
+    seatRadius: Number((SEAT_RADIUS + extra * 0.96).toFixed(3)), // up to 2.68m for 12 seats
+    tableScale: Number((1.0 + extra * 0.62).toFixed(3)),        // up to 1.62x grand table
+    feltRadius: Number((1.14 * (1.0 + extra * 0.62)).toFixed(3)),
+    avatarScale: n >= 10 ? 0.88 : n >= 7 ? 0.94 : 0.98,
+    cameraDistFactor: Number((1.0 + extra * 0.22).toFixed(3))
+  };
+}
+
+export function getSeatPositions(seatCount = 4) {
+  const count = Math.max(2, Math.min(MAX_PLAYERS, Number(seatCount) || 4));
+  const { seatRadius } = getTableMetrics(count);
+  const seats = [];
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2;
+    const x = Math.abs(Math.sin(angle)) < 1e-12 ? 0 : Math.sin(angle) * seatRadius;
+    const z = Math.abs(Math.cos(angle)) < 1e-12 ? 0 : Math.cos(angle) * seatRadius;
+    let yaw = Math.atan2(-x, -z);
+    if (Math.abs(yaw + Math.PI) < 1e-9) yaw = Math.PI;
+    seats.push({ index: i, angle, x, z, yaw });
+  }
+  return seats;
+}
+
+export const SEAT_POSITIONS = getSeatPositions(4);

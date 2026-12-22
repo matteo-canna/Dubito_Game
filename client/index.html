@@ -125,6 +125,22 @@
         <path d="M12 3.5S6.5 10.2 6.5 14.5a5.5 5.5 0 0 0 11 0C17.5 10.2 12 3.5 12 3.5z"/>
         <path d="M9.8 14.6a2.3 2.3 0 0 0 2.2 2.2"/>
       </symbol>
+      <!-- Multi-Table Icon -->
+      <symbol id="ico-tables" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="7.5" cy="8.5" r="3.5"/>
+        <circle cx="16.5" cy="8.5" r="3.5"/>
+        <circle cx="12" cy="16.5" r="3.5"/>
+      </symbol>
+      <!-- Single Grand Table Icon -->
+      <symbol id="ico-grandtable" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="5.5"/>
+        <circle cx="12" cy="3.5" r="1.2" fill="currentColor" stroke="none"/>
+        <circle cx="19.3" cy="7.8" r="1.2" fill="currentColor" stroke="none"/>
+        <circle cx="19.3" cy="16.2" r="1.2" fill="currentColor" stroke="none"/>
+        <circle cx="12" cy="20.5" r="1.2" fill="currentColor" stroke="none"/>
+        <circle cx="4.7" cy="16.2" r="1.2" fill="currentColor" stroke="none"/>
+        <circle cx="4.7" cy="7.8" r="1.2" fill="currentColor" stroke="none"/>
+      </symbol>
     </defs>
   </svg>
 
@@ -292,8 +308,8 @@
               <span class="menu-shimmer" aria-hidden="true"></span>
               <span class="menu-icon"><svg class="svg-ico"><use href="#ico-revolver"/></svg></span>
               <span class="menu-copy">
-                <strong>GIOCA VS 3 BOT</strong>
-                <small>Partita rapida immediata al tavolo 3D</small>
+                <strong id="btn-play-solo-title">GIOCA VS 3 BOT</strong>
+                <small id="btn-play-solo-sub">Partita rapida immediata al tavolo 3D</small>
               </span>
               <span class="menu-diamond" aria-hidden="true">◆</span>
             </button>
@@ -381,6 +397,31 @@
                 <svg class="svg-ico inline-ico"><use href="#ico-vial"/></svg> <strong>Regola Veleno:</strong> 5 dadi a testa, l'<strong>1 ★</strong> vale come jolly. Alla seconda fiala sei eliminato!
               </p>
             </div>
+
+            <!-- 2-12 Players & Table Layout Selector (Single Grand Table vs Parallel Multi-Tables) -->
+            <div class="table-setup-strip" aria-label="Giocatori e Tavoli">
+              <div class="setup-row">
+                <span class="setup-label">GIOCATORI</span>
+                <div id="entry-seats-picker" class="seg-picker" role="radiogroup" aria-label="Numero giocatori">
+                  <button type="button" class="seg-btn active" data-seats="4">4</button>
+                  <button type="button" class="seg-btn" data-seats="6">6</button>
+                  <button type="button" class="seg-btn" data-seats="8">8</button>
+                  <button type="button" class="seg-btn" data-seats="12">12</button>
+                </div>
+              </div>
+              <div class="setup-row">
+                <span class="setup-label">TAVOLI</span>
+                <div id="entry-layout-picker" class="seg-picker layout-picker" role="radiogroup" aria-label="Disposizione tavoli">
+                  <button type="button" class="seg-btn active" data-layout="SINGLE" title="Tutti seduti allo stesso Gran Tavolo (fino a 12)">
+                    <svg class="svg-ico inline-ico"><use href="#ico-grandtable"/></svg> Tavolo Unico
+                  </button>
+                  <button type="button" class="seg-btn" data-layout="MULTI" title="Divisi su 2–3 tavoli paralleli indipendenti (max 4 per tavolo)">
+                    <svg class="svg-ico inline-ico"><use href="#ico-tables"/></svg> Più Tavoli
+                  </button>
+                </div>
+              </div>
+              <div id="entry-setup-hint" class="setup-hint">Tavolo classico da 4 giocatori • 1 mazzo (20 carte)</div>
+            </div>
           </div>
         </section>
       </div>
@@ -425,10 +466,19 @@
             <div class="section-head">
               <span>GIOCATORI SEDUTI</span>
               <div class="bot-controls-wrap">
-                <button id="btn-lobby-mode-toggle" class="btn-chip hidden">Modalità: 🃏 Carte</button>
-                <span id="lobby-mode-badge" class="badge-host hidden">🃏 CARTE</span>
-                <button id="btn-add-bot" class="btn-chip hidden">+ Aggiungi Bot</button>
-                <button id="btn-remove-bot" class="btn-chip hidden">− Rimuovi Bot</button>
+                <button id="btn-lobby-mode-toggle" class="btn-chip hidden">Modalità: Carte</button>
+                <span id="lobby-mode-badge" class="badge-host hidden">CARTE</span>
+                <button id="btn-lobby-layout-toggle" class="btn-chip hidden">Tavolo Unico</button>
+                <span id="lobby-layout-badge" class="badge-host hidden">TAVOLO UNICO</span>
+                <div id="lobby-seats-wrap" class="lobby-seats-wrap hidden" title="Capienza stanza">
+                  <button type="button" class="btn-chip seat-cap-btn" data-cap="4">4</button>
+                  <button type="button" class="btn-chip seat-cap-btn" data-cap="6">6</button>
+                  <button type="button" class="btn-chip seat-cap-btn" data-cap="8">8</button>
+                  <button type="button" class="btn-chip seat-cap-btn" data-cap="12">12</button>
+                </div>
+                <button id="btn-add-bot" class="btn-chip hidden">+ Bot</button>
+                <button id="btn-fill-bots" class="btn-chip btn-chip-gold hidden">Riempi Bot</button>
+                <button id="btn-remove-bot" class="btn-chip hidden">− Bot</button>
                 <label id="lobby-devil-wrap" class="toggle-row compact hidden">
                   <input id="lobby-devil-toggle" type="checkbox" />
                   <span>Carta del Diavolo</span>
@@ -532,6 +582,15 @@
       <span class="turn-gem"></span>
       <span id="turn-text">In attesa…</span>
       <span id="last-play-text" class="last-play-sub"></span>
+    </div>
+
+    <!-- Multi-Table Live Switcher & Standings (shown when playing across 2-3 parallel tables) -->
+    <div id="multi-table-bar" class="multi-table-bar hidden" aria-label="Tavoli Paralleli"></div>
+
+    <!-- Spectator Banner when watching another parallel table -->
+    <div id="spectate-banner" class="spectate-banner hidden">
+      <span id="spectate-banner-text">STAI OSSERVANDO TAVOLO 2</span>
+      <button id="btn-return-my-table" class="btn-chip btn-chip-gold">TORNA AL TUO TAVOLO</button>
     </div>
 
     <!-- Dramatic Center Announcement -->
@@ -775,10 +834,12 @@
   <!-- MATCH OVER OVERLAY -->
   <div id="match-over-overlay" class="overlay hidden">
     <div class="match-over-card">
-      <div class="brand-badge">PARTITA CONCLUSA</div>
+      <div class="brand-badge" id="match-over-kicker">PARTITA CONCLUSA</div>
       <h2 id="winner-title">SOPRAVVISSUTO</h2>
       <p id="winner-subtitle" class="subtitle"></p>
+      <div id="multi-table-standings" class="multi-table-standings hidden"></div>
       <div class="match-over-actions">
+        <button id="btn-watch-other-tables" class="btn btn-primary hidden">OSSERVA ALTRI TAVOLI</button>
         <button id="btn-rematch" class="btn btn-primary hidden">RIVINCITA</button>
         <button id="btn-back-lobby" class="btn btn-secondary hidden">TORNA IN LOBBY</button>
         <button id="btn-exit-match" class="btn btn-ghost">ESCI</button>

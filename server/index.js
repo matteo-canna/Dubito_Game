@@ -6,7 +6,20 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
 import { GameRoom, generateRoomCode } from './gameEngine.js';
-import { EMOTES, GAME_MODES } from '../shared/constants.js';
+import { EMOTES, GAME_MODES, MAX_PLAYERS, TABLE_LAYOUTS } from '../shared/constants.js';
+
+const TABLE_SCOPED_EVENTS = new Set([
+  'game:roundStart',
+  'game:cardsPlayed',
+  'game:liarCalled',
+  'game:challenged',
+  'game:roulette',
+  'game:bidPlaced',
+  'game:diceReveal',
+  'game:poison',
+  'player:look',
+  'player:emote'
+]);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -82,6 +95,23 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
   }
 
   function broadcastRoomEvent(room, eventName, payload) {
+    if (
+      TABLE_SCOPED_EVENTS.has(eventName) &&
+      payload &&
+      typeof payload.tableIndex === 'number' &&
+      room.tables.length > 1
+    ) {
+      for (const player of room.players) {
+        if (player.isBot) continue;
+        const viewing = room.spectateMap.has(player.id)
+          ? room.spectateMap.get(player.id)
+          : player.tableIndex;
+        if (viewing === payload.tableIndex) {
+          io.to(player.id).emit(eventName, payload);
+        }
+      }
+      return;
+    }
     io.to(room.code).emit(eventName, payload);
   }
 
@@ -118,7 +148,7 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
       if (payload !== undefined && !isPlainObject(payload)) {
         return ack?.({ ok: false, error: 'Dati stanza non validi.' });
       }
-      const { playerName, characterId, devilMode, gameMode } = payload || {};
+      const { playerName, characterId, devilMode, gameMode, maxPlayers, tableLayout } = payload || {};
       leaveCurrentRoom(socket);
       const code = generateRoomCode(rooms);
       const room = new GameRoom(
@@ -129,7 +159,8 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
         devilMode,
         () => broadcastRoomState(room),
         (eventName, data) => broadcastRoomEvent(room, eventName, data),
-        gameMode || GAME_MODES.DECK
+        gameMode || GAME_MODES.DECK,
+        { maxPlayers, tableLayout }
       );
       rooms.set(code, room);
       socketToRoom.set(socket.id, code);
@@ -142,9 +173,18 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
       if (payload !== undefined && !isPlainObject(payload)) {
         return ack?.({ ok: false, error: 'Dati non validi.' });
       }
-      const { playerName, characterId, devilMode, gameMode, botCount = 3 } = payload || {};
+      const {
+        playerName,
+        characterId,
+        devilMode,
+        gameMode,
+        botCount = 3,
+        maxPlayers,
+        tableLayout = TABLE_LAYOUTS.SINGLE
+      } = payload || {};
       leaveCurrentRoom(socket);
       const code = generateRoomCode(rooms);
+      const totalSeats = Math.max(2, Math.min(MAX_PLAYERS, Number(maxPlayers) || (1 + Number(botCount || 3))));
       const room = new GameRoom(
         code,
         socket.id,
@@ -153,15 +193,62 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
         devilMode,
         () => broadcastRoomState(room),
         (eventName, data) => broadcastRoomEvent(room, eventName, data),
-        gameMode || GAME_MODES.DECK
+        gameMode || GAME_MODES.DECK,
+        { maxPlayers: totalSeats, tableLayout }
       );
-      const totalSeats = Math.max(2, Math.min(4, 1 + Number(botCount || 3)));
       room.fillWithBots(totalSeats);
       rooms.set(code, room);
       socketToRoom.set(socket.id, code);
       socket.join(code);
       room.startMatch(socket.id);
       ack?.({ ok: true, code });
+    });
+
+    socket.on('room:setMaxPlayers', (payload, ack) => {
+      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
+      const room = getRoomForSocket(socket.id);
+      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
+      const res = room.setMaxPlayers(socket.id, payload.maxPlayers);
+      if (res.ok) broadcastRoomState(room);
+      ack?.(res);
+    });
+
+    socket.on('room:setTableLayout', (payload, ack) => {
+      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
+      const room = getRoomForSocket(socket.id);
+      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
+      const res = room.setTableLayout(socket.id, payload.tableLayout);
+      if (res.ok) broadcastRoomState(room);
+      ack?.(res);
+    });
+
+    socket.on('room:moveTable', (payload, ack) => {
+      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
+      const room = getRoomForSocket(socket.id);
+      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
+      const res = room.movePlayerToTable(socket.id, payload.playerId, payload.tableIndex);
+      if (res.ok) broadcastRoomState(room);
+      ack?.(res);
+    });
+
+    socket.on('room:spectateTable', (payload, ack) => {
+      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
+      const room = getRoomForSocket(socket.id);
+      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
+      const res = room.setSpectateTable(socket.id, payload.tableIndex);
+      if (res.ok) {
+        io.to(socket.id).emit('room:state', room.getStateForPlayer(socket.id));
+      }
+      ack?.(res);
+    });
+
+    socket.on('room:fillBots', (payload, ack) => {
+      const room = getRoomForSocket(socket.id);
+      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
+      if (room.hostId !== socket.id) return ack?.({ ok: false, error: 'Solo l’host può aggiungere bot.' });
+      room.fillWithBots(payload?.targetCount || room.maxPlayers);
+      broadcastRoomState(room);
+      ack?.({ ok: true });
     });
 
     socket.on('room:addBot', (_data, ack) => {
@@ -287,13 +374,23 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
 
     socket.on('player:look', (payload) => {
       if (!isPlainObject(payload)) return;
-      const code = socketToRoom.get(socket.id);
-      if (!code) return;
-      socket.volatile.to(code).emit('player:look', {
+      const room = getRoomForSocket(socket.id);
+      if (!room) return;
+      const sender = room.players.find((p) => p.id === socket.id);
+      if (!sender) return;
+      const lookPayload = {
         playerId: socket.id,
         yaw: Number(payload.yaw) || 0,
-        pitch: Number(payload.pitch) || 0
-      });
+        pitch: Number(payload.pitch) || 0,
+        tableIndex: sender.tableIndex
+      };
+      for (const p of room.players) {
+        if (p.isBot || p.id === socket.id) continue;
+        const viewing = room.spectateMap.has(p.id) ? room.spectateMap.get(p.id) : p.tableIndex;
+        if (viewing === sender.tableIndex) {
+          io.to(p.id).volatile.emit('player:look', lookPayload);
+        }
+      }
     });
 
     socket.on('player:emote', (payload) => {
@@ -302,10 +399,11 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
       if (!room) return;
       const player = room.players.find((p) => p.id === socket.id);
       if (!player || !player.alive) return;
-      io.to(room.code).emit('player:emote', {
+      broadcastRoomEvent(room, 'player:emote', {
         playerId: socket.id,
         playerName: player.name,
-        emote: payload.emote
+        emote: payload.emote,
+        tableIndex: player.tableIndex
       });
     });
 

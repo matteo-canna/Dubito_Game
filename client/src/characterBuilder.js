@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { CHARACTERS } from '../../shared/constants.js';
+import { CHARACTERS, CHARACTER_VARIANTS } from '../../shared/constants.js';
 import {
   getCardBackTexture,
   createSmokeCloudTexture,
@@ -403,10 +403,12 @@ export function createRevolverMesh() {
   return { group, cylinder, flashMesh, flashMat, flashLight };
 }
 
-export function createFirstPersonHands(characterId) {
+export function createFirstPersonHands(characterId, variantIndex = 0) {
   const spec = CHARACTERS.find((c) => c.id === characterId) || CHARACTERS[0];
+  const variant = CHARACTER_VARIANTS[(Number(variantIndex) || 0) % CHARACTER_VARIANTS.length] || CHARACTER_VARIANTS[0];
   const group = new THREE.Group();
-  const sleeveMat = mat(spec.jacketColor, 0.65, 0.12);
+  const sleeveColor = variant.tintHex ?? spec.jacketColor;
+  const sleeveMat = mat(sleeveColor, 0.65, 0.12);
   const furMat = mat(spec.furColor, 0.84, 0.02);
   const gloveMat = mat(0x111015, 0.48, 0.12);
   const goldMat = mat(0xd8a238, 0.24, 0.94);
@@ -594,9 +596,11 @@ export function createBartender() {
 }
 
 export class CharacterAvatar {
-  constructor(characterId, playerName) {
+  constructor(characterId, playerName, variantIndex = 0) {
     this.characterId = characterId;
     this.playerName = playerName;
+    this.variantIndex = Number(variantIndex) || 0;
+    this.variant = CHARACTER_VARIANTS[this.variantIndex % CHARACTER_VARIANTS.length] || CHARACTER_VARIANTS[0];
     this.spec = CHARACTERS.find((c) => c.id === characterId) || CHARACTERS[0];
     this.rig = SPECIES_RIG[characterId] || SPECIES_RIG.scubby;
 
@@ -910,11 +914,16 @@ export class CharacterAvatar {
       if (jawObj) this.jawSlot.add(jawObj);
       if (leftArmObj) this.leftArmSlot.add(leftArmObj);
       if (rightArmObj) this.rightArmSlot.add(rightArmObj);
+
+      this.applyStyleVariantTint();
       return;
     }
 
     // Minimal placeholder only while .glb is loading
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.18, 0.58, 12), jacketMat || mat(0x181818));
+    const torso = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.2, 0.18, 0.58, 12),
+      this.variant.tintHex ? mat(this.variant.tintHex, 0.62, 0.12) : (jacketMat || mat(0x181818))
+    );
     torso.position.y = 0.32;
     this.torsoSlot.add(torso);
     const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), furMat || mat(0x664433));
@@ -922,6 +931,57 @@ export class CharacterAvatar {
     const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.04, 0.12), snoutMat || mat(0x886644));
     jaw.position.set(0, -0.01, 0.07);
     this.jawSlot.add(jaw);
+  }
+
+  applyStyleVariantTint() {
+    if (!this.variant || this.variantIndex <= 0 || !this.variant.tintHex) return;
+    const tint = new THREE.Color(this.variant.tintHex);
+    const accent = new THREE.Color(this.variant.accentHex);
+
+    const tintSlot = (slot, strength) => {
+      if (!slot) return;
+      slot.traverse((child) => {
+        if (!child.isMesh || !child.material) return;
+        const origMats = Array.isArray(child.material) ? child.material : [child.material];
+        const cloned = origMats.map((m) => {
+          const nm = m.clone();
+          if (nm.color) {
+            nm.color.lerp(tint, strength);
+          }
+          return nm;
+        });
+        child.material = Array.isArray(child.material) ? cloned : cloned[0];
+      });
+    };
+
+    tintSlot(this.torsoSlot, 0.52);
+    tintSlot(this.leftArmSlot, 0.38);
+    tintSlot(this.rightArmSlot, 0.38);
+
+    // Subtle bespoke Art Deco lapel pocket-square / crest pin so variant identity reads clearly across the table
+    const pin = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.024, 0),
+      new THREE.MeshStandardMaterial({
+        color: accent,
+        emissive: accent,
+        emissiveIntensity: 0.45,
+        roughness: 0.22,
+        metalness: 0.85
+      })
+    );
+    pin.position.set(-0.095, this.rig.shoulderY - 0.05, 0.165);
+    pin.scale.set(1.0, 1.35, 0.45);
+    this.torsoSlot.add(pin);
+  }
+
+  setShadowCasting(enabled) {
+    const allow = Boolean(enabled);
+    for (const slot of [this.torsoSlot, this.headSlot]) {
+      if (!slot) continue;
+      slot.traverse((c) => {
+        if (c.isMesh) c.castShadow = allow;
+      });
+    }
   }
 
   mountPubChair() {

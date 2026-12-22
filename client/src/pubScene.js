@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { SEAT_POSITIONS } from '../../shared/constants.js';
+import { SEAT_POSITIONS, getSeatPositions, getTableMetrics } from '../../shared/constants.js';
 import {
   getCardBackTexture,
   getCardFaceTexture,
@@ -293,6 +293,12 @@ export class PubScene {
     this.mode = 'LOBBY';
     this.mySeatIndex = 0;
     this.myCharacterId = 'scubby';
+    this.myVariantIndex = 0;
+    this.tableSeatCount = 4;
+    this.tableMetrics = getTableMetrics(4);
+    this.seatPositions = SEAT_POSITIONS;
+    this.feltTop = null;
+    this.tableContactShadow = null;
     this.camBaseYaw = 0;
     this.dragYawOffset = 0;
     this.dragPitchOffset = 0;
@@ -1562,8 +1568,10 @@ export class PubScene {
     );
     feltTop.position.y = 0.742;
     feltTop.receiveShadow = true;
+    this.feltTop = feltTop;
     this.scene.add(feltTop);
     this.addContactShadow(this.scene, 0, 0.010, 0, 1.32);
+    this.tableContactShadow = this.scene.children[this.scene.children.length - 1];
 
     // Fallback rim until Blender poker_table.glb swaps in via populateEnvironmentProps()
     const fallbackRim = new THREE.Mesh(
@@ -1711,23 +1719,49 @@ export class PubScene {
     this.toggleCardSelectionById(item.card.id);
   }
 
-  setMode(mode, mySeatIndex = 0, myCharacterId = 'scubby', gameMode = 'DECK') {
+  getSeatPos(seatIndex) {
+    return this.seatPositions[seatIndex] || this.seatPositions[0] || SEAT_POSITIONS[0];
+  }
+
+  setTableSeatCount(seatCount = 4) {
+    const count = Math.max(2, Math.min(12, Number(seatCount) || 4));
+    if (count === this.tableSeatCount) return;
+    this.tableSeatCount = count;
+    this.tableMetrics = getTableMetrics(count);
+    this.seatPositions = getSeatPositions(count);
+
+    const sc = this.tableMetrics.tableScale;
+    if (this.feltTop) this.feltTop.scale.set(sc, 1, sc);
+    if (this.pokerTableSlot) this.pokerTableSlot.scale.set(sc, 1, sc);
+    if (this.tableContactShadow) this.tableContactShadow.scale.set(sc, sc, 1);
+    if (this.lampLight) {
+      this.lampLight.angle = count > 4 ? 0.96 : 0.78;
+    }
+    this.handSignature = '';
+  }
+
+  setMode(mode, mySeatIndex = 0, myCharacterId = 'scubby', gameMode = 'DECK', tableSeatCount = 4, myVariantIndex = 0) {
+    this.setTableSeatCount(tableSeatCount);
     const modeChanged = this.mode !== mode || this.mySeatIndex !== mySeatIndex;
     this.mode = mode;
     this.gameMode = gameMode === 'DICE' ? 'DICE' : 'DECK';
     this.mySeatIndex = mySeatIndex;
-    const seat = SEAT_POSITIONS[mySeatIndex] || SEAT_POSITIONS[0];
+    const seat = this.getSeatPos(mySeatIndex);
     this.camBaseYaw = Math.atan2(seat.x, seat.z);
 
-    if (myCharacterId && myCharacterId !== this.myCharacterId) {
-      this.myCharacterId = myCharacterId;
+    if (
+      (myCharacterId && myCharacterId !== this.myCharacterId) ||
+      myVariantIndex !== this.myVariantIndex
+    ) {
+      this.myCharacterId = myCharacterId || this.myCharacterId;
+      this.myVariantIndex = Number(myVariantIndex) || 0;
       if (this.fpHandsMesh) {
         this.handGroup.remove(this.fpHandsMesh);
         this.fpHandsMesh = null;
       }
     }
 
-    if (mode === 'LOBBY') {
+    if (mode === 'LOBBY' || mode === 'SPECTATE') {
       this.focusOverride = null;
       this.targetFov = this.baseFov;
       this.fpRevolver.group.visible = false;
@@ -1735,10 +1769,10 @@ export class PubScene {
       this.myDiceGroup.visible = false;
       if (this.fpHandsMesh) this.fpHandsMesh.visible = false;
       this.clearHand();
-      this.clearPile();
+      if (mode === 'LOBBY') this.clearPile();
     } else {
       if (!this.fpHandsMesh) {
-        this.fpHandsMesh = createFirstPersonHands(this.myCharacterId);
+        this.fpHandsMesh = createFirstPersonHands(this.myCharacterId, this.myVariantIndex);
         this.handGroup.add(this.fpHandsMesh);
       }
       this.fpHandsMesh.visible = this.gameMode === 'DECK';
@@ -1763,7 +1797,9 @@ export class PubScene {
     if (!this.canSelectCards) this.hoveredCardId = null;
   }
 
-  syncPlayers(players, yourId) {
+  syncPlayers(players, yourId, tableSeatCount = null) {
+    const slotCount = tableSeatCount || (players.length > 4 ? players.length : 4);
+    this.setTableSeatCount(slotCount);
     const activeIds = new Set(players.map((p) => p.id));
 
     for (const [id, entry] of this.avatars.entries()) {
@@ -1773,15 +1809,20 @@ export class PubScene {
       }
     }
 
+    const allowCharShadows = players.length <= 6;
+    const avScale = this.tableMetrics.avatarScale;
+
     for (const p of players) {
-      const seat = SEAT_POSITIONS[p.seatIndex] || SEAT_POSITIONS[0];
+      const seat = this.getSeatPos(p.seatIndex);
+      const variantIdx = Number(p.variantIndex) || 0;
       let entry = this.avatars.get(p.id);
 
-      if (!entry || entry.avatar.characterId !== p.characterId) {
+      if (!entry || entry.avatar.characterId !== p.characterId || entry.avatar.variantIndex !== variantIdx) {
         if (entry) this.scene.remove(entry.avatar.root);
-        const avatar = new CharacterAvatar(p.characterId, p.name);
+        const avatar = new CharacterAvatar(p.characterId, p.name, variantIdx);
         avatar.root.position.set(seat.x, 0, seat.z);
         avatar.root.rotation.y = seat.yaw;
+        avatar.root.scale.setScalar(avScale);
         this.scene.add(avatar.root);
         entry = { avatar, seatIndex: p.seatIndex, player: p };
         this.avatars.set(p.id, entry);
@@ -1791,10 +1832,12 @@ export class PubScene {
       entry.seatIndex = p.seatIndex;
       entry.avatar.root.position.set(seat.x, 0, seat.z);
       entry.avatar.root.rotation.y = seat.yaw;
+      entry.avatar.root.scale.setScalar(avScale);
+      entry.avatar.setShadowCasting(allowCharShadows);
       entry.avatar.root.visible = !(this.mode === 'SEATED' && p.id === yourId);
       entry.avatar.setAlive(p.alive);
       entry.avatar.setGameMode(this.gameMode, p.poisonDrunk || 0);
-      entry.avatar.setCardCount(this.mode === 'SEATED' && this.gameMode === 'DECK' ? p.cardCount : 0);
+      entry.avatar.setCardCount(this.mode !== 'LOBBY' && this.gameMode === 'DECK' ? p.cardCount : 0);
 
       if (p.id === yourId) {
         this.myPoisonVials.forEach((v, idx) => {
@@ -1851,7 +1894,7 @@ export class PubScene {
         if (entry) entry.avatar.setRevealedDice(diceList, targetFace);
       }
     }
-    const seat = SEAT_POSITIONS[this.mySeatIndex] || SEAT_POSITIONS[0];
+    const seat = this.getSeatPos(this.mySeatIndex);
     this.targetFov = 52;
     this.focusOverride = {
       targetPos: new THREE.Vector3(seat.x * 0.72, 1.72, seat.z * 0.72),
@@ -1862,10 +1905,10 @@ export class PubScene {
 
   animatePoison(targetId, seatIndex, fatal, onDrink) {
     const entry = this.avatars.get(targetId);
-    const seat = SEAT_POSITIONS[seatIndex] || SEAT_POSITIONS[0];
+    const seat = this.getSeatPos(seatIndex);
     this.targetFov = 48;
 
-    if (seatIndex === this.mySeatIndex) {
+    if (this.mode === 'SEATED' && seatIndex === this.mySeatIndex) {
       this.fpPoisonVial.visible = true;
       this.fpPoisonVial.position.set(0.24, -0.26, -0.42);
       this.fpPoisonAnim = { elapsed: 0, fatal: Boolean(fatal), drank: false, onDrink };
@@ -1937,7 +1980,7 @@ export class PubScene {
     for (const item of this.handMeshes) this.handGroup.remove(item.mesh);
     this.handMeshes = [];
 
-    const seat = SEAT_POSITIONS[mySeatIndex] || SEAT_POSITIONS[0];
+    const seat = this.getSeatPos(mySeatIndex);
     this.handGroup.position.set(seat.x, 0, seat.z);
     this.handGroup.rotation.y = seat.yaw;
 
@@ -1980,7 +2023,7 @@ export class PubScene {
     const entry = this.avatars.get(playerId);
     if (entry) entry.avatar.triggerCardThrow();
 
-    const seat = SEAT_POSITIONS[seatIndex] || SEAT_POSITIONS[0];
+    const seat = this.getSeatPos(seatIndex);
     const start = new THREE.Vector3(seat.x * 0.68, 1.08, seat.z * 0.68);
 
     for (let i = 0; i < count; i++) {
@@ -2011,7 +2054,7 @@ export class PubScene {
     this.clearPile();
     const count = cards.length;
     const spacing = 0.25;
-    const seat = SEAT_POSITIONS[this.mySeatIndex] || SEAT_POSITIONS[0];
+    const seat = this.getSeatPos(this.mySeatIndex);
     const angleToSeat = Math.atan2(seat.x, seat.z);
 
     cards.forEach((card, i) => {
@@ -2043,10 +2086,10 @@ export class PubScene {
 
   animateRoulette(targetId, seatIndex, fired, onTriggerPull) {
     const entry = this.avatars.get(targetId);
-    const seat = SEAT_POSITIONS[seatIndex] || SEAT_POSITIONS[0];
+    const seat = this.getSeatPos(seatIndex);
     this.targetFov = 48;
 
-    if (seatIndex === this.mySeatIndex) {
+    if (this.mode === 'SEATED' && seatIndex === this.mySeatIndex) {
       this.fpRevolver.group.visible = true;
       this.fpRevolver.group.position.set(0.28, -0.24, -0.45);
       this.fpRevolver.group.rotation.set(0.2, -1.1, 0.1);
@@ -2355,11 +2398,20 @@ export class PubScene {
       }
 
       // Camera & subtle first-person chest breathing
-      if (this.mode === 'LOBBY') {
-        const orbitAngle = elapsed * 0.15;
-        this.camera.position.set(Math.sin(orbitAngle) * 3.6, 2.05, Math.cos(orbitAngle) * 3.6);
-        this.camera.lookAt(0, 0.95, 0);
-        this.targetFov = this.baseFov;
+      if (this.mode === 'LOBBY' || this.mode === 'SPECTATE') {
+        const orbitAngle = elapsed * (this.mode === 'SPECTATE' ? 0.22 : 0.15);
+        const dist = (this.mode === 'SPECTATE' ? 3.25 : 3.6) * (this.tableMetrics?.cameraDistFactor || 1.0);
+        const camY = this.mode === 'SPECTATE' ? 2.25 : 2.05 * (this.tableMetrics?.cameraDistFactor || 1.0);
+        if (this.focusOverride && now < this.focusOverride.until) {
+          this.camera.position.lerp(this.focusOverride.targetPos, Math.min(1, dt * 5.5));
+          this.camera.lookAt(this.focusOverride.lookAt);
+        } else {
+          this.focusOverride = null;
+          this.tmpTargetPos.set(Math.sin(orbitAngle) * dist, camY, Math.cos(orbitAngle) * dist);
+          this.camera.position.lerp(this.tmpTargetPos, Math.min(1, dt * 4.5));
+          this.camera.lookAt(0, 0.98, 0);
+          this.targetFov = this.baseFov;
+        }
       } else {
         if (this.focusOverride && now < this.focusOverride.until) {
           this.camera.position.lerp(this.focusOverride.targetPos, Math.min(1, dt * 5.5));
@@ -2369,7 +2421,7 @@ export class PubScene {
             this.focusOverride = null;
             this.targetFov = this.baseFov;
           }
-          const seat = SEAT_POSITIONS[this.mySeatIndex] || SEAT_POSITIONS[0];
+          const seat = this.getSeatPos(this.mySeatIndex);
           const camBreath = Math.sin(elapsed * 1.65) * 0.008;
           this.tmpTargetPos.set(seat.x, 1.52 + camBreath, seat.z);
           this.camera.position.lerp(this.tmpTargetPos, Math.min(1, dt * 8));
