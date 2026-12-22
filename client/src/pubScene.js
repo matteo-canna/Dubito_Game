@@ -336,6 +336,11 @@ export class PubScene {
     this.scene.add(this.tablePropsGroup);
     this.envPropsGroup = new THREE.Group();
     this.scene.add(this.envPropsGroup);
+    this.pokerTableSlot = new THREE.Group();
+    this.scene.add(this.pokerTableSlot);
+    this.legacyBarGroup = null;
+    this.legacyDoorGroup = null;
+    this.legacyPoolLamp = null;
     this.lampShadeSlot = new THREE.Group();
     this.contactShadowTex = createContactShadowTexture();
 
@@ -759,6 +764,71 @@ export class PubScene {
         this.envPropsGroup.add(flamp);
       }
     }
+
+    // 19. Sculpted Blender Main Poker Table (swaps out procedural rim & claw-foot base cleanly while preserving Dubito! felt!)
+    const glbTable = cloneBlenderProp('poker_table');
+    if (glbTable) {
+      glbTable.traverse((c) => {
+        if (c.isMesh && c.name === 'FeltSurface') c.visible = false;
+      });
+      while (this.pokerTableSlot.children.length) this.pokerTableSlot.remove(this.pokerTableSlot.children[0]);
+      this.pokerTableSlot.add(glbTable);
+    }
+
+    // 20. Sculpted Blender Back Bar Counter + Pilasters + Brass Footrail + Hanging Stemware Rack!
+    const glbBar = cloneBlenderProp('speakeasy_bar_counter');
+    if (glbBar) {
+      if (this.legacyBarGroup) this.legacyBarGroup.visible = false;
+      glbBar.position.set(0, 0, -5.05);
+      this.envPropsGroup.add(glbBar);
+    }
+
+    // 21. Sculpted Blender Vintage Brass & Walnut Ceiling Fan (replaces box blades!)
+    const glbFan = cloneBlenderProp('ceiling_fan_noir');
+    if (glbFan && this.ceilingFan) {
+      while (this.ceilingFan.children.length) this.ceilingFan.remove(this.ceilingFan.children[0]);
+      this.ceilingFan.position.set(0, 5.20, -3.5);
+      this.ceilingFan.add(glbFan);
+    }
+
+    // 22. Sculpted Blender Reinforced Speakeasy Door with iron hinges, brass peephole & knocker!
+    const glbDoor = cloneBlenderProp('speakeasy_door');
+    if (glbDoor) {
+      if (this.legacyDoorGroup) this.legacyDoorGroup.visible = false;
+      glbDoor.position.set(-2.55, 0, 6.32);
+      glbDoor.rotation.y = Math.PI;
+      this.envPropsGroup.add(glbDoor);
+    }
+
+    // 23. Sculpted Blender 3-Shade Green Enamel Billiard Pendant Lamp above the Pool Table!
+    const glbBilLamp = cloneBlenderProp('billiard_lamp');
+    if (glbBilLamp) {
+      if (this.legacyPoolLamp) this.legacyPoolLamp.visible = false;
+      glbBilLamp.position.set(2.25, 2.58, 4.45);
+      this.envPropsGroup.add(glbBilLamp);
+    }
+
+    // 24. Art Deco Whiskey Display Cabinet with crystal decanters & stacked glasses
+    const glbCab = cloneBlenderProp('whiskey_cabinet');
+    if (glbCab) {
+      glbCab.position.set(-0.35, 0, 5.95);
+      glbCab.rotation.y = Math.PI;
+      this.envPropsGroup.add(glbCab);
+    }
+
+    // 25. Bronze Stag Trophy Plaque mounted on carved wooden shield on the right/left brick walls!
+    const stag1 = cloneBlenderProp('trophy_stag_head');
+    if (stag1) {
+      stag1.position.set(6.30, 3.22, 1.35);
+      stag1.rotation.y = -Math.PI / 2;
+      this.envPropsGroup.add(stag1);
+    }
+    const stag2 = cloneBlenderProp('trophy_stag_head');
+    if (stag2) {
+      stag2.position.set(-6.30, 3.22, -4.35);
+      stag2.rotation.y = Math.PI / 2;
+      this.envPropsGroup.add(stag2);
+    }
   }
 
   buildPubEnvironment() {
@@ -1022,7 +1092,10 @@ export class PubScene {
       this.scene.add(pipeV);
     }
 
-    // Overhead wrought-iron & mahogany stemware rack hanging above the back-bar counter!
+    // Overhead wrought-iron & mahogany stemware rack + Bar counter fallback (replaced cleanly by Blender speakeasy_bar_counter.glb!)
+    this.legacyBarGroup = new THREE.Group();
+    this.scene.add(this.legacyBarGroup);
+
     const rackGroup = new THREE.Group();
     rackGroup.position.set(0, 3.35, -5.02);
     rackGroup.add(new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.06, 0.72), darkWalnutMat));
@@ -1041,7 +1114,7 @@ export class PubScene {
       stem.position.set(gx, -0.06, 0.08);
       rackGroup.add(stem);
     }
-    this.scene.add(rackGroup);
+    this.legacyBarGroup.add(rackGroup);
 
     [
       { pos: [-6.30, 2.55, -2.75], rotY: Math.PI / 2, idx: 0 },
@@ -1113,22 +1186,22 @@ export class PubScene {
     const barTopMat = new THREE.MeshStandardMaterial({ color: 0x221008, roughness: 0.24, metalness: 0.18 });
     const counter = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.08, 0.86), barWood);
     counter.position.set(0, 0.54, -5.05);
-    this.scene.add(counter);
+    this.legacyBarGroup.add(counter);
 
     const counterTop = new THREE.Mesh(new THREE.BoxGeometry(6.65, 0.07, 1.04), barTopMat);
     counterTop.position.set(0, 1.11, -5.02);
-    this.scene.add(counterTop);
+    this.legacyBarGroup.add(counterTop);
 
     // Molded front bar panels + gleaming brass footrail
     for (let bx = -2.4; bx <= 2.4; bx += 1.2) {
       const fPanel = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.72, 0.04), darkWalnutMat);
       fPanel.position.set(bx, 0.56, -4.60);
-      this.scene.add(fPanel);
+      this.legacyBarGroup.add(fPanel);
     }
     const footRail = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 6.2, 10), brassDecorMat);
     footRail.rotation.z = Math.PI / 2;
     footRail.position.set(0, 0.18, -4.45);
-    this.scene.add(footRail);
+    this.legacyBarGroup.add(footRail);
 
     // Ornate Back-Bar Hutch + Framed Smudged Antique Mirror + Warm Backlit Bottle Strips
     const mirrorFrame = new THREE.Mesh(new THREE.BoxGeometry(5.5, 2.05, 0.10), darkWalnutMat);
@@ -1204,9 +1277,10 @@ export class PubScene {
       pbulb.position.set(px, -0.10, 0);
       poolLampGroup.add(pbulb);
     }
+    this.legacyPoolLamp = poolLampGroup;
     this.scene.add(poolLampGroup);
 
-    // Heavy Reinforced Speakeasy Door on the rear wall with iron straps & sliding brass peephole!
+    // Heavy Reinforced Speakeasy Door on the rear wall (swaps cleanly to Blender speakeasy_door.glb!)
     const doorGroup = new THREE.Group();
     doorGroup.position.set(-2.55, 0, 6.28);
     doorGroup.rotation.y = Math.PI;
@@ -1227,6 +1301,7 @@ export class PubScene {
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), brassDecorMat);
     knob.position.set(0.44, 1.05, 0.11);
     doorGroup.add(knob);
+    this.legacyDoorGroup = doorGroup;
     this.scene.add(doorGroup);
 
     // Living Bartender behind the bar!
@@ -1259,8 +1334,7 @@ export class PubScene {
     }
     this.scene.add(this.ceilingFan);
 
-    // 8. BESPOKE CLANDESTINE SPEAKEASY POKER TABLE (Carved Mahogany Rim + Flush Brass Inlay + Low-Profile Padded Rail!)
-    const tableGroup = new THREE.Group();
+    // 8. BESPOKE CLANDESTINE SPEAKEASY POKER TABLE (Dubito! PBR Felt + Blender sculpted poker_table.glb!)
     const feltTop = new THREE.Mesh(
       new THREE.CylinderGeometry(1.14, 1.14, 0.036, 56),
       new THREE.MeshStandardMaterial({
@@ -1274,113 +1348,18 @@ export class PubScene {
     );
     feltTop.position.y = 0.742;
     feltTop.receiveShadow = true;
-    tableGroup.add(feltTop);
+    this.scene.add(feltTop);
+    this.addContactShadow(this.scene, 0, 0.010, 0, 1.32);
 
-    // Thin inlaid brushed-brass ring framing the playing felt cleanly
-    const innerBrassInlay = new THREE.Mesh(
-      new THREE.TorusGeometry(1.144, 0.0085, 8, 60),
-      brassDecorMat
+    // Fallback rim until Blender poker_table.glb swaps in via populateEnvironmentProps()
+    const fallbackRim = new THREE.Mesh(
+      new THREE.TorusGeometry(1.24, 0.06, 12, 48),
+      new THREE.MeshStandardMaterial({ color: 0x3b1f12, roughness: 0.45 })
     );
-    innerBrassInlay.rotation.x = Math.PI / 2;
-    innerBrassInlay.position.y = 0.761;
-    tableGroup.add(innerBrassInlay);
+    fallbackRim.rotation.x = Math.PI / 2;
+    fallbackRim.position.y = 0.745;
+    this.pokerTableSlot.add(fallbackRim);
 
-    // Sleek low-profile dark charcoal-espresso padded armrest (LatheGeometry — flat & ergonomic, NOT a bulky donut!)
-    const padProfile = [
-      new THREE.Vector2(1.148, 0.758),
-      new THREE.Vector2(1.158, 0.780),
-      new THREE.Vector2(1.195, 0.788),
-      new THREE.Vector2(1.232, 0.782),
-      new THREE.Vector2(1.246, 0.762),
-      new THREE.Vector2(1.242, 0.742)
-    ];
-    const paddedRail = new THREE.Mesh(
-      new THREE.LatheGeometry(padProfile, 56),
-      new THREE.MeshStandardMaterial({
-        map: leatherMaps.map,
-        normalMap: leatherMaps.normalMap,
-        normalScale: new THREE.Vector2(0.55, 0.55),
-        roughnessMap: leatherMaps.roughnessMap,
-        color: 0x3a2824,
-        roughness: 0.52,
-        metalness: 0.08
-      })
-    );
-    paddedRail.castShadow = true;
-    paddedRail.receiveShadow = true;
-    tableGroup.add(paddedRail);
-
-    // Carved dark mahogany outer lip & decorative wooden skirt molding (LatheGeometry — 1 draw call!)
-    const rimProfile = [
-      new THREE.Vector2(1.244, 0.764),
-      new THREE.Vector2(1.268, 0.774),
-      new THREE.Vector2(1.318, 0.774),
-      new THREE.Vector2(1.342, 0.758),
-      new THREE.Vector2(1.346, 0.720),
-      new THREE.Vector2(1.326, 0.702),
-      new THREE.Vector2(1.312, 0.670),
-      new THREE.Vector2(1.245, 0.665),
-      new THREE.Vector2(1.140, 0.678)
-    ];
-    const mahoganyRim = new THREE.Mesh(
-      new THREE.LatheGeometry(rimProfile, 56),
-      new THREE.MeshStandardMaterial({
-        map: woodMaps.map,
-        normalMap: woodMaps.normalMap,
-        normalScale: new THREE.Vector2(0.65, 0.65),
-        color: 0x5c3420,
-        roughness: 0.36,
-        metalness: 0.12
-      })
-    );
-    mahoganyRim.castShadow = true;
-    mahoganyRim.receiveShadow = true;
-    tableGroup.add(mahoganyRim);
-
-    // Crisp outer brass trim band hugging the carved mahogany apron
-    const outerBrassTrim = new THREE.Mesh(
-      new THREE.TorusGeometry(1.344, 0.008, 8, 60),
-      brassDecorMat
-    );
-    outerBrassTrim.rotation.x = Math.PI / 2;
-    outerBrassTrim.position.y = 0.736;
-    tableGroup.add(outerBrassTrim);
-
-    // 4 Subtle engraved brass seat-edge nameplates inlaid into the mahogany rim
-    for (let s = 0; s < 4; s++) {
-      const ang = (s * Math.PI) / 2;
-      const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.006, 0.036), brassDecorMat);
-      plaque.position.set(Math.sin(ang) * 1.292, 0.775, Math.cos(ang) * 1.292);
-      plaque.rotation.y = ang;
-      tableGroup.add(plaque);
-    }
-
-    // Turned heavy mahogany pedestal base + 4 arched claw feet
-    const baseProfile = [
-      new THREE.Vector2(0.24, 0.67),
-      new THREE.Vector2(0.16, 0.56),
-      new THREE.Vector2(0.22, 0.42),
-      new THREE.Vector2(0.17, 0.24),
-      new THREE.Vector2(0.28, 0.11),
-      new THREE.Vector2(0.32, 0.02)
-    ];
-    const tableBase = new THREE.Mesh(
-      new THREE.LatheGeometry(baseProfile, 24),
-      new THREE.MeshStandardMaterial({ color: 0x24120a, roughness: 0.55, metalness: 0.08 })
-    );
-    tableBase.castShadow = true;
-    tableGroup.add(tableBase);
-    for (let f = 0; f < 4; f++) {
-      const ang = (f * Math.PI) / 2 + Math.PI / 4;
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.10, 0.52), darkWalnutMat);
-      foot.position.set(Math.sin(ang) * 0.36, 0.06, Math.cos(ang) * 0.36);
-      foot.rotation.y = ang;
-      foot.rotation.x = 0.14;
-      tableGroup.add(foot);
-    }
-    this.addContactShadow(tableGroup, 0, 0.010, 0, 1.32);
-
-    this.scene.add(tableGroup);
     this.populateTableProps();
 
     // 9. SOFT VOLUMETRIC BILLBOARD SMOKE CLOUDS

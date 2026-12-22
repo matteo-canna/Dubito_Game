@@ -107,7 +107,14 @@ export async function preloadBlenderProps() {
     'pool_table',
     'wine_rack',
     'vintage_slot_machine',
-    'floor_lamp_noir'
+    'floor_lamp_noir',
+    'poker_table',
+    'speakeasy_bar_counter',
+    'ceiling_fan_noir',
+    'speakeasy_door',
+    'billiard_lamp',
+    'whiskey_cabinet',
+    'trophy_stag_head'
   ];
 
   const noShadowModels = new Set([
@@ -117,7 +124,9 @@ export async function preloadBlenderProps() {
     'vintage_gramophone', 'wall_clock', 'coat_rack',
     'speakeasy_booth', 'wall_shelf_decor', 'poker_chest',
     'bartender_noir', 'patron_noir', 'pool_table',
-    'wine_rack', 'vintage_slot_machine', 'floor_lamp_noir'
+    'wine_rack', 'vintage_slot_machine', 'floor_lamp_noir',
+    'speakeasy_bar_counter', 'ceiling_fan_noir', 'speakeasy_door',
+    'billiard_lamp', 'whiskey_cabinet', 'trophy_stag_head'
   ]);
 
   await Promise.all(

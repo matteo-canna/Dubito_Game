@@ -111,7 +111,7 @@ def add_tube_curve(points_radii, name, material, res_u=10, bevel_res=5, fill_cap
     return mesh_obj
 
 
-def add_lathe_mesh(profile_rz, name, material, segs=22):
+def add_lathe_mesh(profile_rz, name, material, segs=22, cap=True):
     """Creates a clean revolved mesh from a list of (radius, z) points (turned wood, barrels, vases!)."""
     verts = []
     faces = []
@@ -128,14 +128,14 @@ def add_lathe_mesh(profile_rz, name, material, segs=22):
             ni = (i + 1) % segs
             faces.append((base0 + i, base0 + ni, base1 + ni, base1 + i))
 
-    # Cap bottom & top if open
-    if profile_rz[0][0] > 0.001:
+    # Cap bottom & top if open (skip for hollow rings like table rails!)
+    if cap and profile_rz[0][0] > 0.001:
         c_bot = len(verts)
         verts.append((0.0, 0.0, profile_rz[0][1]))
         for i in range(segs):
             ni = (i + 1) % segs
             faces.append((c_bot, ni, i))
-    if profile_rz[-1][0] > 0.001:
+    if cap and profile_rz[-1][0] > 0.001:
         c_top = len(verts)
         verts.append((0.0, 0.0, profile_rz[-1][1]))
         base_last = (rings - 1) * segs
@@ -1242,8 +1242,15 @@ def build_wine_rack():
             bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.017, depth=0.09, location=(bx, -0.15, tz), rotation=(math.pi / 2, 0, 0))
             bpy.context.active_object.data.materials.append(cork)
 
-    # Top wrought-iron decorative crest
-    bpy.ops.mesh.primitive_torus_add(major_segments=18, minor_segments=6, major_radius=0.32, minor_radius=0.014, location=(0, 0, 1.84), rotation=(math.pi / 2, 0, 0))
+    # Top wrought-iron arched scroll crest anchored cleanly onto the top shelf
+    add_tube_curve([
+        (-0.44, 0, 1.80, 0.014),
+        (-0.26, 0, 1.94, 0.015),
+        (0.0, 0, 1.99, 0.017),
+        (0.26, 0, 1.94, 0.015),
+        (0.44, 0, 1.80, 0.014),
+    ], "WineCrestArch", iron, res_u=12, bevel_res=5)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.012, depth=0.18, location=(0, 0, 1.89))
     bpy.context.active_object.data.materials.append(iron)
 
     export_asset("wine_rack")
@@ -1336,6 +1343,388 @@ def build_floor_lamp_noir():
     export_asset("floor_lamp_noir")
 
 
+# 21. BESPOKE BLENDER SPEAKEASY POKER TABLE (Carved Mahogany Rim, Low-Profile Padded Rail, Brass Inlays & 4 Curved Claw-Foot Legs!)
+def build_poker_table():
+    clear_scene()
+    mahogany = make_pbr_mat("TableMahogany", (0.24, 0.11, 0.055), roughness=0.36, metallic=0.12)
+    dark_wood = make_pbr_mat("TableDarkWalnut", (0.14, 0.07, 0.038), roughness=0.48, metallic=0.08)
+    leather = make_pbr_mat("TablePaddedLeather", (0.16, 0.09, 0.08), roughness=0.46, metallic=0.08)
+    brass = make_pbr_mat("TableBrass", (0.84, 0.64, 0.22), roughness=0.22, metallic=0.95)
+    felt = make_pbr_mat("FeltSurfaceMat", (0.08, 0.24, 0.15), roughness=0.92, metallic=0.02)
+
+    # Playing felt bed named "FeltSurface" so Three.js binds the PBR Dubito! felt texture directly onto it!
+    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=1.14, depth=0.036, location=(0, 0, 0.742))
+    felt_obj = bpy.context.active_object
+    felt_obj.name = "FeltSurface"
+    felt_obj.data.materials.append(felt)
+    shade_smooth(felt_obj)
+
+    # Brushed brass inner inlay ring framing the felt
+    bpy.ops.mesh.primitive_torus_add(major_segments=48, minor_segments=8, major_radius=1.144, minor_radius=0.0085, location=(0, 0, 0.761))
+    bpy.context.active_object.data.materials.append(brass)
+
+    # Low-profile ergonomic padded leather rail (hollow ring — cap=False so Dubito! felt shines cleanly!)
+    add_lathe_mesh([
+        (1.148, 0.758),
+        (1.158, 0.780),
+        (1.196, 0.788),
+        (1.232, 0.782),
+        (1.246, 0.762),
+        (1.242, 0.742),
+    ], "PaddedRail", leather, segs=48, cap=False)
+
+    # Carved mahogany outer lip + ornate fluted skirt apron (hollow ring — cap=False!)
+    add_lathe_mesh([
+        (1.244, 0.764),
+        (1.268, 0.774),
+        (1.318, 0.774),
+        (1.344, 0.758),
+        (1.348, 0.720),
+        (1.326, 0.702),
+        (1.312, 0.668),
+        (1.245, 0.662),
+        (1.140, 0.676),
+    ], "MahoganyRim", mahogany, segs=48, cap=False)
+
+    # Outer brass molding ring + 4 recessed brass player plaques + 4 recessed corner cupholders!
+    bpy.ops.mesh.primitive_torus_add(major_segments=48, minor_segments=8, major_radius=1.346, minor_radius=0.0085, location=(0, 0, 0.736))
+    bpy.context.active_object.data.materials.append(brass)
+
+    for s in range(4):
+        ang = (s * math.pi) / 2
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(math.sin(ang) * 1.292, math.cos(ang) * 1.292, 0.775), rotation=(0, 0, -ang))
+        pl = bpy.context.active_object
+        pl.scale = (0.17, 0.038, 0.007)
+        bpy.ops.object.transform_apply(scale=True)
+        pl.data.materials.append(brass)
+
+    # Heavy turned fluted mahogany pedestal + 4 graceful NURBS claw-foot arched legs!
+    add_lathe_mesh([
+        (0.24, 0.672),
+        (0.16, 0.56),
+        (0.225, 0.42),
+        (0.165, 0.24),
+        (0.25, 0.14),
+        (0.22, 0.05),
+    ], "PedestalColumn", dark_wood, segs=24)
+
+    for i in range(4):
+        ang = (i * math.pi) / 2 + math.pi / 4
+        ca, sa = math.cos(ang), math.sin(ang)
+        add_tube_curve([
+            (ca * 0.17, sa * 0.17, 0.24, 0.068),
+            (ca * 0.36, sa * 0.36, 0.17, 0.056),
+            (ca * 0.54, sa * 0.54, 0.065, 0.048),
+            (ca * 0.62, sa * 0.62, 0.025, 0.044),
+        ], f"ClawLeg_{i}", mahogany, res_u=10, bevel_res=6)
+        # Brass claw-foot shoe at tip of each leg
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=8, radius=0.046, location=(ca * 0.635, sa * 0.635, 0.032))
+        shoe = bpy.context.active_object
+        shoe.scale = (1.1, 1.1, 0.72)
+        shoe.data.materials.append(brass)
+
+    export_asset("poker_table")
+
+
+# 22. SPEAKEASY BACK BAR COUNTER + MOLDED PILASTERS + BRASS FOOTRAIL + OVERHEAD STEMWARE RACK!
+def build_speakeasy_bar_counter():
+    clear_scene()
+    mahogany = make_pbr_mat("BarMahogany", (0.23, 0.11, 0.055), roughness=0.44, metallic=0.10)
+    dark_top = make_pbr_mat("BarPolishedTop", (0.14, 0.065, 0.035), roughness=0.20, metallic=0.18)
+    brass = make_pbr_mat("BarBrass", (0.84, 0.64, 0.22), roughness=0.22, metallic=0.94)
+    iron = make_pbr_mat("BarIron", (0.10, 0.10, 0.11), roughness=0.45, metallic=0.86)
+    glass = make_pbr_mat("BarStemGlass", (0.90, 0.88, 0.84), roughness=0.10, metallic=0.10, alpha=0.48)
+
+    # Main bar counter carcass + molded top overhang (front faces -Y -> +Z in Three.js!)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.54))
+    body = bpy.context.active_object
+    body.scale = (6.40, 0.84, 1.08)
+    bpy.ops.object.transform_apply(scale=True)
+    body.data.materials.append(mahogany)
+
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.05, 1.11))
+    top = bpy.context.active_object
+    top.scale = (6.72, 1.08, 0.075)
+    bpy.ops.object.transform_apply(scale=True)
+    add_bevel(top, 0.014, 2)
+    top.data.materials.append(dark_top)
+
+    # Carved front pilasters & recessed wainscoting panels across front (-Y)
+    for px in (-3.0, -1.8, -0.6, 0.6, 1.8, 3.0):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(px, -0.43, 0.54))
+        pil = bpy.context.active_object
+        pil.scale = (0.14, 0.06, 1.02)
+        add_bevel(pil, 0.012, 2)
+        pil.data.materials.append(dark_top)
+
+    for bx in (-2.4, -1.2, 0.0, 1.2, 2.4):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(bx, -0.43, 0.56))
+        pan = bpy.context.active_object
+        pan.scale = (0.92, 0.035, 0.72)
+        add_bevel(pan, 0.01, 2)
+        pan.data.materials.append(mahogany)
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(bx, -0.45, 0.56))
+        inlay = bpy.context.active_object
+        inlay.scale = (0.76, 0.012, 0.56)
+        inlay.data.materials.append(brass)
+
+    # Gleaming brass tubular footrail + 5 curved floor brackets
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.025, depth=6.25, location=(0, -0.60, 0.18), rotation=(0, math.pi / 2, 0))
+    bpy.context.active_object.data.materials.append(brass)
+    shade_smooth(bpy.context.active_object)
+    for fx in (-2.8, -1.4, 0.0, 1.4, 2.8):
+        add_tube_curve([
+            (fx, -0.42, 0.18, 0.015),
+            (fx, -0.60, 0.18, 0.015),
+            (fx, -0.60, 0.01, 0.018),
+        ], f"FootBracket_{fx}", brass, res_u=6, bevel_res=4)
+
+    # Overhead hanging wood & wrought-iron stemware rack with 10 wine glasses!
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 3.35))
+    rack = bpy.context.active_object
+    rack.scale = (4.4, 0.74, 0.07)
+    add_bevel(rack, 0.01, 2)
+    rack.data.materials.append(dark_top)
+    for rx in (-1.95, 1.95):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.018, depth=1.88, location=(rx, 0, 4.28))
+        bpy.context.active_object.data.materials.append(iron)
+    for gi in range(10):
+        gx = -1.68 + gi * 0.37
+        g = add_lathe_mesh([
+            (0.032, 3.31),
+            (0.006, 3.30),
+            (0.006, 3.23),
+            (0.044, 3.16),
+            (0.040, 3.09),
+        ], f"HangingGlass_{gi}", glass, segs=12)
+        g.location = (gx, -0.10, 0)
+
+    export_asset("speakeasy_bar_counter")
+
+
+# 23. VINTAGE BRASS & WALNUT CEILING FAN (Origin at mount top Z=0, drops down along -Z!)
+def build_ceiling_fan_noir():
+    clear_scene()
+    brass = make_pbr_mat("FanBrass", (0.82, 0.62, 0.22), roughness=0.24, metallic=0.94)
+    wood = make_pbr_mat("FanWalnut", (0.20, 0.10, 0.05), roughness=0.44, metallic=0.08)
+    bulb_mat = make_pbr_mat("FanBulb", (1.0, 0.78, 0.42), roughness=0.2, emission=(1.0, 0.72, 0.34), emission_strength=2.2)
+
+    # Downrod + ornate turned brass motor housing + warm frosted glass center globe
+    add_lathe_mesh([
+        (0.09, 0.0),
+        (0.025, -0.06),
+        (0.022, -0.26),
+        (0.15, -0.32),
+        (0.18, -0.39),
+        (0.14, -0.45),
+        (0.08, -0.48),
+    ], "FanMotor", brass, segs=20)
+
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=0.095, location=(0, 0, -0.54))
+    bpy.context.active_object.data.materials.append(bulb_mat)
+    shade_smooth(bpy.context.active_object)
+
+    # 4 Tapered walnut fan blades with brass blade-iron brackets
+    for i in range(4):
+        ang = (i * math.pi) / 2
+        ca, sa = math.cos(ang), math.sin(ang)
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(ca * 0.24, sa * 0.24, -0.39), rotation=(0.14, 0, ang))
+        br = bpy.context.active_object
+        br.scale = (0.16, 0.08, 0.015)
+        br.data.materials.append(brass)
+
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(ca * 0.68, sa * 0.68, -0.39), rotation=(0.14, 0, ang))
+        bl = bpy.context.active_object
+        bl.scale = (0.82, 0.19, 0.018)
+        bpy.ops.object.transform_apply(scale=True)
+        add_bevel(bl, 0.008, 2)
+        bl.data.materials.append(wood)
+
+    export_asset("ceiling_fan_noir")
+
+
+# 24. HEAVY REINFORCED SPEAKEASY ENTRANCE DOOR (Plank wood, forged iron hinges, brass peephole & ring knocker!)
+def build_speakeasy_door():
+    clear_scene()
+    wood = make_pbr_mat("DoorOak", (0.18, 0.09, 0.048), roughness=0.62, metallic=0.06)
+    frame_wood = make_pbr_mat("DoorFrame", (0.12, 0.06, 0.032), roughness=0.68)
+    iron = make_pbr_mat("DoorIron", (0.09, 0.09, 0.10), roughness=0.45, metallic=0.88)
+    brass = make_pbr_mat("DoorBrass", (0.84, 0.62, 0.20), roughness=0.24, metallic=0.94)
+
+    # Heavy molded doorframe (mounts flush at Y=0, protrudes toward -Y -> +Z in Three.js!)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.06, 1.28))
+    fr = bpy.context.active_object
+    fr.scale = (1.46, 0.14, 2.56)
+    add_bevel(fr, 0.015, 2)
+    fr.data.materials.append(frame_wood)
+
+    # Thick oak door slab with 5 vertical plank grooves
+    for pi in range(5):
+        px = -0.48 + pi * 0.24
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(px, -0.10, 1.22))
+        pl = bpy.context.active_object
+        pl.scale = (0.228, 0.09, 2.40)
+        add_bevel(pl, 0.006, 2)
+        pl.data.materials.append(wood)
+
+    # 2 Forged iron spear-tip strap hinges + iron studs
+    for hz in (0.58, 1.88):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(-0.34, -0.155, hz))
+        hg = bpy.context.active_object
+        hg.scale = (0.52, 0.025, 0.085)
+        add_bevel(hg, 0.005, 2)
+        hg.data.materials.append(iron)
+
+    # Iconic speakeasy sliding brass peephole grille at eye level!
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.158, 1.72))
+    pf = bpy.context.active_object
+    pf.scale = (0.28, 0.032, 0.15)
+    add_bevel(pf, 0.006, 2)
+    pf.data.materials.append(brass)
+    for gx in (-0.08, -0.027, 0.027, 0.08):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=0.007, depth=0.12, location=(gx, -0.17, 1.72))
+        bpy.context.active_object.data.materials.append(iron)
+
+    # Heavy brass door knocker ring + doorknob
+    bpy.ops.mesh.primitive_torus_add(major_segments=16, minor_segments=6, major_radius=0.055, minor_radius=0.011, location=(0, -0.175, 1.48), rotation=(math.pi / 2, 0, 0))
+    bpy.context.active_object.data.materials.append(brass)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.042, location=(0.46, -0.19, 1.06))
+    bpy.context.active_object.data.materials.append(brass)
+
+    export_asset("speakeasy_door")
+
+
+# 25. CLASSIC 3-SHADE GREEN ENAMEL BILLIARD PENDANT LAMP (for above pool_table.glb!)
+def build_billiard_lamp():
+    clear_scene()
+    brass = make_pbr_mat("BilLampBrass", (0.84, 0.64, 0.22), roughness=0.22, metallic=0.95)
+    green = make_pbr_mat("BilLampGreen", (0.04, 0.32, 0.14), roughness=0.26, metallic=0.35)
+    bulb = make_pbr_mat("BilLampBulb", (1.0, 0.82, 0.45), roughness=0.1, emission=(1.0, 0.78, 0.40), emission_strength=3.2)
+
+    # Horizontal brass crossbar + 2 vertical hanging rods
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.022, depth=1.68, location=(0, 0, 0), rotation=(0, math.pi / 2, 0))
+    bpy.context.active_object.data.materials.append(brass)
+    shade_smooth(bpy.context.active_object)
+
+    for rx in (-0.56, 0.56):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.012, depth=2.60, location=(rx, 0, 1.30))
+        bpy.context.active_object.data.materials.append(brass)
+
+    # 3 Curved emerald-green enamel billiard shades + warm glowing bulbs
+    for sx in (-0.62, 0.0, 0.62):
+        sh = add_lathe_mesh([
+            (0.045, 0.02),
+            (0.095, -0.03),
+            (0.21, -0.11),
+            (0.265, -0.20),
+        ], f"GreenShade_{sx}", green, segs=20)
+        sh.location = (sx, 0, 0)
+        bpy.ops.mesh.primitive_torus_add(major_segments=20, minor_segments=6, major_radius=0.265, minor_radius=0.010, location=(sx, 0, -0.20))
+        bpy.context.active_object.data.materials.append(brass)
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=8, radius=0.055, location=(sx, 0, -0.13))
+        bpy.context.active_object.data.materials.append(bulb)
+
+    export_asset("billiard_lamp")
+
+
+# 26. ART DECO WHISKEY DISPLAY CABINET WITH CRYSTAL DECANTERS & STACKED GLASSES
+def build_whiskey_cabinet():
+    clear_scene()
+    walnut = make_pbr_mat("CabWalnut", (0.20, 0.095, 0.05), roughness=0.45, metallic=0.08)
+    brass = make_pbr_mat("CabBrass", (0.84, 0.64, 0.22), roughness=0.24, metallic=0.94)
+    amber = make_pbr_mat("CabAmber", (0.72, 0.30, 0.05), roughness=0.10, metallic=0.10, alpha=0.90)
+    crystal = make_pbr_mat("CabCrystal", (0.92, 0.90, 0.86), roughness=0.08, metallic=0.12, alpha=0.45)
+
+    # Lower sideboard chest + upper open display hutch
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.42))
+    low = bpy.context.active_object
+    low.scale = (1.16, 0.48, 0.84)
+    add_bevel(low, 0.015, 2)
+    low.data.materials.append(walnut)
+
+    # Brass drawer pulls
+    for dx in (-0.28, 0.28):
+        bpy.ops.mesh.primitive_torus_add(major_segments=12, minor_segments=5, major_radius=0.032, minor_radius=0.008, location=(dx, -0.25, 0.62), rotation=(math.pi / 2, 0, 0))
+        bpy.context.active_object.data.materials.append(brass)
+
+    # Upper hutch pillars + arched pediment + 2 shelves
+    for sx in (-0.54, 0.54):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(sx, 0.02, 1.44))
+        p = bpy.context.active_object
+        p.scale = (0.07, 0.40, 1.24)
+        p.data.materials.append(walnut)
+    for sz in (1.28, 1.72, 2.08):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0.02, sz))
+        sh = bpy.context.active_object
+        sh.scale = (1.18, 0.42, 0.05)
+        add_bevel(sh, 0.008, 2)
+        sh.data.materials.append(walnut)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0.20, 1.44))
+    bk = bpy.context.active_object
+    bk.scale = (1.12, 0.03, 1.24)
+    bk.data.materials.append(walnut)
+
+    # Crystal decanters & whiskey tumblers on shelves
+    for dx in (-0.34, 0.0, 0.34):
+        dec = add_lathe_mesh([
+            (0.068, 0.84),
+            (0.076, 0.98),
+            (0.026, 1.07),
+            (0.028, 1.13),
+            (0.044, 1.16),
+        ], f"Decanter_{dx}", amber, segs=12)
+        dec.location = (dx, -0.04, 0)
+    for gx in (-0.36, -0.18, 0.0, 0.18, 0.36):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.038, depth=0.095, location=(gx, -0.05, 1.35))
+        bpy.context.active_object.data.materials.append(crystal)
+        shade_smooth(bpy.context.active_object)
+
+    export_asset("whiskey_cabinet")
+
+
+# 27. BRONZE STAG TROPHY PLAQUE MOUNTED ON CARVED WOOD SHIELD (Classic underground tavern wall centerpiece!)
+def build_trophy_stag_head():
+    clear_scene()
+    wood = make_pbr_mat("ShieldWood", (0.20, 0.095, 0.05), roughness=0.46, metallic=0.08)
+    bronze = make_pbr_mat("TrophyBronze", (0.46, 0.34, 0.16), roughness=0.34, metallic=0.88)
+    antler_mat = make_pbr_mat("AntlerBone", (0.76, 0.70, 0.56), roughness=0.45, metallic=0.06)
+
+    # Carved wall shield plaque (mounts flush at Y=0, protrudes toward -Y -> +Z in Three.js!)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.28, depth=0.055, location=(0, -0.028, 0), rotation=(math.pi / 2, 0, 0))
+    sh = bpy.context.active_object
+    sh.scale = (0.85, 1.0, 1.25)
+    bpy.ops.object.transform_apply(scale=True)
+    sh.data.materials.append(wood)
+    shade_smooth(sh)
+
+    # Bronze stag neck & noble sculpted head reaching forward
+    add_tube_curve([
+        (0.0, -0.04, -0.10, 0.115),
+        (0.0, -0.16, 0.02, 0.092),
+        (0.0, -0.24, 0.14, 0.082),
+        (0.0, -0.40, 0.08, 0.042),
+    ], "StagHead", bronze, res_u=10, bevel_res=6)
+
+    # Sweeping multi-tine branching antlers via NURBS curves!
+    for side in (-1, 1):
+        add_tube_curve([
+            (side * 0.055, -0.21, 0.20, 0.020),
+            (side * 0.18, -0.19, 0.32, 0.016),
+            (side * 0.34, -0.24, 0.44, 0.012),
+            (side * 0.42, -0.32, 0.56, 0.005),
+        ], f"AntlerMain_{side}", antler_mat, res_u=10, bevel_res=5)
+        add_tube_curve([
+            (side * 0.16, -0.19, 0.31, 0.014),
+            (side * 0.21, -0.32, 0.42, 0.005),
+        ], f"AntlerTineA_{side}", antler_mat, res_u=6, bevel_res=4)
+        add_tube_curve([
+            (side * 0.29, -0.22, 0.40, 0.012),
+            (side * 0.27, -0.34, 0.54, 0.004),
+        ], f"AntlerTineB_{side}", antler_mat, res_u=6, bevel_res=4)
+
+    export_asset("trophy_stag_head")
+
+
 if __name__ == "__main__":
     build_pub_chair()
     build_bar_stool()
@@ -1357,4 +1746,11 @@ if __name__ == "__main__":
     build_wine_rack()
     build_vintage_slot_machine()
     build_floor_lamp_noir()
-    print("[Blender Env] All 20 speakeasy environment & NPC models exported successfully!")
+    build_poker_table()
+    build_speakeasy_bar_counter()
+    build_ceiling_fan_noir()
+    build_speakeasy_door()
+    build_billiard_lamp()
+    build_whiskey_cabinet()
+    build_trophy_stag_head()
+    print("[Blender Env] All 27 speakeasy environment & NPC models exported successfully!")
