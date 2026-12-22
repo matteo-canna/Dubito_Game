@@ -342,6 +342,7 @@ export class PubScene {
     this.smokeSprites = [];
     this.ashtraySmokeSprites = [];
     this.candleFlames = [];
+    this.dustPoints = null;
     this.bgPatrons = [];
     this.bartender = null;
     this.lampPivot = null;
@@ -626,6 +627,74 @@ export class PubScene {
         this.envPropsGroup.add(tbl);
       }
     });
+
+    // 7. 4 Tufted Burgundy Leather Speakeasy Booth Benches flanking the side tables against walls!
+    const boothSpots = [
+      { pos: [-5.88, 0, -3.35], rotY: Math.PI / 2 },
+      { pos: [5.88, 0, -3.25], rotY: -Math.PI / 2 },
+      { pos: [-5.88, 0, 3.55], rotY: Math.PI / 2 },
+      { pos: [5.88, 0, 3.55], rotY: -Math.PI / 2 }
+    ];
+    for (const bs of boothSpots) {
+      const booth = cloneBlenderProp('speakeasy_booth');
+      if (booth) {
+        booth.position.set(...bs.pos);
+        booth.rotation.y = bs.rotY;
+        this.envPropsGroup.add(booth);
+      }
+    }
+
+    // 8. Vintage Brass Horn Gramophone perched prominently on the corner whiskey barrel!
+    const gramo = cloneBlenderProp('vintage_gramophone');
+    if (gramo) {
+      gramo.position.set(-4.62, 0.90, -5.48);
+      gramo.rotation.y = 0.58;
+      this.envPropsGroup.add(gramo);
+    }
+
+    // 9. Antique Pendulum Wall Clock mounted on the right brick wall
+    const clock = cloneBlenderProp('wall_clock');
+    if (clock) {
+      clock.position.set(6.32, 3.02, -4.55);
+      clock.rotation.y = -Math.PI / 2;
+      this.envPropsGroup.add(clock);
+    }
+
+    // 10. Turned Wooden Coat Rack with hanging Noir Fedora Hat in the left-rear corner
+    const rack = cloneBlenderProp('coat_rack');
+    if (rack) {
+      rack.position.set(-5.45, 0, 1.85);
+      rack.rotation.y = 0.9;
+      this.envPropsGroup.add(rack);
+    }
+
+    // 11. 2 Wall Decor Shelves with vintage books, rare bottles & glowing oil lantern!
+    const shelfSpots = [
+      { pos: [-6.30, 2.02, 5.15], rotY: Math.PI / 2 },
+      { pos: [2.95, 2.25, 6.30], rotY: Math.PI }
+    ];
+    for (const sh of shelfSpots) {
+      const shelf = cloneBlenderProp('wall_shelf_decor');
+      if (shelf) {
+        shelf.position.set(...sh.pos);
+        shelf.rotation.y = sh.rotY;
+        this.envPropsGroup.add(shelf);
+      }
+    }
+
+    // 12. 2 Open Mahogany Poker Chip Chests (one on bar counter, one on back side table!)
+    const chest1 = cloneBlenderProp('poker_chest');
+    if (chest1) {
+      chest1.position.set(0.15, 1.145, -4.85);
+      chest1.rotation.y = 0.22;
+      this.envPropsGroup.add(chest1);
+    }
+    const chest2 = cloneBlenderProp('poker_chest');
+    if (chest2) {
+      chest2.position.set(4.18, 0.772, 3.38);
+      chest2.rotation.y = -0.85;
+      this.envPropsGroup.add(chest2);
+    }
   }
 
   buildPubEnvironment() {
@@ -739,6 +808,18 @@ export class PubScene {
       const beam = new THREE.Mesh(new THREE.BoxGeometry(13.2, 0.28, 0.26), beamMat);
       beam.position.set(0, 5.12, bz);
       this.scene.add(beam);
+
+      // Diagonal timber knee-braces with wrought-iron straps tying beams to side walls (true cellar tavern vaulting!)
+      for (const sx of [-1, 1]) {
+        const brace = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.20, 0.20), darkWalnutMat);
+        brace.position.set(sx * 5.88, 4.62, bz);
+        brace.rotation.z = sx * 0.78;
+        this.scene.add(brace);
+        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.24), ironMat);
+        strap.position.set(sx * 5.65, 4.82, bz);
+        strap.rotation.z = sx * 0.78;
+        this.scene.add(strap);
+      }
     }
     for (const bx of [-4.2, -1.4, 1.4, 4.2]) {
       const joist = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 13.0), beamMat);
@@ -1219,6 +1300,29 @@ export class PubScene {
         rotSpeed: (Math.random() - 0.5) * 0.25
       });
     }
+
+    // 10. FLOATING GOLDEN DUST MOTES DRIFTING INSIDE THE OVERHEAD LAMP CONE (~0.04ms GPU!)
+    const moteCount = 72;
+    const motePos = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i++) {
+      const r = Math.sqrt(Math.random()) * 2.1;
+      const a = Math.random() * Math.PI * 2;
+      motePos[i * 3] = Math.cos(a) * r;
+      motePos[i * 3 + 1] = 0.85 + Math.random() * 2.4;
+      motePos[i * 3 + 2] = Math.sin(a) * r;
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+    const moteMat = new THREE.PointsMaterial({
+      color: 0xffd58a,
+      size: 0.028,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    this.dustPoints = new THREE.Points(moteGeo, moteMat);
+    this.scene.add(this.dustPoints);
   }
 
   bindInputEvents() {
@@ -1788,6 +1892,11 @@ export class PubScene {
       for (const cf of this.candleFlames) {
         const flick = 0.9 + Math.sin(elapsed * 9.5 + cf.phase) * 0.14 + Math.cos(elapsed * 16.2 + cf.phase) * 0.08;
         cf.mesh.scale.set(0.8 * flick, 1.45 * flick, 0.8 * flick);
+      }
+
+      if (this.dustPoints) {
+        this.dustPoints.rotation.y = elapsed * 0.04;
+        this.dustPoints.position.y = Math.sin(elapsed * 0.55) * 0.08;
       }
 
       // Smoothly lift & slide aside player's own 3D leather dice cup when peeking so all 5 ivory dice shine clearly!

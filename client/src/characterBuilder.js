@@ -95,13 +95,21 @@ export async function preloadBlenderProps() {
     'wall_sconce',
     'beer_tap_tower',
     'cash_register',
-    'side_table'
+    'side_table',
+    'vintage_gramophone',
+    'wall_clock',
+    'coat_rack',
+    'speakeasy_booth',
+    'wall_shelf_decor',
+    'poker_chest'
   ];
 
   const noShadowModels = new Set([
     'whiskey_glass', 'ashtray', 'poison_vial',
     'bar_stool', 'oak_barrel', 'wurlitzer_jukebox',
-    'wall_sconce', 'beer_tap_tower', 'cash_register', 'side_table'
+    'wall_sconce', 'beer_tap_tower', 'cash_register', 'side_table',
+    'vintage_gramophone', 'wall_clock', 'coat_rack',
+    'speakeasy_booth', 'wall_shelf_decor', 'poker_chest'
   ]);
 
   await Promise.all(
@@ -432,8 +440,9 @@ export class CharacterAvatar {
     this.deathProgress = 0;
     this.deathSide = Math.random() > 0.5 ? 1 : -1;
 
-    // Realistic half-lidded eyes + blinking + pupil tracking
+    // Realistic half-lidded eyes + blinking + pupil tracking + expressive 3D eyebrows!
     this.eyelids = [];
+    this.brows = [];
     this.pupils = [];
     this.nextBlinkAt = 1.5 + Math.random() * 3.5;
     this.blinkPhase = 0;
@@ -489,6 +498,7 @@ export class CharacterAvatar {
 
     // Speakeasy wooden chair slot (swaps cleanly to curved Blender pub_chair.glb!)
     this.chairSlot = new THREE.Group();
+    this.chairSlot.position.z = -0.07;
     this.root.add(this.chairSlot);
     this.mountPubChair();
 
@@ -568,6 +578,28 @@ export class CharacterAvatar {
       lid.rotation.x = -0.42;
       eyeGroup.add(lid);
       this.eyelids.push(lid);
+
+      // Subtle lower eyelid rim for deep socket realism
+      const lowerLid = new THREE.Mesh(
+        new THREE.SphereGeometry(r * 1.10, 10, 6, 0, Math.PI * 2, Math.PI * 0.72, Math.PI * 0.28),
+        furMat
+      );
+      lowerLid.rotation.x = 0.22;
+      eyeGroup.add(lowerLid);
+
+      // Expressive articulated 3D eyebrow ridge (furrows when accusing, raises during Roulette panic!)
+      const browPivot = new THREE.Group();
+      browPivot.position.set(0, r * 1.38, r * 0.42);
+      const browMat = this.characterId === 'scubby' ? snoutMat : this.characterId === 'bristle' ? darkLinerMat : furMat;
+      const browBar = new THREE.Mesh(
+        new THREE.CapsuleGeometry(r * 0.22, r * 1.55, 4, 6),
+        browMat
+      );
+      browBar.rotation.z = Math.PI / 2;
+      browPivot.add(browBar);
+      browPivot.rotation.z = side * -0.18;
+      eyeGroup.add(browPivot);
+      this.brows.push({ pivot: browPivot, side, baseY: r * 1.38 });
     }
 
     // Articulated Jaw Pivot + Sculpted Blender JawMesh slot
@@ -1008,6 +1040,16 @@ export class CharacterAvatar {
       }
     }
     for (const lid of this.eyelids) lid.rotation.x = lidRot;
+
+    // Expressive animated 3D eyebrows: panic-raised during Roulette/Poison/Sweat, fiercely furrowed during Accuse/Slam!
+    const isPanic = Boolean(this.rouletteAnim || this.poisonAnim || this.emoteAnim?.type === 'SWEAT');
+    const isFierce = Boolean(this.accuseAnim > 0 || this.emoteAnim?.type === 'SLAM' || this.emoteAnim?.type === 'POINT');
+    for (const b of this.brows) {
+      const targetRotZ = isPanic ? b.side * 0.24 : isFierce ? b.side * -0.42 : b.side * -0.18;
+      const targetY = b.baseY + (isPanic ? 0.008 : isFierce ? -0.004 : 0);
+      b.pivot.rotation.z = THREE.MathUtils.lerp(b.pivot.rotation.z, targetRotZ, Math.min(1, dt * 12));
+      b.pivot.position.y = THREE.MathUtils.lerp(b.pivot.position.y, targetY, Math.min(1, dt * 12));
+    }
 
     const pupilYaw = THREE.MathUtils.clamp((this.targetYaw - this.currentYaw) * 0.7 + this.currentYaw * 0.14, -0.32, 0.32);
     const pupilPitch = THREE.MathUtils.clamp(this.currentPitch * 0.3, -0.18, 0.18);

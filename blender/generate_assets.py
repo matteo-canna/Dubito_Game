@@ -656,9 +656,26 @@ def build_anatomical_torso(style, cloth_mat, fur_mat, trim_mat, metal_mat, accen
             bkl.data.materials.append(metal_mat)
             extras.append(bkl)
 
-        pocket = add_box((0, -0.242, 0.28), (0.14, 0.022, 0.11), subsurf=1)
+        # Butcher apron pocket + 2 visible butcher knives/steel sharpener poking ABOVE table level + pocket watch chain!
+        pocket = add_box((0, -0.242, 0.34), (0.145, 0.024, 0.12), subsurf=1)
         pocket.data.materials.append(trim_mat)
         extras.append(pocket)
+
+        # Two wooden-handled butcher knives/sharpening steel visibly protruding from chest pocket!
+        k1 = add_cyl((-0.032, -0.248, 0.445), 0.014, 0.012, 0.11, rot=(0.08, 0.22, 0), verts=10)
+        k1.data.materials.append(trim_mat)
+        k2 = add_cyl((0.028, -0.248, 0.452), 0.011, 0.008, 0.13, rot=(0.08, -0.18, 0), verts=10)
+        k2.data.materials.append(metal_mat)
+        extras.extend([k1, k2])
+
+        # Pocket watch chain looping cleanly on apron front
+        wchain = add_tube_curve([
+            (-0.12, -0.235, 0.24, 0.005),
+            (-0.04, -0.248, 0.195, 0.005),
+            (0.05, -0.248, 0.205, 0.005),
+            (0.12, -0.232, 0.25, 0.005),
+        ], "WatchChain", metal_mat, res_u=8, bevel_res=4, fill_caps=False)
+        extras.append(wchain)
 
         # Butcher cleaver handle & steel blade tucked into Bristle's waist belt!
         c_handle = add_cyl((0.185, -0.175, 0.165), 0.016, 0.014, 0.11, rot=(0.35, -0.25, 0), verts=10)
@@ -706,6 +723,21 @@ def build_anatomical_torso(style, cloth_mat, fur_mat, trim_mat, metal_mat, accen
             btn = add_ellipsoid((0, -0.212 if bz > 0.34 else -0.188, bz), (0.010, 0.008, 0.010), segs=8)
             btn.data.materials.append(metal_mat)
             extras.append(btn)
+
+        # Loose crimson-brown bouncer necktie / kerchief knot tucked under open shirt collar!
+        knot = add_ellipsoid((0, -0.168, 0.562), (0.026, 0.018, 0.024), segs=10)
+        knot.data.materials.append(trim_mat)
+        tie_tail = add_box((0, -0.195, 0.46), (0.044, 0.014, 0.18), rot=(-0.16, 0, 0), subsurf=1)
+        tie_tail.data.materials.append(trim_mat)
+        extras.extend([knot, tie_tail])
+
+        # Brass pocket watch chain curving across lower bouncer shirt/vest!
+        bull_chain = add_tube_curve([
+            (-0.13, -0.218, 0.27, 0.006),
+            (-0.06, -0.228, 0.21, 0.006),
+            (0.0, -0.225, 0.24, 0.006),
+        ], "BullChain", metal_mat, res_u=8, bevel_res=4, fill_caps=False)
+        extras.append(bull_chain)
 
         for side in (-1, 1):
             # Cognac leather bouncer suspenders running cleanly OUTSIDE the pectorals down to the belt!
@@ -794,11 +826,34 @@ def build_anatomical_torso(style, cloth_mat, fur_mat, trim_mat, metal_mat, accen
             lk.data.materials.append(metal_mat)
             link_objs.append(lk)
 
+        # Leather shoulder holster strap crossing Scubby's chest + spiked black dog collar around neck!
+        holster_strap = add_tube_curve([
+            (-0.145, 0.05, 0.585, 0.016),
+            (-0.135, -0.145, 0.54, 0.016),
+            (-0.02, -0.202, 0.38, 0.016),
+            (0.155, -0.165, 0.22, 0.016),
+            (0.195, 0.01, 0.18, 0.016),
+        ], "HolsterStrap", trim_mat, res_u=10, bevel_res=4)
+
+        bpy.ops.mesh.primitive_torus_add(
+            major_segments=20, minor_segments=7,
+            major_radius=0.098, minor_radius=0.015,
+            location=(0, -0.015, 0.635)
+        )
+        dog_collar = bpy.context.active_object
+        dog_collar.data.materials.append(trim_mat)
+        collar_studs = [dog_collar]
+        for ci in range(6):
+            ca = -1.1 + ci * 0.44
+            st = add_cyl((math.sin(ca) * 0.114, -math.cos(ca) * 0.114 - 0.015, 0.635), 0.009, 0.002, 0.022, rot=(math.pi / 2, 0, ca), verts=6)
+            st.data.materials.append(metal_mat)
+            collar_studs.append(st)
+
         # Gold dog-tag pendant hanging cleanly at bottom of chain!
         tag = add_box((0, -0.214, 0.412), (0.038, 0.010, 0.054), rot=(-0.15, 0, 0), subsurf=0)
         tag.data.materials.append(metal_mat)
 
-        return join_objects([torso_main, fur_shoulders, tank_hem, gold_chain, *link_objs, tag], "TorsoMesh", origin=(0, 0, 0))
+        return join_objects([torso_main, fur_shoulders, tank_hem, holster_strap, *collar_studs, gold_chain, *link_objs, tag], "TorsoMesh", origin=(0, 0, 0))
 
 
 def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, brass_mat, hair_mat):
@@ -844,15 +899,20 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
             fang.data.materials.append(horn_mat)
             extras.append(fang)
 
-        # Gold hoop earring pierced through Scubby's left ear!
-        bpy.ops.mesh.primitive_torus_add(
-            major_segments=12, minor_segments=6,
-            major_radius=0.018, minor_radius=0.004,
-            location=(-0.142, 0.015, 0.215), rotation=(0.2, math.pi / 2, 0)
-        )
-        earring = bpy.context.active_object
-        earring.data.materials.append(brass_mat)
-        extras.append(earring)
+        # Gold hoop earrings pierced through BOTH ears (clearly visible from any table seat!) + brow scar!
+        for eside in (-1, 1):
+            bpy.ops.mesh.primitive_torus_add(
+                major_segments=12, minor_segments=6,
+                major_radius=0.020, minor_radius=0.0045,
+                location=(eside * 0.142, 0.012, 0.215), rotation=(0.2, math.pi / 2, 0)
+            )
+            earring = bpy.context.active_object
+            earring.data.materials.append(brass_mat)
+            extras.append(earring)
+
+        scar = add_box((0.068, -0.142, 0.072), (0.008, 0.010, 0.055), rot=(0.15, 0.1, -0.35), subsurf=0)
+        scar.data.materials.append(snout_mat)
+        extras.append(scar)
 
         # Tan muzzle flews smoothly integrated (NOT sticking out like floating fangs!)
         tan_muzzle = voxel_sculpt_fuse([
@@ -917,14 +977,22 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
             ep.data.materials.append(brass_mat)
             extras.append(ep)
 
-        # Sleek dark gothic hair bang + side locks framing Foxy's face!
+        # Sleek dark gothic hair bang + side locks + flowing back hair framing Foxy's face & shoulders!
         fringe = voxel_sculpt_fuse([
             add_ellipsoid((-0.045, -0.082, 0.115), (0.092, 0.062, 0.044), rot=(0.3, 0.25, -0.35)),
             add_ellipsoid((0.055, -0.06, 0.122), (0.082, 0.072, 0.040), rot=(0.2, -0.2, 0.25)),
-            add_ellipsoid((-0.115, -0.03, 0.055), (0.032, 0.045, 0.085), rot=(0.15, 0.22, 0)),
-            add_ellipsoid((0.115, -0.03, 0.055), (0.032, 0.045, 0.085), rot=(0.15, -0.22, 0)),
+            add_ellipsoid((-0.115, -0.03, 0.055), (0.034, 0.048, 0.095), rot=(0.15, 0.22, 0)),
+            add_ellipsoid((0.115, -0.03, 0.055), (0.034, 0.048, 0.095), rot=(0.15, -0.22, 0)),
+            add_ellipsoid((0, 0.115, -0.045), (0.125, 0.055, 0.145)),
         ], "GothFringe", hair_mat, voxel_size=0.010, smooth_iters=5, decimate_ratio=0.25)
         extras.append(fringe)
+
+        # Delicate dark fox whiskers on both cheeks!
+        for wside in (-1, 1):
+            for wz, wr in ((-0.025, 0.12), (-0.038, -0.05)):
+                wh = add_cyl((wside * 0.095, -0.205, wz), 0.0025, 0.001, 0.085, rot=(0, math.pi / 2 + wside * wr, wside * 0.25), verts=6)
+                wh.data.materials.append(dark_mat)
+                extras.append(wh)
 
         nose = add_ellipsoid((0, -0.292, -0.008), (0.022, 0.020, 0.018), segs=12)
         nose.data.materials.append(dark_mat)
@@ -1054,15 +1122,25 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
             ], f"BuffaloHorn_{side}", horn_mat, res_u=12, bevel_res=6, fill_caps=True)
             extras.append(horn)
 
-            for r_off in (0.14, 0.185):
+            for r_off in (0.125, 0.16, 0.195, 0.23):
                 bpy.ops.mesh.primitive_torus_add(
                     major_segments=14, minor_segments=6,
-                    major_radius=0.052 if r_off < 0.16 else 0.048, minor_radius=0.008,
-                    location=(side * r_off, 0.015, 0.123), rotation=(0, math.pi / 2, 0)
+                    major_radius=0.054 - (r_off - 0.125) * 0.12, minor_radius=0.0075,
+                    location=(side * r_off, 0.015, 0.124 + (r_off - 0.125) * 0.15), rotation=(0, math.pi / 2, 0)
                 )
                 hring = bpy.context.active_object
                 hring.data.materials.append(hair_mat)
                 extras.append(hring)
+
+        # Heavy brass ear tag ring on Toar's right ear
+        bpy.ops.mesh.primitive_torus_add(
+            major_segments=12, minor_segments=6,
+            major_radius=0.022, minor_radius=0.005,
+            location=(0.235, 0.015, 0.015), rotation=(math.pi / 2, 0, 0)
+        )
+        bull_ear_ring = bpy.context.active_object
+        bull_ear_ring.data.materials.append(brass_mat)
+        extras.append(bull_ear_ring)
 
         head_final = join_objects(extras, "HeadMesh", origin=(0, 0, 0))
 
@@ -1128,7 +1206,7 @@ def build_sculpted_arms(style, sleeve_mat, arm_fur_mat, glove_mat, tattoo_mat):
 
         parts = [upper_curve, fore_curve, *hand_parts]
 
-        # Scubby's iconic dark tattoo bands around his bare forearms & Toar's studded leather wristband!
+        # Scubby's iconic dark tattoo bands + chunky watch on left wrist; Bristle's forearm bandage; Toar's studded cuff & gold pinky ring!
         if style == "scubby":
             for ty in (-0.23, -0.29):
                 bpy.ops.mesh.primitive_torus_add(
@@ -1139,6 +1217,25 @@ def build_sculpted_arms(style, sleeve_mat, arm_fur_mat, glove_mat, tattoo_mat):
                 band = bpy.context.active_object
                 band.data.materials.append(tattoo_mat)
                 parts.append(band)
+            if side == -1:
+                bpy.ops.mesh.primitive_torus_add(
+                    major_segments=14, minor_segments=6,
+                    major_radius=0.042 * thick, minor_radius=0.010,
+                    location=(0.018, -0.355, -0.234), rotation=(math.pi / 2, 0, 0)
+                )
+                watch = bpy.context.active_object
+                watch.data.materials.append(glove_mat)
+                parts.append(watch)
+        elif style == "bristle" and side == -1:
+            for by in (-0.26, -0.295, -0.33):
+                bpy.ops.mesh.primitive_torus_add(
+                    major_segments=14, minor_segments=6,
+                    major_radius=0.045 * thick, minor_radius=0.012,
+                    location=(side * 0.008, by, -0.235), rotation=(math.pi / 2, 0, side * 0.12)
+                )
+                wrap = bpy.context.active_object
+                wrap.data.materials.append(sleeve_mat)
+                parts.append(wrap)
         elif style == "toar":
             bpy.ops.mesh.primitive_torus_add(
                 major_segments=14, minor_segments=6,

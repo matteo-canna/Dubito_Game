@@ -656,6 +656,331 @@ def build_side_table():
     export_asset("side_table")
 
 
+# 9. VINTAGE BRASS HORN GRAMOPHONE (Iconic 1920s speakeasy centerpiece prop!)
+def build_vintage_gramophone():
+    clear_scene()
+    mahogany = make_pbr_mat("GramoMahogany", (0.24, 0.10, 0.05), roughness=0.40, metallic=0.10)
+    brass = make_pbr_mat("GramoBrass", (0.88, 0.68, 0.24), roughness=0.20, metallic=0.96)
+    vinyl = make_pbr_mat("GramoVinyl", (0.04, 0.04, 0.05), roughness=0.22, metallic=0.25)
+    label = make_pbr_mat("GramoLabel", (0.72, 0.14, 0.12), roughness=0.55, metallic=0.05)
+
+    # Molded wooden cabinet box
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.10))
+    box = bpy.context.active_object
+    box.scale = (0.36, 0.36, 0.18)
+    bpy.ops.object.transform_apply(scale=True)
+    add_bevel(box, 0.015, 2)
+    box.data.materials.append(mahogany)
+
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.015))
+    plinth = bpy.context.active_object
+    plinth.scale = (0.41, 0.41, 0.03)
+    bpy.ops.object.transform_apply(scale=True)
+    add_bevel(plinth, 0.008, 2)
+    plinth.data.materials.append(mahogany)
+
+    # Brass turntable platter + spinning black vinyl record + crimson center label
+    bpy.ops.mesh.primitive_cylinder_add(vertices=22, radius=0.145, depth=0.016, location=(0, 0, 0.20))
+    bpy.context.active_object.data.materials.append(brass)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=22, radius=0.135, depth=0.008, location=(0, 0, 0.212))
+    bpy.context.active_object.data.materials.append(vinyl)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.042, depth=0.010, location=(0, 0, 0.214))
+    bpy.context.active_object.data.materials.append(label)
+
+    # Curved brass tonearm + sweeping flared gramophone horn!
+    add_tube_curve([
+        (0.0, 0.16, 0.19, 0.018),
+        (0.0, 0.21, 0.26, 0.016),
+        (0.0, 0.20, 0.38, 0.022),
+        (0.0, 0.08, 0.48, 0.048),
+        (0.0, -0.10, 0.56, 0.115),
+        (0.0, -0.22, 0.60, 0.215),
+    ], "GramoHorn", brass, res_u=14, bevel_res=8, fill_caps=False)
+
+    # Tonearm stylus resting on vinyl
+    add_tube_curve([
+        (0.11, 0.12, 0.22, 0.008),
+        (0.09, 0.04, 0.23, 0.007),
+        (0.05, -0.02, 0.22, 0.009),
+    ], "ToneArm", brass, res_u=6, bevel_res=4)
+
+    # Side hand-crank
+    add_tube_curve([
+        (0.18, 0.0, 0.10, 0.008),
+        (0.24, 0.0, 0.10, 0.007),
+        (0.24, -0.05, 0.15, 0.009),
+    ], "GramoCrank", brass, res_u=6, bevel_res=4)
+
+    export_asset("vintage_gramophone")
+
+
+# 10. ANTIQUE PENDULUM WALL CLOCK (Mounts flush at Y=0, faces -Y -> +Z in Three.js!)
+def build_wall_clock():
+    clear_scene()
+    walnut = make_pbr_mat("ClockWalnut", (0.18, 0.09, 0.045), roughness=0.45, metallic=0.08)
+    brass = make_pbr_mat("ClockBrass", (0.84, 0.64, 0.22), roughness=0.22, metallic=0.94)
+    face_mat = make_pbr_mat("ClockDial", (0.91, 0.85, 0.72), roughness=0.55, metallic=0.02)
+    hand_mat = make_pbr_mat("ClockHands", (0.06, 0.05, 0.05), roughness=0.3, metallic=0.6)
+
+    # Main carved wooden clock case
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.07, 0.0))
+    case = bpy.context.active_object
+    case.scale = (0.38, 0.14, 0.82)
+    bpy.ops.object.transform_apply(scale=True)
+    add_bevel(case, 0.015, 2)
+    case.data.materials.append(walnut)
+
+    # Ornate top pediment crown
+    bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=0.20, depth=0.14, location=(0, -0.07, 0.40), rotation=(math.pi / 2, 0, 0))
+    crown = bpy.context.active_object
+    crown.data.materials.append(walnut)
+    shade_smooth(crown)
+
+    # Brass bezel & cream clock face
+    bpy.ops.mesh.primitive_torus_add(major_segments=22, minor_segments=7, major_radius=0.16, minor_radius=0.016, location=(0, -0.145, 0.22), rotation=(math.pi / 2, 0, 0))
+    bpy.context.active_object.data.materials.append(brass)
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=22, radius=0.152, depth=0.015, location=(0, -0.142, 0.22), rotation=(math.pi / 2, 0, 0))
+    bpy.context.active_object.data.materials.append(face_mat)
+
+    # Clock hands set to 11:55 (almost midnight!)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(-0.03, -0.155, 0.27), rotation=(0, 0.45, 0))
+    h1 = bpy.context.active_object
+    h1.scale = (0.014, 0.008, 0.11)
+    h1.data.materials.append(hand_mat)
+
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.015, -0.155, 0.255), rotation=(0, -0.25, 0))
+    h2 = bpy.context.active_object
+    h2.scale = (0.016, 0.008, 0.075)
+    h2.data.materials.append(hand_mat)
+
+    # Visible brass pendulum rod & gleaming bob in lower glass recess
+    bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.008, depth=0.34, location=(0, -0.145, -0.06))
+    bpy.context.active_object.data.materials.append(brass)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=0.068, depth=0.022, location=(0, -0.145, -0.24), rotation=(math.pi / 2, 0, 0))
+    bpy.context.active_object.data.materials.append(brass)
+
+    export_asset("wall_clock")
+
+
+# 11. TURNED WOODEN COAT RACK WITH HANGING NOIR FEDORA HAT!
+def build_coat_rack():
+    clear_scene()
+    wood = make_pbr_mat("RackWood", (0.20, 0.10, 0.05), roughness=0.48, metallic=0.06)
+    brass = make_pbr_mat("RackBrass", (0.80, 0.60, 0.20), roughness=0.25, metallic=0.92)
+    hat_felt = make_pbr_mat("FedoraFelt", (0.09, 0.08, 0.09), roughness=0.88, metallic=0.02)
+    hat_band = make_pbr_mat("FedoraBand", (0.45, 0.10, 0.08), roughness=0.65, metallic=0.04)
+
+    # Turned central pole
+    add_lathe_mesh([
+        (0.055, 0.08),
+        (0.036, 0.35),
+        (0.045, 0.78),
+        (0.032, 1.35),
+        (0.044, 1.72),
+        (0.028, 1.82),
+        (0.004, 1.86),
+    ], "RackPole", wood, segs=16)
+
+    # 4 Splayed curved feet
+    for i in range(4):
+        ang = (i * math.pi) / 2
+        ca, sa = math.cos(ang), math.sin(ang)
+        add_tube_curve([
+            (ca * 0.04, sa * 0.04, 0.24, 0.024),
+            (ca * 0.18, sa * 0.18, 0.14, 0.020),
+            (ca * 0.31, sa * 0.31, 0.02, 0.018),
+        ], f"RackFoot_{i}", wood, res_u=8, bevel_res=4)
+
+        # 4 Curved brass coat hooks at top
+        add_tube_curve([
+            (ca * 0.03, sa * 0.03, 1.66, 0.011),
+            (ca * 0.13, sa * 0.13, 1.70, 0.009),
+            (ca * 0.17, sa * 0.17, 1.78, 0.010),
+        ], f"Hook_{i}", brass, res_u=7, bevel_res=4)
+
+    # Noir Fedora hat perched jauntily on one of the hooks!
+    bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=0.19, depth=0.016, location=(0.16, 0.02, 1.80), rotation=(0.35, 0.42, 0.2))
+    brim = bpy.context.active_object
+    brim.data.materials.append(hat_felt)
+    shade_smooth(brim)
+
+    bpy.ops.mesh.primitive_cone_add(vertices=18, radius1=0.115, radius2=0.092, depth=0.12, location=(0.18, 0.0, 1.85), rotation=(0.35, 0.42, 0.2))
+    crown = bpy.context.active_object
+    crown.data.materials.append(hat_felt)
+    shade_smooth(crown)
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=0.114, depth=0.024, location=(0.168, 0.01, 1.82), rotation=(0.35, 0.42, 0.2))
+    band = bpy.context.active_object
+    band.data.materials.append(hat_band)
+    shade_smooth(band)
+
+    export_asset("coat_rack")
+
+
+# 12. TUFTED BURGUNDY LEATHER SPEAKEASY BOOTH BENCH (for side walls behind side tables!)
+def build_speakeasy_booth():
+    clear_scene()
+    leather = make_pbr_mat("BoothLeather", (0.30, 0.055, 0.065), roughness=0.44, metallic=0.08)
+    wood = make_pbr_mat("BoothWalnut", (0.16, 0.08, 0.045), roughness=0.50, metallic=0.06)
+    brass = make_pbr_mat("BoothButton", (0.76, 0.56, 0.20), roughness=0.28, metallic=0.90)
+
+    # Wooden plinth base
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0.02, 0.14))
+    base = bpy.context.active_object
+    base.scale = (1.68, 0.68, 0.28)
+    bpy.ops.object.transform_apply(scale=True)
+    add_bevel(base, 0.012, 2)
+    base.data.materials.append(wood)
+
+    # Thick plush seat cushion
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.02, 0.37))
+    seat = bpy.context.active_object
+    seat.scale = (1.64, 0.64, 0.20)
+    bpy.ops.object.transform_apply(scale=True)
+    add_bevel(seat, 0.045, 3)
+    seat.data.materials.append(leather)
+
+    # Tall tufted backrest cushion
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0.24, 0.80))
+    back = bpy.context.active_object
+    back.scale = (1.64, 0.20, 0.72)
+    bpy.ops.object.transform_apply(scale=True)
+    add_bevel(back, 0.045, 3)
+    back.data.materials.append(leather)
+
+    # Carved wooden top rail & curved side armrests
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0.26, 1.18))
+    top_rail = bpy.context.active_object
+    top_rail.scale = (1.72, 0.22, 0.075)
+    bpy.ops.object.transform_apply(scale=True)
+    add_bevel(top_rail, 0.016, 2)
+    top_rail.data.materials.append(wood)
+
+    for sx in (-0.82, 0.82):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(sx, 0.0, 0.52))
+        arm = bpy.context.active_object
+        arm.scale = (0.09, 0.68, 0.56)
+        bpy.ops.object.transform_apply(scale=True)
+        add_bevel(arm, 0.022, 2)
+        arm.data.materials.append(wood)
+
+    # 10 Tufted brass buttons across the leather backrest
+    for row_z in (0.66, 0.92):
+        for bx in (-0.56, -0.28, 0.0, 0.28, 0.56):
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=8, ring_count=6, radius=0.014, location=(bx, 0.135, row_z))
+            bpy.context.active_object.data.materials.append(brass)
+
+    export_asset("speakeasy_booth")
+
+
+# 13. WALL DECOR SHELF WITH RARE BOTTLES, VINTAGE BOOKS & OIL LANTERN (mounts at Y=0, protrudes to -Y -> +Z!)
+def build_wall_shelf_decor():
+    clear_scene()
+    wood = make_pbr_mat("ShelfWood", (0.22, 0.11, 0.055), roughness=0.52, metallic=0.06)
+    iron = make_pbr_mat("ShelfIron", (0.10, 0.10, 0.11), roughness=0.44, metallic=0.86)
+    book1 = make_pbr_mat("BookRed", (0.42, 0.08, 0.08), roughness=0.78)
+    book2 = make_pbr_mat("BookGreen", (0.10, 0.26, 0.15), roughness=0.78)
+    book3 = make_pbr_mat("BookNavy", (0.10, 0.14, 0.28), roughness=0.78)
+    bottle_amber = make_pbr_mat("ShelfBottleAmber", (0.62, 0.24, 0.05), roughness=0.14, metallic=0.1, alpha=0.92)
+    bottle_green = make_pbr_mat("ShelfBottleGreen", (0.10, 0.36, 0.16), roughness=0.14, metallic=0.1, alpha=0.92)
+    brass = make_pbr_mat("LanternBrass", (0.82, 0.60, 0.20), roughness=0.25, metallic=0.92)
+    glow = make_pbr_mat("LanternGlow", (1.0, 0.68, 0.22), roughness=0.2, emission=(1.0, 0.62, 0.20), emission_strength=2.8)
+
+    # Thick walnut shelf plank + 2 wrought-iron brackets
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.14, 0))
+    plank = bpy.context.active_object
+    plank.scale = (1.35, 0.28, 0.045)
+    bpy.ops.object.transform_apply(scale=True)
+    add_bevel(plank, 0.006, 2)
+    plank.data.materials.append(wood)
+
+    for bx in (-0.48, 0.48):
+        add_tube_curve([
+            (bx, -0.02, -0.22, 0.014),
+            (bx, -0.10, -0.12, 0.012),
+            (bx, -0.22, -0.02, 0.014),
+        ], f"Bracket_{bx}", iron, res_u=6, bevel_res=4)
+
+    # Row of tilted vintage hardcover books on left side
+    for i, (bx, bmat, rot_y) in enumerate(((-0.52, book1, 0), (-0.46, book2, 0), (-0.40, book3, 0), (-0.32, book1, 0.22))):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(bx, -0.14, 0.14), rotation=(0, rot_y, 0))
+        bk = bpy.context.active_object
+        bk.scale = (0.048, 0.17, 0.23 - (i % 2) * 0.025)
+        bpy.ops.object.transform_apply(scale=True)
+        bk.data.materials.append(bmat)
+
+    # Glowing vintage brass oil lantern in center-right
+    add_lathe_mesh([
+        (0.068, 0.022),
+        (0.072, 0.065),
+        (0.052, 0.095),
+    ], "LanternBase", brass, segs=14).location = (0.08, -0.14, 0)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=0.046, depth=0.14, location=(0.08, -0.14, 0.165))
+    bpy.context.active_object.data.materials.append(glow)
+    add_lathe_mesh([
+        (0.056, 0.235),
+        (0.064, 0.255),
+        (0.024, 0.295),
+    ], "LanternCap", brass, segs=14).location = (0.08, -0.14, 0)
+
+    # 3 Rare liquor bottles on right side
+    for rx, rmat, sc in ((0.32, bottle_amber, 1.0), (0.44, bottle_green, 0.88), (0.55, bottle_amber, 1.08)):
+        b = add_lathe_mesh([
+            (0.040, 0.022),
+            (0.042, 0.18 * sc),
+            (0.015, 0.24 * sc),
+            (0.015, 0.31 * sc),
+        ], f"RareBottle_{rx}", rmat, segs=12)
+        b.location = (rx, -0.14, 0)
+
+    export_asset("wall_shelf_decor")
+
+
+# 14. OPEN MAHOGANY POKER CHIP CHEST WITH STACKED CHIPS (for bar counter / side table!)
+def build_poker_chest():
+    clear_scene()
+    wood = make_pbr_mat("ChestMahogany", (0.26, 0.10, 0.05), roughness=0.42, metallic=0.10)
+    felt = make_pbr_mat("ChestFelt", (0.08, 0.26, 0.15), roughness=0.92)
+    brass = make_pbr_mat("ChestBrass", (0.84, 0.64, 0.22), roughness=0.24, metallic=0.94)
+    chip_r = make_pbr_mat("ChipRed", (0.68, 0.10, 0.10), roughness=0.35, metallic=0.2)
+    chip_g = make_pbr_mat("ChipGold", (0.86, 0.62, 0.16), roughness=0.30, metallic=0.4)
+    chip_b = make_pbr_mat("ChipBlue", (0.12, 0.24, 0.48), roughness=0.35, metallic=0.2)
+
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.035))
+    box = bpy.context.active_object
+    box.scale = (0.34, 0.22, 0.07)
+    bpy.ops.object.transform_apply(scale=True)
+    add_bevel(box, 0.005, 2)
+    box.data.materials.append(wood)
+
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.068))
+    liner = bpy.context.active_object
+    liner.scale = (0.30, 0.18, 0.01)
+    liner.data.materials.append(felt)
+
+    # Open hinged lid angled back
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0.14, 0.15), rotation=(-1.18, 0, 0))
+    lid = bpy.context.active_object
+    lid.scale = (0.34, 0.22, 0.026)
+    bpy.ops.object.transform_apply(scale=True)
+    add_bevel(lid, 0.004, 2)
+    lid.data.materials.append(wood)
+
+    # Brass front latch
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.112, 0.045))
+    latch = bpy.context.active_object
+    latch.scale = (0.045, 0.012, 0.028)
+    latch.data.materials.append(brass)
+
+    # 3 Neat rows of colorful poker chips inside
+    for cx, cmat in ((-0.095, chip_r), (0.0, chip_g), (0.095, chip_b)):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=0.024, depth=0.14, location=(cx, 0, 0.082), rotation=(math.pi / 2, 0, 0))
+        bpy.context.active_object.data.materials.append(cmat)
+
+    export_asset("poker_chest")
+
+
 if __name__ == "__main__":
     build_pub_chair()
     build_bar_stool()
@@ -665,4 +990,10 @@ if __name__ == "__main__":
     build_beer_tap_tower()
     build_cash_register()
     build_side_table()
-    print("[Blender Env] All 8 speakeasy environment models exported successfully!")
+    build_vintage_gramophone()
+    build_wall_clock()
+    build_coat_rack()
+    build_speakeasy_booth()
+    build_wall_shelf_decor()
+    build_poker_chest()
+    print("[Blender Env] All 14 speakeasy environment models exported successfully!")
