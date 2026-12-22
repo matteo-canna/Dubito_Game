@@ -981,6 +981,361 @@ def build_poker_chest():
     export_asset("poker_chest")
 
 
+# 15. SCULPTED NOIR BARTENDER (Replaces primitive cylinder/sphere bartender behind the bar!)
+def build_bartender_noir():
+    clear_scene()
+    vest = make_pbr_mat("BartVest", (0.24, 0.06, 0.08), roughness=0.72, metallic=0.06)
+    shirt = make_pbr_mat("BartShirt", (0.84, 0.80, 0.72), roughness=0.80)
+    apron = make_pbr_mat("BartApron", (0.09, 0.08, 0.08), roughness=0.84)
+    skin = make_pbr_mat("BartSkin", (0.58, 0.42, 0.34), roughness=0.78)
+    hair = make_pbr_mat("BartHair", (0.10, 0.08, 0.07), roughness=0.82)
+    brass = make_pbr_mat("BartBrass", (0.84, 0.64, 0.22), roughness=0.25, metallic=0.92)
+    cloth = make_pbr_mat("BartCloth", (0.92, 0.89, 0.82), roughness=0.90)
+
+    # Torso in tailored burgundy vest + lower black bar apron
+    add_lathe_mesh([
+        (0.18, 0.72),
+        (0.20, 0.92),
+        (0.22, 1.18),
+        (0.23, 1.38),
+        (0.14, 1.48),
+    ], "BartTorso", vest, segs=18)
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.21, depth=0.45, location=(0, 0, 0.78))
+    ap = bpy.context.active_object
+    ap.data.materials.append(apron)
+    shade_smooth(ap)
+
+    # Crisp white shirt chest triangle + buttons + black bowtie
+    bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=0.11, radius2=0.02, depth=0.22, location=(0, -0.175, 1.35), rotation=(math.pi, 0, 0))
+    bpy.context.active_object.data.materials.append(shirt)
+    for bz in (1.06, 1.15, 1.24):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=6, ring_count=6, radius=0.010, location=(0, -0.222, bz))
+        bpy.context.active_object.data.materials.append(brass)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.155, 1.455))
+    bt = bpy.context.active_object
+    bt.scale = (0.095, 0.025, 0.036)
+    bt.data.materials.append(apron)
+
+    # Sculpted head, neck, combed hair, handlebar mustache & eyebrows
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.072, depth=0.14, location=(0, 0, 1.50))
+    bpy.context.active_object.data.materials.append(skin)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=12, radius=0.142, location=(0, 0, 1.64))
+    hd = bpy.context.active_object
+    hd.scale = (0.88, 0.96, 1.08)
+    bpy.ops.object.transform_apply(scale=True)
+    hd.data.materials.append(skin)
+    shade_smooth(hd)
+
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=0.145, location=(0, 0.015, 1.68))
+    hc = bpy.context.active_object
+    hc.scale = (0.90, 0.98, 0.72)
+    hc.data.materials.append(hair)
+    shade_smooth(hc)
+
+    # Handlebar mustache via NURBS curve!
+    add_tube_curve([
+        (-0.088, -0.115, 1.585, 0.008),
+        (-0.045, -0.135, 1.592, 0.016),
+        (0.0, -0.142, 1.596, 0.015),
+        (0.045, -0.135, 1.592, 0.016),
+        (0.088, -0.115, 1.585, 0.008),
+    ], "BartMustache", hair, res_u=10, bevel_res=4)
+
+    # Continuous rolled-sleeve arms holding bar towel & polishing glass
+    for side in (-1, 1):
+        add_tube_curve([
+            (side * 0.20, 0.0, 1.38, 0.062),
+            (side * 0.27, -0.05, 1.24, 0.052),
+            (side * 0.25, -0.18, 1.15, 0.044),
+        ], f"BartSleeve_{side}", shirt, res_u=8, bevel_res=5)
+        add_tube_curve([
+            (side * 0.25, -0.18, 1.15, 0.042),
+            (side * 0.16, -0.32, 1.16, 0.036),
+            (side * 0.07, -0.39, 1.18, 0.036),
+        ], f"BartFore_{side}", skin, res_u=8, bevel_res=5)
+
+    # White bar towel draped over shoulder/hand
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0.06, -0.41, 1.19), rotation=(0.2, 0.3, 0.1))
+    tw = bpy.context.active_object
+    tw.scale = (0.12, 0.09, 0.09)
+    add_bevel(tw, 0.018, 2)
+    tw.data.materials.append(cloth)
+
+    export_asset("bartender_noir")
+
+
+# 16. SCULPTED NOIR BACKGROUND PATRON (Trench coat, upturned collar, tilted fedora & whiskey glass!)
+def build_patron_noir():
+    clear_scene()
+    coat = make_pbr_mat("PatronCoat", (0.12, 0.10, 0.11), roughness=0.82, metallic=0.05)
+    lapel = make_pbr_mat("PatronLapel", (0.07, 0.06, 0.07), roughness=0.72, metallic=0.08)
+    skin = make_pbr_mat("PatronSkin", (0.42, 0.31, 0.25), roughness=0.84)
+    hat = make_pbr_mat("PatronHat", (0.08, 0.07, 0.08), roughness=0.86)
+    band = make_pbr_mat("PatronBand", (0.50, 0.14, 0.10), roughness=0.65)
+    drink = make_pbr_mat("PatronDrink", (0.82, 0.45, 0.10), roughness=0.18, metallic=0.1, alpha=0.88)
+
+    # Seated trench-coated torso + broad shoulders + high noir collar
+    add_lathe_mesh([
+        (0.19, 0.48),
+        (0.18, 0.72),
+        (0.21, 0.96),
+        (0.22, 1.06),
+        (0.11, 1.14),
+    ], "PatronTorso", coat, segs=16)
+
+    for side in (-1, 1):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(side * 0.09, -0.15, 1.02), rotation=(0.15, side * -0.25, side * -0.35))
+        lp = bpy.context.active_object
+        lp.scale = (0.075, 0.025, 0.24)
+        lp.data.materials.append(lapel)
+
+    # Shadowed head + tilted noir Fedora hat!
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=0.132, location=(0, -0.02, 1.24))
+    hd = bpy.context.active_object
+    hd.scale = (0.90, 0.98, 1.06)
+    hd.data.materials.append(skin)
+    shade_smooth(hd)
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=20, radius=0.235, depth=0.018, location=(0, -0.03, 1.335), rotation=(-0.16, 0.08, 0))
+    brim = bpy.context.active_object
+    brim.data.materials.append(hat)
+    shade_smooth(brim)
+
+    bpy.ops.mesh.primitive_cone_add(vertices=18, radius1=0.13, radius2=0.105, depth=0.125, location=(0, -0.02, 1.395), rotation=(-0.16, 0.08, 0))
+    cr = bpy.context.active_object
+    cr.data.materials.append(hat)
+    shade_smooth(cr)
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=0.128, depth=0.024, location=(0, -0.025, 1.355), rotation=(-0.16, 0.08, 0))
+    bd = bpy.context.active_object
+    bd.data.materials.append(band)
+    shade_smooth(bd)
+
+    # Left arm resting, right arm holding amber whiskey glass
+    add_tube_curve([
+        (-0.20, 0.0, 1.02, 0.056),
+        (-0.24, -0.12, 0.84, 0.048),
+        (-0.18, -0.28, 0.78, 0.042),
+    ], "PatronArmL", coat, res_u=8, bevel_res=5)
+
+    add_tube_curve([
+        (0.20, 0.0, 1.02, 0.056),
+        (0.25, -0.12, 0.86, 0.048),
+        (0.20, -0.30, 0.86, 0.042),
+    ], "PatronArmR", coat, res_u=8, bevel_res=5)
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.038, depth=0.09, location=(0.19, -0.34, 0.89))
+    gl = bpy.context.active_object
+    gl.data.materials.append(drink)
+    shade_smooth(gl)
+
+    export_asset("patron_noir")
+
+
+# 17. VINTAGE SPEAKEASY POOL TABLE (Mahogany frame, green baize, leather pockets, colorful billiard balls & cues!)
+def build_pool_table():
+    clear_scene()
+    wood = make_pbr_mat("PoolMahogany", (0.22, 0.10, 0.05), roughness=0.40, metallic=0.10)
+    felt = make_pbr_mat("PoolBaize", (0.06, 0.28, 0.16), roughness=0.92)
+    leather = make_pbr_mat("PoolPocket", (0.06, 0.04, 0.04), roughness=0.62)
+    brass = make_pbr_mat("PoolBrass", (0.82, 0.62, 0.20), roughness=0.24, metallic=0.94)
+    cue_wood = make_pbr_mat("CueWood", (0.64, 0.44, 0.24), roughness=0.38)
+
+    # Playing surface bed + thick mahogany rails
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.78))
+    bed = bpy.context.active_object
+    bed.scale = (1.36, 2.36, 0.08)
+    bed.data.materials.append(felt)
+
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.72))
+    apron = bpy.context.active_object
+    apron.scale = (1.52, 2.52, 0.18)
+    add_bevel(apron, 0.015, 2)
+    apron.data.materials.append(wood)
+
+    # Raised wooden rails around perimeter
+    for rx, ry, sx, sy in (
+        (-0.71, 0, 0.11, 2.52), (0.71, 0, 0.11, 2.52),
+        (0, -1.21, 1.52, 0.11), (0, 1.21, 1.52, 0.11)
+    ):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(rx, ry, 0.835))
+        r = bpy.context.active_object
+        r.scale = (sx, sy, 0.065)
+        add_bevel(r, 0.012, 2)
+        r.data.materials.append(wood)
+
+    # 6 Corner & side leather pockets with brass corner caps
+    for px, py in ((-0.68, -1.18), (0.68, -1.18), (-0.68, 1.18), (0.68, 1.18), (-0.69, 0), (0.69, 0)):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.065, depth=0.09, location=(px, py, 0.835))
+        bpy.context.active_object.data.materials.append(leather)
+        bpy.ops.mesh.primitive_torus_add(major_segments=12, minor_segments=6, major_radius=0.072, minor_radius=0.010, location=(px, py, 0.872))
+        bpy.context.active_object.data.materials.append(brass)
+
+    # 4 Turned heavy mahogany legs
+    for lx in (-0.60, 0.60):
+        for ly in (-1.05, 1.05):
+            leg = add_lathe_mesh([
+                (0.065, 0.0),
+                (0.088, 0.14),
+                (0.055, 0.34),
+                (0.095, 0.56),
+                (0.080, 0.68),
+            ], f"PoolLeg_{lx}_{ly}", wood, segs=14)
+            leg.location = (lx, ly, 0)
+
+    # Rack of colorful billiard balls + cue ball + 2 resting pool cues!
+    ball_cols = [
+        (0.95, 0.92, 0.85), (0.90, 0.72, 0.08), (0.12, 0.24, 0.75),
+        (0.78, 0.12, 0.10), (0.45, 0.12, 0.58), (0.05, 0.05, 0.05),
+        (0.10, 0.52, 0.22), (0.85, 0.38, 0.08)
+    ]
+    ball_pos = [
+        (0.0, -0.58), (0.0, 0.25), (-0.06, 0.36), (0.06, 0.36),
+        (-0.12, 0.47), (0.0, 0.47), (0.12, 0.47), (-0.28, -0.12)
+    ]
+    for bi, ((bx, by), col) in enumerate(zip(ball_pos, ball_cols)):
+        bm = make_pbr_mat(f"Ball_{bi}", col, roughness=0.14, metallic=0.08)
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=8, radius=0.032, location=(bx, by, 0.852))
+        bpy.context.active_object.data.materials.append(bm)
+        shade_smooth(bpy.context.active_object)
+
+    # Resting billiard cue across the mahogany rail
+    bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=0.015, radius2=0.007, depth=1.45, location=(0.45, -0.25, 0.885), rotation=(math.pi / 2, 0, 0.22))
+    cue = bpy.context.active_object
+    cue.data.materials.append(cue_wood)
+    shade_smooth(cue)
+
+    export_asset("pool_table")
+
+
+# 18. FLOOR-STANDING WOOD & IRON WINE/WHISKEY RACK FILLED WITH HORIZONTAL BOTTLES
+def build_wine_rack():
+    clear_scene()
+    wood = make_pbr_mat("WineWood", (0.20, 0.10, 0.05), roughness=0.52, metallic=0.06)
+    iron = make_pbr_mat("WineIron", (0.10, 0.10, 0.11), roughness=0.45, metallic=0.86)
+    glass_g = make_pbr_mat("WineGlassG", (0.08, 0.30, 0.12), roughness=0.14, metallic=0.12)
+    glass_r = make_pbr_mat("WineGlassR", (0.38, 0.06, 0.06), roughness=0.14, metallic=0.12)
+    cork = make_pbr_mat("WineCork", (0.68, 0.50, 0.26), roughness=0.82)
+
+    # Tall cabinet frame
+    for sx in (-0.48, 0.48):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(sx, 0, 0.90))
+        post = bpy.context.active_object
+        post.scale = (0.06, 0.36, 1.80)
+        post.data.materials.append(wood)
+
+    for sz in (0.06, 0.50, 0.94, 1.38, 1.78):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, sz))
+        sh = bpy.context.active_object
+        sh.scale = (1.02, 0.38, 0.045)
+        sh.data.materials.append(wood)
+
+    # Horizontal wine bottles racked across 4 tiers (16 bottles!)
+    for tier_i, tz in enumerate((0.20, 0.64, 1.08, 1.52)):
+        for col in range(4):
+            bx = -0.33 + col * 0.22
+            bmat = glass_g if (col + tier_i) % 2 == 0 else glass_r
+            bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.044, depth=0.28, location=(bx, 0.02, tz), rotation=(math.pi / 2, 0, 0))
+            bpy.context.active_object.data.materials.append(bmat)
+            shade_smooth(bpy.context.active_object)
+            bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.017, depth=0.09, location=(bx, -0.15, tz), rotation=(math.pi / 2, 0, 0))
+            bpy.context.active_object.data.materials.append(cork)
+
+    # Top wrought-iron decorative crest
+    bpy.ops.mesh.primitive_torus_add(major_segments=18, minor_segments=6, major_radius=0.32, minor_radius=0.014, location=(0, 0, 1.84), rotation=(math.pi / 2, 0, 0))
+    bpy.context.active_object.data.materials.append(iron)
+
+    export_asset("wine_rack")
+
+
+# 19. ANTIQUE 1930s ONE-ARMED BANDIT SLOT MACHINE (Brass, crimson enamel, glowing 3-reel window & side lever!)
+def build_vintage_slot_machine():
+    clear_scene()
+    crimson = make_pbr_mat("SlotCrimson", (0.42, 0.05, 0.06), roughness=0.32, metallic=0.35)
+    brass = make_pbr_mat("SlotBrass", (0.86, 0.66, 0.22), roughness=0.22, metallic=0.95)
+    chrome = make_pbr_mat("SlotChrome", (0.82, 0.84, 0.88), roughness=0.18, metallic=0.96)
+    reel_glow = make_pbr_mat("SlotReelGlow", (0.96, 0.90, 0.72), roughness=0.2, emission=(1.0, 0.86, 0.52), emission_strength=1.9)
+    wood_stand = make_pbr_mat("SlotStand", (0.18, 0.09, 0.045), roughness=0.52)
+
+    # Wooden pub stand pedestal
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 0.42))
+    st = bpy.context.active_object
+    st.scale = (0.52, 0.46, 0.84)
+    add_bevel(st, 0.015, 2)
+    st.data.materials.append(wood_stand)
+
+    # Heavy cast-iron & crimson slot cabinet
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 1.24))
+    cab = bpy.context.active_object
+    cab.scale = (0.48, 0.42, 0.78)
+    add_bevel(cab, 0.025, 2)
+    cab.data.materials.append(crimson)
+
+    # Brass top dome marquee + coin payout tray
+    bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=0.23, depth=0.38, location=(0, 0, 1.63), rotation=(math.pi / 2, 0, 0))
+    bpy.context.active_object.data.materials.append(brass)
+    shade_smooth(bpy.context.active_object)
+
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, -0.22, 0.94))
+    tray = bpy.context.active_object
+    tray.scale = (0.34, 0.10, 0.09)
+    tray.data.materials.append(chrome)
+
+    # 3 Illuminated spinning reel drums behind front frame
+    for rx in (-0.11, 0.0, 0.11):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.075, depth=0.085, location=(rx, -0.175, 1.32), rotation=(0, math.pi / 2, 0))
+        bpy.context.active_object.data.materials.append(reel_glow)
+        shade_smooth(bpy.context.active_object)
+
+    # Iconic chrome side pull-arm with red ball knob!
+    add_tube_curve([
+        (0.24, 0.0, 1.18, 0.016),
+        (0.34, 0.0, 1.18, 0.014),
+        (0.35, -0.04, 1.48, 0.012),
+    ], "SlotArm", chrome, res_u=8, bevel_res=5)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.038, location=(0.35, -0.04, 1.51))
+    bpy.context.active_object.data.materials.append(crimson)
+    shade_smooth(bpy.context.active_object)
+
+    export_asset("vintage_slot_machine")
+
+
+# 20. SPEAKEASY BRASS FLOOR LAMP WITH WARM GLOWING FRINGED SHADE
+def build_floor_lamp_noir():
+    clear_scene()
+    brass = make_pbr_mat("FloorLampBrass", (0.78, 0.58, 0.20), roughness=0.26, metallic=0.94)
+    shade_mat = make_pbr_mat(
+        "FloorLampShade", (0.95, 0.62, 0.24), roughness=0.65,
+        emission=(1.0, 0.58, 0.18), emission_strength=2.2
+    )
+    fringe = make_pbr_mat("LampFringe", (0.42, 0.08, 0.08), roughness=0.88)
+
+    # Turned brass base & tall slender fluted pole
+    add_lathe_mesh([
+        (0.21, 0.0),
+        (0.19, 0.045),
+        (0.11, 0.09),
+        (0.038, 0.16),
+        (0.022, 0.85),
+        (0.036, 0.92),
+        (0.020, 1.58),
+    ], "LampStand", brass, segs=18)
+
+    # Glowing pleated dome lampshade + burgundy fringe rim!
+    add_lathe_mesh([
+        (0.26, 1.42),
+        (0.24, 1.52),
+        (0.17, 1.66),
+        (0.08, 1.72),
+    ], "LampShadeBody", shade_mat, segs=20)
+
+    bpy.ops.mesh.primitive_torus_add(major_segments=20, minor_segments=6, major_radius=0.26, minor_radius=0.018, location=(0, 0, 1.415))
+    bpy.context.active_object.data.materials.append(fringe)
+
+    export_asset("floor_lamp_noir")
+
+
 if __name__ == "__main__":
     build_pub_chair()
     build_bar_stool()
@@ -996,4 +1351,10 @@ if __name__ == "__main__":
     build_speakeasy_booth()
     build_wall_shelf_decor()
     build_poker_chest()
-    print("[Blender Env] All 14 speakeasy environment models exported successfully!")
+    build_bartender_noir()
+    build_patron_noir()
+    build_pool_table()
+    build_wine_rack()
+    build_vintage_slot_machine()
+    build_floor_lamp_noir()
+    print("[Blender Env] All 20 speakeasy environment & NPC models exported successfully!")

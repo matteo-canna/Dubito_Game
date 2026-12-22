@@ -609,6 +609,15 @@ def build_anatomical_torso(style, cloth_mat, fur_mat, trim_mat, metal_mat, accen
             lace.data.materials.append(accent_mat)
             extras.append(lace)
 
+        # Elegant black gothic shoulder capelet / lace epaulets framing Foxy's silhouette!
+        for side in (-1, 1):
+            ep = add_ellipsoid((side * 0.165, 0.005, 0.562), (0.068, 0.095, 0.032), rot=(0.1, side * 0.32, 0), segs=12)
+            ep.data.materials.append(cloth_mat)
+            extras.append(ep)
+            ep_trim = add_ellipsoid((side * 0.182, -0.005, 0.556), (0.042, 0.075, 0.016), rot=(0.1, side * 0.38, 0), segs=10)
+            ep_trim.data.materials.append(accent_mat)
+            extras.append(ep_trim)
+
         # Iconic silver cross necklace clearly in front of the chest (no clipping!)
         c_v = add_box((0, -0.152, 0.525), (0.014, 0.010, 0.078), subsurf=0)
         c_h = add_box((0, -0.152, 0.546), (0.050, 0.010, 0.014), subsurf=0)
@@ -731,13 +740,19 @@ def build_anatomical_torso(style, cloth_mat, fur_mat, trim_mat, metal_mat, accen
         tie_tail.data.materials.append(trim_mat)
         extras.extend([knot, tie_tail])
 
-        # Brass pocket watch chain curving across lower bouncer shirt/vest!
+        # Brass pocket watch chain curving across lower bouncer shirt/vest + tailored leather vest lapels!
         bull_chain = add_tube_curve([
             (-0.13, -0.218, 0.27, 0.006),
             (-0.06, -0.228, 0.21, 0.006),
             (0.0, -0.225, 0.24, 0.006),
         ], "BullChain", metal_mat, res_u=8, bevel_res=4, fill_caps=False)
         extras.append(bull_chain)
+
+        # Open bouncer leather vest side panels & shoulder piping for rich silhouette depth
+        for side in (-1, 1):
+            vp = add_ellipsoid((side * 0.175, -0.065, 0.36), (0.105, 0.145, 0.215), segs=12)
+            vp.data.materials.append(accent_mat)
+            extras.append(vp)
 
         for side in (-1, 1):
             # Cognac leather bouncer suspenders running cleanly OUTSIDE the pectorals down to the belt!
@@ -849,11 +864,13 @@ def build_anatomical_torso(style, cloth_mat, fur_mat, trim_mat, metal_mat, accen
             st.data.materials.append(metal_mat)
             collar_studs.append(st)
 
-        # Gold dog-tag pendant hanging cleanly at bottom of chain!
+        # Gold dog-tag pendant + skull medallion hanging cleanly at bottom of chain!
         tag = add_box((0, -0.214, 0.412), (0.038, 0.010, 0.054), rot=(-0.15, 0, 0), subsurf=0)
         tag.data.materials.append(metal_mat)
+        med = add_ellipsoid((0.022, -0.216, 0.422), (0.018, 0.008, 0.022), segs=10)
+        med.data.materials.append(metal_mat)
 
-        return join_objects([torso_main, fur_shoulders, tank_hem, holster_strap, *collar_studs, gold_chain, *link_objs, tag], "TorsoMesh", origin=(0, 0, 0))
+        return join_objects([torso_main, fur_shoulders, tank_hem, holster_strap, *collar_studs, gold_chain, *link_objs, tag, med], "TorsoMesh", origin=(0, 0, 0))
 
 
 def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, brass_mat, hair_mat):
@@ -1044,11 +1061,12 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
             nost.data.materials.append(dark_mat)
             extras.append(nost)
 
-        # Heavy black butcher beard & sideburns
+        # Heavy black butcher beard & sideburns + bristly boar hair crest on top of head!
         beard_sides = voxel_sculpt_fuse([
             add_ellipsoid((-0.115, -0.065, -0.075), (0.060, 0.080, 0.066)),
             add_ellipsoid((0.115, -0.065, -0.075), (0.060, 0.080, 0.066)),
             add_ellipsoid((0, -0.11, -0.075), (0.112, 0.062, 0.034)),
+            add_ellipsoid((0, 0.01, 0.162), (0.078, 0.115, 0.036)),
         ], "BeardSides", hair_mat, voxel_size=0.010, smooth_iters=5, decimate_ratio=0.25)
         extras.append(beard_sides)
 
@@ -1104,12 +1122,17 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
         ring.data.materials.append(brass_mat)
         extras.append(ring)
 
-        # Shaggy dark brow fur tuft between Toar's horns
+        # Shaggy dark brow fur tuft between Toar's horns + nose bridge battle scar!
         tuft = voxel_sculpt_fuse([
             add_ellipsoid((0, -0.06, 0.155), (0.115, 0.068, 0.048)),
             add_ellipsoid((0, -0.09, 0.135), (0.085, 0.055, 0.035)),
+            add_ellipsoid((0, 0.125, 0.065), (0.115, 0.055, 0.095)),
         ], "BullTuft", hair_mat, voxel_size=0.010, smooth_iters=5, decimate_ratio=0.28)
         extras.append(tuft)
+
+        bscar = add_box((-0.035, -0.225, 0.018), (0.052, 0.008, 0.010), rot=(0.2, 0.1, 0.45), subsurf=0)
+        bscar.data.materials.append(horn_mat)
+        extras.append(bscar)
 
         # Massive 100% CONTINUOUS sweeping water buffalo horns via NURBS curve + dark base rings!
         for side in (-1, 1):
@@ -1253,6 +1276,27 @@ def build_sculpted_arms(style, sleeve_mat, arm_fur_mat, glove_mat, tattoo_mat):
                 )
                 st.data.materials.append(sleeve_mat)
                 parts.append(st)
+
+        # Add subtle rings on fingers & silver wrist bangles for Foxy!
+        if style in ("scubby", "toar"):
+            bpy.ops.mesh.primitive_torus_add(
+                major_segments=10, minor_segments=5,
+                major_radius=0.0115 * thick, minor_radius=0.0035,
+                location=(-side * 0.024 + 0.009 * thick, -0.468, -0.236), rotation=(math.pi / 2, 0, 0)
+            )
+            ring_f = bpy.context.active_object
+            ring_f.data.materials.append(sleeve_mat if style == "toar" else tattoo_mat)
+            parts.append(ring_f)
+        elif style == "foxy":
+            for wy in (-0.34, -0.365):
+                bpy.ops.mesh.primitive_torus_add(
+                    major_segments=14, minor_segments=5,
+                    major_radius=0.039 * thick, minor_radius=0.005,
+                    location=(-side * 0.014, wy, -0.234), rotation=(math.pi / 2, 0, 0)
+                )
+                bangle = bpy.context.active_object
+                bangle.data.materials.append(arm_fur_mat)
+                parts.append(bangle)
 
         arm = join_objects(parts, name, origin=(0, 0, 0))
         arms.append(arm)

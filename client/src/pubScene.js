@@ -695,6 +695,70 @@ export class PubScene {
       chest2.rotation.y = -0.85;
       this.envPropsGroup.add(chest2);
     }
+
+    // 13. Sculpted Blender Noir Bartender behind the bar (swaps out placeholder bartender cleanly!)
+    const glbBart = cloneBlenderProp('bartender_noir');
+    if (glbBart) {
+      if (this.bartender?.group) this.bartender.group.visible = false;
+      glbBart.position.set(0.75, 0, -5.65);
+      this.envPropsGroup.add(glbBart);
+      this.bartender = { group: glbBart, head: glbBart, wipeArm: null, isBlenderNpc: true };
+    }
+
+    // 14. 3 Sculpted Blender Noir Patrons in trench coats & tilted fedoras seated at side booths!
+    const patronSpots = [
+      { pos: [-5.48, 0.04, -3.35], rotY: Math.PI / 2 },
+      { pos: [5.48, 0.04, -3.25], rotY: -Math.PI / 2 },
+      { pos: [-5.48, 0.04, 3.55], rotY: Math.PI / 2 }
+    ];
+    let swappedPatrons = false;
+    patronSpots.forEach((ps, i) => {
+      const gp = cloneBlenderProp('patron_noir');
+      if (gp) {
+        swappedPatrons = true;
+        gp.position.set(...ps.pos);
+        gp.rotation.y = ps.rotY;
+        this.envPropsGroup.add(gp);
+      }
+    });
+    if (swappedPatrons) {
+      for (const oldP of this.bgPatrons) {
+        if (oldP.group) oldP.group.visible = false;
+      }
+    }
+
+    // 15. Vintage Speakeasy Pool Table (mahogany, green baize, colored billiard balls & cue) + green pendant shade!
+    const pool = cloneBlenderProp('pool_table');
+    if (pool) {
+      pool.position.set(2.25, 0, 4.45);
+      pool.rotation.y = Math.PI / 2;
+      this.envPropsGroup.add(pool);
+    }
+
+    // 16. Floor-Standing Wood & Iron Wine/Whiskey Rack filled with 16 horizontal bottles!
+    const wine = cloneBlenderProp('wine_rack');
+    if (wine) {
+      wine.position.set(-6.02, 0, -1.35);
+      wine.rotation.y = Math.PI / 2;
+      this.envPropsGroup.add(wine);
+    }
+
+    // 17. Antique 1930s One-Armed Bandit Slot Machine with illuminated reels!
+    const slot = cloneBlenderProp('vintage_slot_machine');
+    if (slot) {
+      slot.position.set(5.85, 0, -1.55);
+      slot.rotation.y = -Math.PI / 2 - 0.18;
+      this.envPropsGroup.add(slot);
+    }
+
+    // 18. 3 Glowing Brass Speakeasy Floor Lamps with fringed shades creating warm pools along the walls!
+    for (const [lx, lz] of [[-5.55, -2.05], [5.55, -4.45], [-5.55, 4.75]]) {
+      const flamp = cloneBlenderProp('floor_lamp_noir');
+      if (flamp) {
+        flamp.position.set(lx, 0, lz);
+        this.envPropsGroup.add(flamp);
+      }
+    }
   }
 
   buildPubEnvironment() {
@@ -1121,6 +1185,49 @@ export class PubScene {
     bottleInst.instanceMatrix.needsUpdate = true;
     bottleInst.instanceColor.needsUpdate = true;
     this.scene.add(bottleInst);
+
+    // Overhead green billiard pendant lamp above the rear pool table + Heavy Reinforced Speakeasy Entrance Door with peephole!
+    const poolLampGroup = new THREE.Group();
+    poolLampGroup.position.set(2.25, 2.58, 4.45);
+    const greenShadeMat = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.3, metalness: 0.5, side: THREE.DoubleSide });
+    const poolBar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.45, 8), brassDecorMat);
+    poolBar.rotation.z = Math.PI / 2;
+    poolLampGroup.add(poolBar);
+    for (const px of [-0.52, 0.52]) {
+      const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 2.55, 6), ironMat);
+      chain.position.set(px, 1.28, 0);
+      poolLampGroup.add(chain);
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.16, 14, 1, true), greenShadeMat);
+      cone.position.set(px, -0.06, 0);
+      poolLampGroup.add(cone);
+      const pbulb = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.9, 1.0) }));
+      pbulb.position.set(px, -0.10, 0);
+      poolLampGroup.add(pbulb);
+    }
+    this.scene.add(poolLampGroup);
+
+    // Heavy Reinforced Speakeasy Door on the rear wall with iron straps & sliding brass peephole!
+    const doorGroup = new THREE.Group();
+    doorGroup.position.set(-2.55, 0, 6.28);
+    doorGroup.rotation.y = Math.PI;
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.42, 2.52, 0.14), beamMat);
+    doorFrame.position.y = 1.26;
+    doorGroup.add(doorFrame);
+    const doorSlab = new THREE.Mesh(new THREE.BoxGeometry(1.22, 2.38, 0.10), darkWalnutMat);
+    doorSlab.position.set(0, 1.19, 0.03);
+    doorGroup.add(doorSlab);
+    for (const hy of [0.55, 1.85]) {
+      const hinge = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.04), ironMat);
+      hinge.position.set(-0.38, hy, 0.08);
+      doorGroup.add(hinge);
+    }
+    const peep = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.05), brassDecorMat);
+    peep.position.set(0, 1.72, 0.08);
+    doorGroup.add(peep);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), brassDecorMat);
+    knob.position.set(0.44, 1.05, 0.11);
+    doorGroup.add(knob);
+    this.scene.add(doorGroup);
 
     // Living Bartender behind the bar!
     this.bartender = createBartender();
@@ -1860,8 +1967,15 @@ export class PubScene {
 
       // Living Pub animations: Bartender wiping glasses & shadowy patrons drinking/nodding
       if (this.bartender) {
-        this.bartender.wipeArm.rotation.z = Math.sin(elapsed * 3.2) * 0.22;
-        this.bartender.head.rotation.y = Math.sin(elapsed * 0.6) * 0.35;
+        if (this.bartender.wipeArm) {
+          this.bartender.wipeArm.rotation.z = Math.sin(elapsed * 3.2) * 0.22;
+        }
+        if (this.bartender.isBlenderNpc) {
+          this.bartender.group.rotation.y = Math.sin(elapsed * 0.55) * 0.16;
+          this.bartender.group.position.y = Math.sin(elapsed * 2.1) * 0.012;
+        } else if (this.bartender.head) {
+          this.bartender.head.rotation.y = Math.sin(elapsed * 0.6) * 0.35;
+        }
       }
       for (const p of this.bgPatrons) {
         p.head.rotation.y = Math.sin(elapsed * 0.75 + p.phase) * 0.25;

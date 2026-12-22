@@ -101,7 +101,13 @@ export async function preloadBlenderProps() {
     'coat_rack',
     'speakeasy_booth',
     'wall_shelf_decor',
-    'poker_chest'
+    'poker_chest',
+    'bartender_noir',
+    'patron_noir',
+    'pool_table',
+    'wine_rack',
+    'vintage_slot_machine',
+    'floor_lamp_noir'
   ];
 
   const noShadowModels = new Set([
@@ -109,7 +115,9 @@ export async function preloadBlenderProps() {
     'bar_stool', 'oak_barrel', 'wurlitzer_jukebox',
     'wall_sconce', 'beer_tap_tower', 'cash_register', 'side_table',
     'vintage_gramophone', 'wall_clock', 'coat_rack',
-    'speakeasy_booth', 'wall_shelf_decor', 'poker_chest'
+    'speakeasy_booth', 'wall_shelf_decor', 'poker_chest',
+    'bartender_noir', 'patron_noir', 'pool_table',
+    'wine_rack', 'vintage_slot_machine', 'floor_lamp_noir'
   ]);
 
   await Promise.all(
@@ -271,33 +279,72 @@ export function createFirstPersonHands(characterId) {
   const spec = CHARACTERS.find((c) => c.id === characterId) || CHARACTERS[0];
   const group = new THREE.Group();
   const sleeveMat = mat(spec.jacketColor, 0.65, 0.12);
-  const furMat = mat(spec.furColor, 0.85, 0.02);
+  const furMat = mat(spec.furColor, 0.84, 0.02);
+  const gloveMat = mat(0x111015, 0.48, 0.12);
+  const goldMat = mat(0xd8a238, 0.24, 0.94);
+  const inkMat = mat(0x0d0c0e, 0.65, 0.05);
 
   for (const side of [-1, 1]) {
     const armGroup = new THREE.Group();
     armGroup.position.set(side * 0.34, 0.92, 0.56);
     armGroup.rotation.set(-0.35, side * -0.45, side * 0.22);
 
-    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.056, 0.42, 10), characterId === 'foxy' ? mat(0x111015, 0.55) : furMat);
+    const foreMat = characterId === 'foxy' ? gloveMat : furMat;
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.055, 0.42, 12), foreMat);
     forearm.rotation.x = Math.PI / 2;
     forearm.position.set(0, 0, -0.18);
     armGroup.add(forearm);
 
     if (characterId === 'toar') {
-      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.062, 0.26, 10), sleeveMat);
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.062, 0.24, 10), sleeveMat);
       sleeve.rotation.x = Math.PI / 2;
-      sleeve.position.set(0, 0, -0.25);
+      sleeve.position.set(0, 0, -0.26);
       armGroup.add(sleeve);
+      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.01, 6, 14), inkMat);
+      cuff.position.set(0, 0, -0.02);
+      armGroup.add(cuff);
+    } else if (characterId === 'scubby') {
+      for (const tz of [-0.14, -0.08]) {
+        const tat = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.006, 6, 14), inkMat);
+        tat.position.set(0, 0, tz);
+        armGroup.add(tat);
+      }
+      if (side === -1) {
+        const watch = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.009, 6, 14), goldMat);
+        watch.position.set(0, 0, -0.015);
+        armGroup.add(watch);
+      }
+    } else if (characterId === 'foxy') {
+      for (const bz of [-0.03, -0.055]) {
+        const bangle = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.0045, 6, 14), mat(0xd8dde6, 0.2, 0.92));
+        bangle.position.set(0, 0, bz);
+        armGroup.add(bangle);
+      }
     }
 
-    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 10), characterId === 'foxy' ? mat(0x111015, 0.5) : furMat);
-    palm.scale.set(1.05, 0.72, 1.25);
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.050, 12, 10), foreMat);
+    palm.scale.set(1.04, 0.68, 1.22);
     palm.position.set(0, 0.01, 0.08);
     armGroup.add(palm);
 
-    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.042, 4, 6), furMat);
-    thumb.position.set(-side * 0.042, 0.032, 0.11);
-    thumb.rotation.z = side * 0.55;
+    // 4 articulated curled fingers + opposable thumb + subtle ring!
+    const fingerMat = characterId === 'foxy' ? furMat : foreMat;
+    for (let fi = 0; fi < 4; fi++) {
+      const fx = (-0.032 + fi * 0.021);
+      const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.0095, 0.046, 4, 6), fingerMat);
+      finger.rotation.x = Math.PI / 2 + 0.35;
+      finger.position.set(fx, 0.018, 0.142);
+      armGroup.add(finger);
+      if (fi === 2 && (characterId === 'scubby' || characterId === 'toar')) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0115, 0.0032, 6, 10), goldMat);
+        ring.position.set(fx, 0.022, 0.132);
+        armGroup.add(ring);
+      }
+    }
+
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.042, 4, 6), fingerMat);
+    thumb.position.set(-side * 0.046, 0.030, 0.105);
+    thumb.rotation.set(0.3, 0, side * 0.65);
     armGroup.add(thumb);
 
     group.add(armGroup);
