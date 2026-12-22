@@ -238,10 +238,16 @@ export function getCardFaceTexture(type) {
   ctx.fillRect(0, 0, 512, 720);
   addParchmentNoise(ctx, 512, 720, isDevil ? 0.14 : 0.11);
 
-  // Subtle aged thumb smudge near corners for worn pub deck realism
+  // Aged patina vignette along the card edges for authentic 1924 candle-lit casino stock
   if (!isDevil && !isJoker) {
-    const smudge = ctx.createRadialGradient(420, 620, 10, 420, 620, 110);
-    smudge.addColorStop(0, 'rgba(82,52,24,0.18)');
+    const edgeVig = ctx.createRadialGradient(256, 360, 175, 256, 360, 420);
+    edgeVig.addColorStop(0, 'rgba(65,40,18,0)');
+    edgeVig.addColorStop(1, 'rgba(65,40,18,0.22)');
+    ctx.fillStyle = edgeVig;
+    ctx.fillRect(0, 0, 512, 720);
+
+    const smudge = ctx.createRadialGradient(420, 620, 10, 420, 620, 115);
+    smudge.addColorStop(0, 'rgba(82,52,24,0.16)');
     smudge.addColorStop(1, 'rgba(82,52,24,0)');
     ctx.fillStyle = smudge;
     ctx.fillRect(280, 480, 232, 240);
@@ -249,23 +255,28 @@ export function getCardFaceTexture(type) {
 
   const frameColor = isDevil ? '#ef4444' : isJoker ? '#c084fc' : '#2a1d14';
   ctx.strokeStyle = frameColor;
-  ctx.lineWidth = 12;
+  ctx.lineWidth = 10;
   ctx.strokeRect(24, 24, 464, 672);
 
-  ctx.strokeStyle = isDevil ? 'rgba(239,68,68,0.45)' : isJoker ? 'rgba(192,132,252,0.45)' : 'rgba(130,85,35,0.45)';
+  ctx.strokeStyle = isDevil ? 'rgba(239,68,68,0.52)' : isJoker ? 'rgba(192,132,252,0.52)' : 'rgba(165,116,46,0.62)';
   ctx.lineWidth = 3;
-  ctx.strokeRect(42, 42, 428, 636);
+  ctx.strokeRect(40, 40, 432, 640);
+
+  // Inner fine Art Deco hairline framing the central court art
+  ctx.strokeStyle = isDevil ? 'rgba(239,68,68,0.28)' : isJoker ? 'rgba(192,132,252,0.28)' : 'rgba(155,108,42,0.34)';
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(52, 168, 408, 398);
 
   const config = {
-    ACE: { corner: 'A', pip: '♠', label: 'ASSO', color: '#1b1614', accent: '#991b1b', art: 'ace' },
-    KING: { corner: 'K', pip: '♚', label: 'RE', color: '#8f1d1d', accent: '#b45309', art: 'king' },
-    QUEEN: { corner: 'Q', pip: '♛', label: 'REGINA', color: '#991b1b', accent: '#be185d', art: 'queen' },
-    JOKER: { corner: '★', pip: 'J', label: 'JOLLY', color: '#e9d5ff', accent: '#a855f7', art: 'joker' },
-    DEVIL: { corner: 'Ψ', pip: '☠', label: 'DIAVOLO', color: '#fca5a5', accent: '#dc2626', art: 'devil' }
-  }[type] || { corner: '?', pip: '?', label: type, color: '#111', accent: '#333', art: 'ace' };
+    ACE: { corner: 'A', pip: '♠', label: 'ASSO', color: '#1a1512', accent: '#991b1b', gold: '#c9963e', art: 'ace' },
+    KING: { corner: 'K', pip: '♚', label: 'RE', color: '#8c1a1a', accent: '#b45309', gold: '#d4a048', art: 'king' },
+    QUEEN: { corner: 'Q', pip: '♛', label: 'REGINA', color: '#991b1b', accent: '#9d174d', gold: '#d8a64c', art: 'queen' },
+    JOKER: { corner: '★', pip: 'J', label: 'JOLLY', color: '#e9d5ff', accent: '#a855f7', gold: '#eab308', art: 'joker' },
+    DEVIL: { corner: 'Ψ', pip: '☠', label: 'DIAVOLO', color: '#fca5a5', accent: '#dc2626', gold: '#f87171', art: 'devil' }
+  }[type] || { corner: '?', pip: '?', label: type, color: '#111', accent: '#333', gold: '#c9963e', art: 'ace' };
 
   // Subtle vintage linen-card weave micro-grid so cards catch light like authentic embossed paper stock!
-  ctx.fillStyle = isDevil || isJoker ? 'rgba(255,255,255,0.025)' : 'rgba(70,45,20,0.032)';
+  ctx.fillStyle = isDevil || isJoker ? 'rgba(255,255,255,0.025)' : 'rgba(70,45,20,0.030)';
   for (let ly = 26; ly < 694; ly += 6) {
     ctx.fillRect(26, ly, 460, 1);
   }
@@ -273,10 +284,20 @@ export function getCardFaceTexture(type) {
     ctx.fillRect(lx, 26, 1, 668);
   }
 
-  // Stepped Art Deco corner ornaments on card frame
-  for (const [cx, cy] of [[42, 42], [470, 42], [42, 678], [470, 678]]) {
-    ctx.fillStyle = config.accent;
-    ctx.fillRect(cx - 6, cy - 6, 12, 12);
+  // Stepped Art Deco gilded corner ornaments on card frame
+  for (const [cx, cy] of [[40, 40], [472, 40], [40, 680], [472, 680]]) {
+    ctx.fillStyle = config.gold;
+    ctx.fillRect(cx - 7, cy - 7, 14, 14);
+    ctx.fillStyle = isDevil ? '#240505' : isJoker ? '#190b28' : '#e8d7b5';
+    ctx.fillRect(cx - 3, cy - 3, 6, 6);
+  }
+  // Ornate Art Deco vertical diamond dividers on left & right frame edges
+  for (const dx of [40, 472]) {
+    ctx.fillStyle = config.gold;
+    ctx.beginPath();
+    ctx.moveTo(dx, 344); ctx.lineTo(dx + 8, 360); ctx.lineTo(dx, 376); ctx.lineTo(dx - 8, 360);
+    ctx.closePath();
+    ctx.fill();
   }
 
   // Dual TOP-LEFT & TOP-RIGHT corner indices + mini suit pips so overlapping fanned cards stay 100% readable!
@@ -299,186 +320,317 @@ export function getCardFaceTexture(type) {
   drawIndex(52, 48, 'left');
   ctx.restore();
 
-  // Ornate central Art Deco woodcut medallion (ZERO Unicode emojis!)
+  // Museum-grade 1924 Art Deco central court medallion (crisp vector engraving, ZERO Unicode emojis!)
   ctx.save();
-  ctx.translate(256, 332);
+  ctx.translate(256, 336);
 
-  // Double engraved medallion ring + sunburst ticks
-  ctx.strokeStyle = config.accent;
-  ctx.lineWidth = 5;
+  // Subtle sunburst rays behind medallion
+  ctx.strokeStyle = isDevil ? 'rgba(239,68,68,0.16)' : isJoker ? 'rgba(192,132,252,0.18)' : 'rgba(180,130,55,0.18)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * 134, Math.sin(a) * 134);
+    ctx.lineTo(Math.cos(a) * (i % 2 === 0 ? 156 : 144), Math.sin(a) * (i % 2 === 0 ? 156 : 144));
+    ctx.stroke();
+  }
+
+  // Double engraved medallion ring + compass ticks
+  ctx.strokeStyle = config.gold;
+  ctx.lineWidth = 5.5;
   ctx.beginPath();
-  ctx.arc(0, 0, 132, 0, Math.PI * 2);
+  ctx.arc(0, 0, 134, 0, Math.PI * 2);
   ctx.stroke();
   if (isDevil) {
-    ctx.fillStyle = 'rgba(220,38,38,0.22)';
+    ctx.fillStyle = 'rgba(185,28,28,0.24)';
     ctx.fill();
   } else if (isJoker) {
-    ctx.fillStyle = 'rgba(168,85,247,0.20)';
+    ctx.fillStyle = 'rgba(147,51,234,0.22)';
     ctx.fill();
   } else {
-    ctx.fillStyle = 'rgba(145,105,52,0.09)';
+    const medGrad = ctx.createRadialGradient(0, -14, 18, 0, 0, 134);
+    medGrad.addColorStop(0, 'rgba(255,244,218,0.52)');
+    medGrad.addColorStop(1, 'rgba(145,105,52,0.16)');
+    ctx.fillStyle = medGrad;
     ctx.fill();
   }
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = config.accent;
+  ctx.lineWidth = 2.2;
   ctx.beginPath();
-  ctx.arc(0, 0, 118, 0, Math.PI * 2);
+  ctx.arc(0, 0, 120, 0, Math.PI * 2);
   ctx.stroke();
 
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
     ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * 118, Math.sin(a) * 118);
-    ctx.lineTo(Math.cos(a) * 132, Math.sin(a) * 132);
+    ctx.moveTo(Math.cos(a) * 120, Math.sin(a) * 120);
+    ctx.lineTo(Math.cos(a) * 134, Math.sin(a) * 134);
     ctx.stroke();
   }
 
   if (config.art === 'ace') {
-    // Engraved Victorian Ace of Spades filigree
-    ctx.fillStyle = '#1b1614';
+    // Ornate 1924 Victorian Ace of Spades with gilded outline, internal scroll filigree & "DUBITO 1924" ribbon!
+    ctx.fillStyle = '#181310';
     ctx.beginPath();
-    ctx.moveTo(0, -82);
-    ctx.bezierCurveTo(64, -20, 84, 34, 42, 56);
-    ctx.bezierCurveTo(18, 68, 8, 48, 0, 36);
-    ctx.bezierCurveTo(-8, 48, -18, 68, -42, 56);
-    ctx.bezierCurveTo(-84, 34, -64, -20, 0, -82);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(-6, 30);
-    ctx.lineTo(6, 30);
-    ctx.lineTo(24, 82);
-    ctx.lineTo(-24, 82);
+    ctx.moveTo(0, -90);
+    ctx.bezierCurveTo(70, -24, 90, 36, 44, 58);
+    ctx.bezierCurveTo(18, 70, 8, 48, 0, 36);
+    ctx.bezierCurveTo(-8, 48, -18, 70, -44, 58);
+    ctx.bezierCurveTo(-90, 36, -70, -24, 0, -90);
     ctx.closePath();
     ctx.fill();
     ctx.strokeStyle = '#d4a048';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, -4, 24, 0, Math.PI * 2);
+    ctx.lineWidth = 3.5;
     ctx.stroke();
-  } else if (config.art === 'king') {
-    // Engraved Sovereign Crown & Crossed Blades
-    ctx.strokeStyle = '#7c2d12';
-    ctx.lineWidth = 5;
+
     ctx.beginPath();
-    ctx.moveTo(-72, 64); ctx.lineTo(72, -62);
-    ctx.moveTo(72, 64); ctx.lineTo(-72, -62);
+    ctx.moveTo(-7, 32);
+    ctx.lineTo(7, 32);
+    ctx.lineTo(28, 88);
+    ctx.lineTo(-28, 88);
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
+
+    // Inner gilded scrollwork filigree medallion inside spade
+    ctx.strokeStyle = '#e5b864';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(0, -4, 30, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -54); ctx.lineTo(14, -4); ctx.lineTo(0, 26); ctx.lineTo(-14, -4);
+    ctx.closePath();
+    ctx.fillStyle = '#d4a048';
+    ctx.fill();
+    // Ornamental crimson ribbon banner across spade stem
     ctx.fillStyle = '#8f1d1d';
+    ctx.fillRect(-52, 54, 104, 20);
+    ctx.strokeStyle = '#e5b864';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-52, 54, 104, 20);
+    ctx.fillStyle = '#f5e4bc';
+    ctx.font = 'bold 12px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('DUBITO • 1924', 0, 64);
+  } else if (config.art === 'king') {
+    // Sovereign Jeweled Crown + Crossed Gilded Sabers with Ornate Hilts!
+    for (const dir of [-1, 1]) {
+      ctx.save();
+      ctx.rotate(dir * 0.72);
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.moveTo(-5, 76); ctx.lineTo(-4, -76); ctx.lineTo(0, -92); ctx.lineTo(4, -76); ctx.lineTo(5, 76);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      // Brass saber crossguard & pommel
+      ctx.fillStyle = '#d4a048';
+      ctx.fillRect(-20, 44, 40, 8);
+      ctx.fillStyle = '#7c2d12';
+      ctx.fillRect(-4, 52, 8, 22);
+      ctx.beginPath();
+      ctx.arc(0, 77, 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#d4a048';
+      ctx.fill();
+      ctx.restore();
+    }
+    // Velvet-lined Sovereign Crown
+    ctx.fillStyle = '#8c1a1a';
     ctx.beginPath();
-    ctx.moveTo(-66, 44);
-    ctx.lineTo(-76, -34);
-    ctx.lineTo(-34, 4);
-    ctx.lineTo(0, -56);
-    ctx.lineTo(34, 4);
-    ctx.lineTo(76, -34);
-    ctx.lineTo(66, 44);
+    ctx.moveTo(-68, 40);
+    ctx.lineTo(-78, -34);
+    ctx.lineTo(-36, 4);
+    ctx.lineTo(0, -60);
+    ctx.lineTo(36, 4);
+    ctx.lineTo(78, -34);
+    ctx.lineTo(68, 40);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#d4a048';
+    ctx.strokeStyle = '#e4b35a';
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+    // Gilded crown band & jeweled ruby/emerald studs
+    ctx.fillStyle = '#d4a048';
+    ctx.fillRect(-68, 42, 136, 18);
+    ctx.strokeStyle = '#5c3b0e';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-68, 42, 136, 18);
+    const crownGems = [[-44, 51, '#b91c1c'], [0, 51, '#047857'], [44, 51, '#b91c1c']];
+    for (const [gx, gy, col] of crownGems) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fef3c7';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    for (const [tx, ty] of [[-78, -38], [0, -66], [78, -38]]) {
+      ctx.fillStyle = '#f5d07a';
+      ctx.beginPath();
+      ctx.arc(tx, ty, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (config.art === 'queen') {
+    // Imperial Art Deco Pearl Diadem + Layered Crimson Velvet Rose & Gilded Leaves!
+    // Gilded laurel leaves framing the lower medallion
+    ctx.strokeStyle = '#c9963e';
+    ctx.lineWidth = 3;
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(0, 12, 86, side > 0 ? 0.15 : Math.PI - 0.95, side > 0 ? 0.95 : Math.PI - 0.15);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#991b1b';
+    ctx.beginPath();
+    ctx.moveTo(-62, 34);
+    ctx.lineTo(-70, -24);
+    ctx.lineTo(-30, 4);
+    ctx.lineTo(0, -64);
+    ctx.lineTo(30, 4);
+    ctx.lineTo(70, -24);
+    ctx.lineTo(62, 34);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#e5b864';
     ctx.lineWidth = 4;
     ctx.stroke();
     ctx.fillStyle = '#d4a048';
-    ctx.fillRect(-66, 46, 132, 16);
-  } else if (config.art === 'queen') {
-    // Engraved Art Deco Coronet & Crimson Diamond Rose
-    ctx.fillStyle = '#991b1b';
-    ctx.beginPath();
-    ctx.moveTo(-60, 42);
-    ctx.lineTo(-68, -18);
-    ctx.lineTo(-28, 8);
-    ctx.lineTo(0, -58);
-    ctx.lineTo(28, 8);
-    ctx.lineTo(68, -18);
-    ctx.lineTo(60, 42);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#d4a048';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-    for (const [jx, jy] of [[-68, -22], [0, -64], [68, -22]]) {
+    ctx.fillRect(-62, 34, 124, 14);
+    for (const [jx, jy] of [[-70, -28], [-32, -4], [0, -70], [32, -4], [70, -28]]) {
       ctx.beginPath();
-      ctx.arc(jx, jy, 9, 0, Math.PI * 2);
-      ctx.fillStyle = '#e8c16b';
+      ctx.arc(jx, jy, jx === 0 ? 10 : 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff5dc';
       ctx.fill();
+      ctx.strokeStyle = '#b45309';
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
+    // Faceted crimson rose gem at center of diadem
     ctx.fillStyle = '#be185d';
     ctx.beginPath();
-    ctx.moveTo(0, -2); ctx.lineTo(18, 18); ctx.lineTo(0, 38); ctx.lineTo(-18, 18);
+    ctx.moveTo(0, -8); ctx.lineTo(20, 14); ctx.lineTo(0, 34); ctx.lineTo(-20, 14);
     ctx.closePath();
     ctx.fill();
-  } else if (config.art === 'joker') {
-    // Engraved Art Deco Jester Hat & 8-Pointed Astral Star (crisp vector art, ZERO emoji!)
-    ctx.fillStyle = '#e9d5ff';
-    ctx.strokeStyle = '#c084fc';
-    ctx.lineWidth = 3.5;
-    // 8-point starburst behind jester crown
+    ctx.strokeStyle = '#fde68a';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    // Stylized rose blossom below crown band
+    ctx.fillStyle = '#881337';
     ctx.beginPath();
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2 - Math.PI / 2;
-      const rad = i % 2 === 0 ? 84 : 34;
+    ctx.arc(0, 72, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#f5d07a';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 72, 11, 0, Math.PI * 1.65);
+    ctx.stroke();
+  } else if (config.art === 'joker') {
+    // 1924 Art Deco Theatrical Jester Mask & 12-Point Astral Sunburst
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2 - Math.PI / 2;
+      const rad = i % 2 === 0 ? 94 : 42;
       if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
       else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
     }
     ctx.closePath();
-    ctx.fillStyle = 'rgba(192, 132, 252, 0.25)';
+    ctx.fillStyle = 'rgba(192, 132, 252, 0.22)';
     ctx.fill();
     ctx.stroke();
-    // Stylized Art Deco Jester Mask & 3-tip bell hat
+
+    // 3-tip bell jester hat
     ctx.fillStyle = '#f3e8ff';
     ctx.beginPath();
-    ctx.moveTo(-58, 22);
-    ctx.quadraticCurveTo(-82, -55, -36, -64);
-    ctx.quadraticCurveTo(-24, -18, 0, -78);
-    ctx.quadraticCurveTo(24, -18, 36, -64);
-    ctx.quadraticCurveTo(82, -55, 58, 22);
+    ctx.moveTo(-60, 18);
+    ctx.quadraticCurveTo(-86, -56, -38, -68);
+    ctx.quadraticCurveTo(-24, -18, 0, -82);
+    ctx.quadraticCurveTo(24, -18, 38, -68);
+    ctx.quadraticCurveTo(86, -56, 60, 18);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#6b21a8';
+    ctx.strokeStyle = '#581c87';
     ctx.lineWidth = 4;
     ctx.stroke();
-    for (const [bx, by] of [[-42, -66], [0, -82], [42, -66]]) {
+    for (const [bx, by] of [[-44, -70], [0, -86], [44, -70]]) {
       ctx.beginPath();
-      ctx.arc(bx, by, 9, 0, Math.PI * 2);
+      ctx.arc(bx, by, 9.5, 0, Math.PI * 2);
       ctx.fillStyle = '#facc15';
       ctx.fill();
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
-    // Dramatic theatrical smile crescent
-    ctx.strokeStyle = '#f3e8ff';
+    // Sinister velvet mask eyes & theatrical crescent grin
+    ctx.fillStyle = '#1e0b36';
+    for (const ex of [-24, 24]) {
+      ctx.beginPath();
+      ctx.ellipse(ex, 10, 13, 6, ex < 0 ? 0.22 : -0.22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#facc15';
     ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.arc(0, 28, 42, 0.18 * Math.PI, 0.82 * Math.PI);
+    ctx.arc(0, 28, 44, 0.16 * Math.PI, 0.84 * Math.PI);
     ctx.stroke();
   } else {
     // Terrifying Crimson Woodcut Devil Trident & Horned Skull Crest
     ctx.strokeStyle = '#ef4444';
-    ctx.lineWidth = 8;
+    ctx.lineWidth = 8.5;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(0, 82); ctx.lineTo(0, -76);
-    ctx.moveTo(-54, -52); ctx.quadraticCurveTo(-52, 8, 0, 12); ctx.quadraticCurveTo(52, 8, 54, -52);
+    ctx.moveTo(0, 86); ctx.lineTo(0, -78);
+    ctx.moveTo(-56, -54); ctx.quadraticCurveTo(-54, 8, 0, 12); ctx.quadraticCurveTo(54, 8, 56, -54);
     ctx.stroke();
-    for (const [tx, ty] of [[-54, -64], [0, -86], [54, -64]]) {
+    for (const [tx, ty] of [[-56, -68], [0, -90], [56, -68]]) {
       ctx.fillStyle = '#fca5a5';
       ctx.beginPath();
-      ctx.moveTo(tx, ty); ctx.lineTo(tx - 10, ty + 20); ctx.lineTo(tx + 10, ty + 20);
+      ctx.moveTo(tx, ty); ctx.lineTo(tx - 11, ty + 22); ctx.lineTo(tx + 11, ty + 22);
       ctx.closePath();
       ctx.fill();
     }
+    // Horned skull medallion at trident center
     ctx.beginPath();
-    ctx.arc(0, 18, 26, 0, Math.PI * 2);
+    ctx.arc(0, 18, 30, 0, Math.PI * 2);
     ctx.fillStyle = '#180404';
     ctx.fill();
     ctx.strokeStyle = '#fca5a5';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+    for (const ex of [-11, 11]) {
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(ex, 15, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#fca5a5';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-10, 32); ctx.lineTo(10, 32);
     ctx.stroke();
   }
   ctx.restore();
+
+  // Ornate Art Deco horizontal title bar beneath medallion
+  ctx.strokeStyle = config.gold;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(118, 496); ctx.lineTo(394, 496);
+  ctx.moveTo(148, 548); ctx.lineTo(364, 548);
+  ctx.stroke();
 
   ctx.fillStyle = config.accent;
   ctx.font = 'bold 46px Georgia, serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(config.label, 256, 520);
+  ctx.fillText(config.label, 256, 522);
 
   if (isJoker) {
     ctx.fillStyle = 'rgba(233,213,255,0.85)';
@@ -2037,9 +2189,20 @@ export function getCharacterFurPbrMaps() {
   const { canvas: hC, ctx: hCtx } = makeCanvas(size, size);
   const { canvas: rC, ctx: rCtx } = makeCanvas(size, size);
 
-  // Neutral-warm multiply albedo so Scubby/Foxy/Bristle/Toar preserve their signature coat colors while gaining rich fur strand depth!
-  aCtx.fillStyle = '#dad4cc';
+  // Neutral-warm mottled undercoat albedo so Scubby/Foxy/Bristle/Toar gain rich organic skin/fur depth instead of flat clay!
+  aCtx.fillStyle = '#d4ccc2';
   aCtx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 64; i++) {
+    const mx = hash2(i, 11, 709) * size;
+    const my = hash2(i, 12, 709) * size;
+    const mr = 24 + hash2(i, 13, 709) * 56;
+    const dark = hash2(i, 14, 709) > 0.5;
+    const mg = aCtx.createRadialGradient(mx, my, 4, mx, my, mr);
+    mg.addColorStop(0, dark ? 'rgba(95,78,66,0.18)' : 'rgba(255,246,232,0.14)');
+    mg.addColorStop(1, 'rgba(0,0,0,0)');
+    aCtx.fillStyle = mg;
+    aCtx.fillRect(mx - mr, my - mr, mr * 2, mr * 2);
+  }
   hCtx.fillStyle = '#7c7c7c';
   hCtx.fillRect(0, 0, size, size);
   rCtx.fillStyle = '#cccccc';

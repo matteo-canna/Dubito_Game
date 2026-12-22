@@ -215,10 +215,21 @@ function enhanceBlenderMaterial(mesh, modelName) {
       }
       m.roughness = Math.min(0.42, Math.max(0.16, m.roughness));
       m.envMapIntensity = 2.05;
-    } else if (/glass|bottle|decanter|liquid|amber|crystal|whiskey|wine/i.test(mName)) {
-      m.roughness = Math.min(0.09, m.roughness);
-      m.metalness = Math.max(0.14, m.metalness || 0);
-      m.envMapIntensity = 2.45;
+    } else if (/glass|bottle|decanter|liquid|amber|crystal|whiskey|wine/i.test(mName) || modelName === 'whiskey_glass') {
+      if (modelName === 'whiskey_glass' && !/liquid|amber|ice/i.test(mName)) {
+        // Genuine transparent cut-crystal tumbler so glowing amber bourbon & ice shine right through!
+        m.color.setHex(0xf6ede0);
+        m.transparent = true;
+        m.opacity = 0.30;
+        m.depthWrite = false;
+        m.roughness = 0.05;
+        m.metalness = 0.14;
+        m.envMapIntensity = 2.6;
+      } else {
+        m.roughness = Math.min(0.09, m.roughness);
+        m.metalness = Math.max(0.14, m.metalness || 0);
+        m.envMapIntensity = 2.45;
+      }
     } else if (/felt|baize/i.test(mName)) {
       m.normalMap = microNormal;
       m.normalScale = new THREE.Vector2(0.45, 0.45);
@@ -527,19 +538,35 @@ export function createFirstPersonHands(characterId, variantIndex = 0) {
     color: sleeveColor,
     roughness: 0.86,
     metalness: 0.03,
+    map: clothPbr?.map || null,
     normalMap: clothPbr?.normalMap || null,
-    normalScale: new THREE.Vector2(0.45, 0.45)
+    normalScale: new THREE.Vector2(0.55, 0.55)
   });
   const furMat = new THREE.MeshStandardMaterial({
     color: spec.furColor,
-    roughness: 0.92,
+    roughness: characterId === 'bristle' ? 0.78 : 0.90,
     metalness: 0.01,
+    map: furPbr?.map || null,
     normalMap: furPbr?.normalMap || null,
-    normalScale: new THREE.Vector2(0.55, 0.55)
+    normalScale: new THREE.Vector2(0.70, 0.70)
   });
-  const gloveMat = mat(0x161419, 0.62, 0.08);
-  const goldMat = mat(0xd8a238, 0.24, 0.94);
+  const gloveMat = mat(0x17141a, 0.58, 0.10);
+  const goldMat = mat(0xd8a238, 0.22, 0.94);
+  const silverMat = mat(0xd8dde6, 0.18, 0.94);
   const inkMat = mat(0x111012, 0.74, 0.04);
+  const clawMat = mat(characterId === 'foxy' ? 0x8f1522 : 0x1e1917, characterId === 'foxy' ? 0.22 : 0.42, 0.12);
+  const cuffShirtMat = mat(0xc0b4a2, 0.88, 0.02);
+
+  let leftArm = null;
+  let rightArm = null;
+
+  // Natural anatomical finger specs: [xOffset, seg1Len, seg2Len, radius, splayYaw, curlPitch]
+  const fingerSpecs = [
+    [-0.033, 0.030, 0.024, 0.0086, 0.10, 0.42],   // index
+    [-0.011, 0.035, 0.026, 0.0090, 0.02, 0.46],   // middle (longest)
+    [0.011, 0.032, 0.024, 0.0086, -0.04, 0.48],   // ring
+    [0.031, 0.024, 0.019, 0.0074, -0.14, 0.52]    // pinky (shorter & slightly splayed)
+  ];
 
   for (const side of [-1, 1]) {
     const armGroup = new THREE.Group();
@@ -548,7 +575,7 @@ export function createFirstPersonHands(characterId, variantIndex = 0) {
     armGroup.rotation.set(-0.28, side * -0.52, side * 0.24);
 
     const foreMat = characterId === 'foxy' ? gloveMat : furMat;
-    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.055, 0.42, 12), foreMat);
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.056, 0.44, 12), foreMat);
     forearm.rotation.x = Math.PI / 2;
     forearm.position.set(0, 0, -0.18);
     armGroup.add(forearm);
@@ -558,55 +585,114 @@ export function createFirstPersonHands(characterId, variantIndex = 0) {
       sleeve.rotation.x = Math.PI / 2;
       sleeve.position.set(0, 0, -0.26);
       armGroup.add(sleeve);
-      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.01, 6, 14), inkMat);
+      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.011, 6, 14), inkMat);
       cuff.position.set(0, 0, -0.02);
       armGroup.add(cuff);
+    } else if (characterId === 'bristle') {
+      const rolledCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.058, 0.14, 12), cuffShirtMat);
+      rolledCuff.rotation.x = Math.PI / 2;
+      rolledCuff.position.set(0, 0, -0.18);
+      armGroup.add(rolledCuff);
     } else if (characterId === 'scubby') {
       for (const tz of [-0.14, -0.08]) {
-        const tat = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.006, 6, 14), inkMat);
+        const tat = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.0055, 6, 14), inkMat);
         tat.position.set(0, 0, tz);
         armGroup.add(tat);
       }
       if (side === -1) {
-        const watch = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.009, 6, 14), goldMat);
-        watch.position.set(0, 0, -0.015);
-        armGroup.add(watch);
+        const watchBand = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.0085, 6, 14), goldMat);
+        watchBand.position.set(0, 0, -0.018);
+        armGroup.add(watchBand);
+        const watchFace = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.008, 12), goldMat);
+        watchFace.position.set(0, 0.048, -0.018);
+        armGroup.add(watchFace);
       }
     } else if (characterId === 'foxy') {
-      for (const bz of [-0.03, -0.055]) {
-        const bangle = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.0045, 6, 14), mat(0xd8dde6, 0.2, 0.92));
+      for (const bz of [-0.03, -0.056]) {
+        const bangle = new THREE.Mesh(new THREE.TorusGeometry(0.043, 0.0045, 6, 14), silverMat);
         bangle.position.set(0, 0, bz);
         armGroup.add(bangle);
       }
     }
 
-    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.050, 12, 10), foreMat);
-    palm.scale.set(1.04, 0.68, 1.22);
-    palm.position.set(0, 0.01, 0.08);
+    // Sculpted metacarpal palm & wrist taper
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.051, 12, 10), foreMat);
+    palm.scale.set(1.06, 0.62, 1.24);
+    palm.position.set(0, 0.008, 0.075);
     armGroup.add(palm);
 
-    // 4 articulated curled fingers + opposable thumb + subtle ring!
-    const fingerMat = characterId === 'foxy' ? furMat : foreMat;
-    for (let fi = 0; fi < 4; fi++) {
-      const fx = (-0.032 + fi * 0.021);
-      const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.0095, 0.046, 4, 6), fingerMat);
-      finger.rotation.x = Math.PI / 2 + 0.35;
-      finger.position.set(fx, 0.018, 0.142);
-      armGroup.add(finger);
+    // 4 anatomically proportioned, 2-segment curved fingers + knuckles + claws/nails!
+    const fingerMat = characterId === 'foxy' ? gloveMat : foreMat;
+    for (let fi = 0; fi < fingerSpecs.length; fi++) {
+      const [rawX, l1, l2, rad, splay, curl] = fingerSpecs[fi];
+      const fx = side < 0 ? rawX : -rawX; // mirror pinky/index anatomically for left & right hand!
+      const fPivot = new THREE.Group();
+      fPivot.position.set(fx, 0.014, 0.125);
+      fPivot.rotation.set(0.18, side < 0 ? splay : -splay, 0);
+
+      // Sculpted knuckle bump
+      const knuckle = new THREE.Mesh(new THREE.SphereGeometry(rad * 1.12, 8, 6), fingerMat);
+      fPivot.add(knuckle);
+
+      // Proximal phalanx
+      const seg1 = new THREE.Mesh(new THREE.CapsuleGeometry(rad, l1, 4, 6), fingerMat);
+      seg1.rotation.x = Math.PI / 2;
+      seg1.position.set(0, -0.002, l1 * 0.55);
+      fPivot.add(seg1);
+
+      // Distal curved phalanx
+      const tipPivot = new THREE.Group();
+      tipPivot.position.set(0, -0.004, l1 * 1.05);
+      tipPivot.rotation.x = curl;
+      const seg2 = new THREE.Mesh(new THREE.CapsuleGeometry(rad * 0.88, l2, 4, 6), fingerMat);
+      seg2.rotation.x = Math.PI / 2;
+      seg2.position.set(0, 0, l2 * 0.5);
+      tipPivot.add(seg2);
+
+      // Species-authentic nail / claw at fingertip
+      const nail = new THREE.Mesh(new THREE.ConeGeometry(rad * 0.62, 0.014, 6), clawMat);
+      nail.rotation.x = Math.PI / 2 + 0.25;
+      nail.position.set(0, 0.003, l2 + 0.006);
+      tipPivot.add(nail);
+
+      fPivot.add(tipPivot);
+
       if (fi === 2 && (characterId === 'scubby' || characterId === 'toar')) {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0115, 0.0032, 6, 10), goldMat);
-        ring.position.set(fx, 0.022, 0.132);
-        armGroup.add(ring);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(rad * 1.18, 0.0032, 6, 10), goldMat);
+        ring.position.set(0, 0, l1 * 0.42);
+        fPivot.add(ring);
       }
+      armGroup.add(fPivot);
     }
 
-    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.042, 4, 6), fingerMat);
-    thumb.position.set(-side * 0.046, 0.030, 0.105);
-    thumb.rotation.set(0.3, 0, side * 0.65);
-    armGroup.add(thumb);
+    // Opposable 2-segment thumb resting naturally toward center
+    const thumbPivot = new THREE.Group();
+    thumbPivot.position.set(-side * 0.044, 0.012, 0.088);
+    thumbPivot.rotation.set(0.26, -side * 0.42, side * 0.48);
+    const thumb1 = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.032, 4, 6), fingerMat);
+    thumb1.rotation.x = Math.PI / 2;
+    thumb1.position.set(0, 0, 0.018);
+    thumbPivot.add(thumb1);
+    const thumbNail = new THREE.Mesh(new THREE.ConeGeometry(0.0065, 0.012, 6), clawMat);
+    thumbNail.rotation.x = Math.PI / 2 + 0.2;
+    thumbNail.position.set(0, 0.003, 0.040);
+    thumbPivot.add(thumbNail);
+    armGroup.add(thumbPivot);
+
+    if (side === -1) leftArm = armGroup;
+    else rightArm = armGroup;
 
     group.add(armGroup);
   }
+
+  group.userData = {
+    leftArm,
+    rightArm,
+    leftBasePos: leftArm.position.clone(),
+    rightBasePos: rightArm.position.clone(),
+    leftBaseRot: leftArm.rotation.clone(),
+    rightBaseRot: rightArm.rotation.clone()
+  };
   return group;
 }
 

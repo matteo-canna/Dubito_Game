@@ -416,6 +416,7 @@ export class PubScene {
     this.handGroup = new THREE.Group();
     this.scene.add(this.handGroup);
     this.fpHandsMesh = null;
+    this.fpThrowAnim = null;
     this.handMeshes = [];
     this.handSignature = '';
     this.prevHandIds = new Set();
@@ -604,6 +605,101 @@ export class PubScene {
     this.scene.add(batchedRoot);
   }
 
+  /**
+   * Merges static repeated meshes inside an existing group (e.g. envPropsGroup / tablePropsGroup)
+   * by shared material reference to slash ~120+ WebGL draw calls without touching shared GLB templates!
+   */
+  batchStaticGroupInPlace(rootGroup, skipSet = null) {
+    rootGroup.updateMatrixWorld(true);
+    const invRoot = new THREE.Matrix4().copy(rootGroup.matrixWorld).invert();
+    const buckets = new Map();
+    const kept = [];
+
+    const isTreeVisible = (o) => {
+      let cur = o;
+      while (cur && cur !== rootGroup) {
+        if (!cur.visible) return false;
+        cur = cur.parent;
+      }
+      return true;
+    };
+
+    rootGroup.traverse((obj) => {
+      if (obj === rootGroup) return;
+      if (obj.isSprite || obj.isInstancedMesh) {
+        kept.push(obj);
+        return;
+      }
+      if (!obj.isMesh) return;
+      if (!isTreeVisible(obj)) return;
+      if ((skipSet && skipSet.has(obj)) || (obj.name && obj.name.includes('CandleFlame')) || Array.isArray(obj.material) || !obj.geometry) {
+        kept.push(obj);
+        return;
+      }
+
+      const relMat = new THREE.Matrix4().multiplyMatrices(invRoot, obj.matrixWorld);
+      let g = obj.geometry.clone();
+      g.applyMatrix4(relMat);
+      if (g.index) g = g.toNonIndexed();
+      for (const attrName of Object.keys(g.attributes)) {
+        if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+          g.deleteAttribute(attrName);
+        }
+      }
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (!g.attributes.uv) {
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      }
+
+      let bucket = buckets.get(obj.material);
+      if (!bucket) {
+        bucket = { geos: [], receiveShadow: false, castShadow: false };
+        buckets.set(obj.material, bucket);
+      }
+      bucket.geos.push(g);
+      if (obj.receiveShadow) bucket.receiveShadow = true;
+      if (obj.castShadow) bucket.castShadow = true;
+    });
+
+    // Preserve world transforms of kept animated/sprite/instanced objects
+    const keptSnapshots = kept.map((obj) => {
+      const m = new THREE.Matrix4().multiplyMatrices(invRoot, obj.matrixWorld);
+      return { obj, m };
+    });
+
+    while (rootGroup.children.length > 0) {
+      rootGroup.remove(rootGroup.children[0]);
+    }
+
+    for (const [mat, bucket] of buckets.entries()) {
+      const merged = bucket.geos.length === 1 ? bucket.geos[0] : mergeGeometries(bucket.geos, false);
+      if (merged) {
+        if (bucket.geos.length > 1) {
+          for (const g of bucket.geos) g.dispose();
+        }
+        const mesh = new THREE.Mesh(merged, mat);
+        mesh.receiveShadow = bucket.receiveShadow;
+        mesh.castShadow = bucket.castShadow;
+        mesh.matrixAutoUpdate = false;
+        rootGroup.add(mesh);
+      } else {
+        for (const g of bucket.geos) {
+          const mesh = new THREE.Mesh(g, mat);
+          mesh.receiveShadow = bucket.receiveShadow;
+          mesh.castShadow = bucket.castShadow;
+          mesh.matrixAutoUpdate = false;
+          rootGroup.add(mesh);
+        }
+      }
+    }
+
+    for (const { obj, m } of keptSnapshots) {
+      m.decompose(obj.position, obj.quaternion, obj.scale);
+      obj.updateMatrix();
+      rootGroup.add(obj);
+    }
+  }
+
   addContactShadow(parent, x, y, z, radius = 0.14) {
     const disc = new THREE.Mesh(
       new THREE.PlaneGeometry(radius * 2, radius * 2),
@@ -740,14 +836,31 @@ export class PubScene {
       this.tablePropsGroup.add(foilCollar);
     }
 
-    // Vintage Brass Matchbox + Sealed Playing Card Tuck Box resting near the ashtray for authentic tabletop clutter
-    const tuckBox = new THREE.Mesh(
-      new THREE.BoxGeometry(0.068, 0.022, 0.094),
-      new THREE.MeshStandardMaterial({ map: getCardBackTexture(), roughness: 0.45, metalness: 0.1 })
-    );
-    tuckBox.position.set(-0.56, 0.773, -0.18);
-    tuckBox.rotation.y = 0.38;
-    this.tablePropsGroup.add(tuckBox);
+    // Real 3D Stacked 1924 Dealer Card Deck (tiered crimson-backed deck + engraved brass Dealer Puck!)
+    this.addContactShadow(this.tablePropsGroup, -0.55, 0.762, -0.17, 0.085);
+    const deckEdgeMat = new THREE.MeshStandardMaterial({ color: 0xe6d6b5, roughness: 0.70, metalness: 0.03 });
+    const deckTopMat = new THREE.MeshStandardMaterial({
+      map: getCardBackTexture(),
+      normalMap: getCardLinenNormalMap(),
+      normalScale: new THREE.Vector2(0.3, 0.3),
+      roughness: 0.42,
+      metalness: 0.08
+    });
+    const deckMats = [deckEdgeMat, deckEdgeMat, deckTopMat, deckEdgeMat, deckEdgeMat, deckEdgeMat];
+    for (let layer = 0; layer < 4; layer++) {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.0062, 0.102), deckMats);
+      slab.position.set(-0.55 + (layer % 2 === 0 ? 0.0012 : -0.0012), 0.765 + layer * 0.0062, -0.17);
+      slab.rotation.y = 0.36 + (layer - 1.5) * 0.025;
+      this.tablePropsGroup.add(slab);
+    }
+    // Engraved Brass Dealer Button resting beside the deck
+    const dealerPuck = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.009, 18), brassMat);
+    dealerPuck.position.set(-0.46, 0.766, -0.11);
+    this.tablePropsGroup.add(dealerPuck);
+    const dealerRim = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.003, 6, 18), brassMat);
+    dealerRim.rotation.x = Math.PI / 2;
+    dealerRim.position.set(-0.46, 0.771, -0.11);
+    this.tablePropsGroup.add(dealerRim);
 
     const lighter = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.054, 0.014), brassMat);
     lighter.position.set(0.35, 0.789, -0.44);
@@ -814,6 +927,9 @@ export class PubScene {
     chips.instanceMatrix.needsUpdate = true;
     chips.instanceColor.needsUpdate = true;
     this.tablePropsGroup.add(chips);
+
+    // Batch repeated coasters, glasses, bourbon liquids & ice cubes into minimal draw calls!
+    this.batchStaticGroupInPlace(this.tablePropsGroup);
   }
 
   populateEnvironmentProps() {
@@ -1103,10 +1219,10 @@ export class PubScene {
       this.envPropsGroup.add(stag2);
     }
 
-    // Freeze static scene-graph transforms (skip animated candle flames) to eliminate per-frame matrix CPU overhead
+    // Batch all static repeated Blender environment props by shared material (slashes ~120+ draw calls for 45–60 FPS!)
     const animatedSkip = new Set();
     for (const cf of this.candleFlames) animatedSkip.add(cf.mesh);
-    this.freezeStaticMatrices(this.envPropsGroup, animatedSkip);
+    this.batchStaticGroupInPlace(this.envPropsGroup, animatedSkip);
     this.freezeStaticMatrices(this.pokerTableSlot);
   }
 
@@ -1762,8 +1878,8 @@ export class PubScene {
       this.scene.add(sp);
     }
 
-    // Hanging 1924 Edison Filament Bulbs along the back-bar canopy (warm intimate speakeasy depth — 3 tiny draw calls total!)
-    const edisonGroup = new THREE.Group();
+    // Hanging 1924 Edison Filament Bulbs along the back-bar canopy (merged via staticArch into 3 draw calls!)
+    const edisonStaticGroup = new THREE.Group();
     const edisonCordMat = new THREE.MeshStandardMaterial({ color: 0x161210, roughness: 0.8 });
     const edisonBulbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.55, 0.65) });
     for (let ei = 0; ei < 5; ei++) {
@@ -1771,14 +1887,14 @@ export class PubScene {
       const drop = 0.55 + (ei % 2) * 0.18;
       const eCord = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, drop, 6), edisonCordMat);
       eCord.position.set(ex, 3.62 - drop * 0.5, -4.92);
-      edisonGroup.add(eCord);
+      edisonStaticGroup.add(eCord);
       const eSocket = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.06, 8), brassDecorMat);
       eSocket.position.set(ex, 3.62 - drop, -4.92);
-      edisonGroup.add(eSocket);
+      edisonStaticGroup.add(eSocket);
       const eBulb = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8), edisonBulbMat);
       eBulb.scale.set(0.85, 1.35, 0.85);
       eBulb.position.set(ex, 3.62 - drop - 0.065, -4.92);
-      edisonGroup.add(eBulb);
+      edisonStaticGroup.add(eBulb);
 
       const eHalo = new THREE.Sprite(
         new THREE.SpriteMaterial({
@@ -1792,9 +1908,11 @@ export class PubScene {
       );
       eHalo.position.set(ex, 3.62 - drop - 0.065, -4.92);
       eHalo.scale.set(0.68, 0.68, 1);
-      edisonGroup.add(eHalo);
+      eHalo.matrixAutoUpdate = false;
+      eHalo.updateMatrix();
+      this.scene.add(eHalo);
     }
-    this.scene.add(edisonGroup);
+    this.addBatchedStaticGroup(edisonStaticGroup);
 
     // Overhead green billiard pendant lamp above the rear pool table + Heavy Reinforced Speakeasy Entrance Door with peephole!
     const poolLampGroup = new THREE.Group();
@@ -2378,6 +2496,9 @@ export class PubScene {
 
     const seat = this.getSeatPos(seatIndex);
     const isSelf = this.mode === 'SEATED' && seatIndex === this.mySeatIndex;
+    if (isSelf) {
+      this.fpThrowAnim = { elapsed: 0, duration: 0.44 };
+    }
     const startFactor = isSelf ? 0.56 : 0.68;
     const startY = isSelf ? 1.15 : 1.08;
     const baseAngle = Math.atan2(-seat.x, -seat.z);
@@ -2724,6 +2845,38 @@ export class PubScene {
       const activeHoverId = this.externalHoveredCardId || this.hoveredCardId;
       const hoveredIdx = activeHoverId ? this.handMeshes.findIndex((h) => h.card.id === activeHoverId) : -1;
       const handBreath = Math.sin(elapsed * 1.65) * 0.0038;
+
+      // Animate first-person hands: subtle organic table-edge breathing + snappy wrist-flick on card throw!
+      if (this.fpHandsMesh && this.fpHandsMesh.visible && this.fpHandsMesh.userData?.leftArm) {
+        const { leftArm, rightArm, leftBasePos, rightBasePos, leftBaseRot, rightBaseRot } = this.fpHandsMesh.userData;
+        leftArm.position.y = leftBasePos.y + handBreath * 1.1;
+        leftArm.rotation.x = leftBaseRot.x + Math.sin(elapsed * 1.3) * 0.015;
+
+        if (this.fpThrowAnim) {
+          this.fpThrowAnim.elapsed += dt;
+          const t = Math.min(1, this.fpThrowAnim.elapsed / this.fpThrowAnim.duration);
+          const flick = Math.sin(t * Math.PI);
+          const snap = t < 0.45 ? Math.sin((t / 0.45) * Math.PI * 0.5) : 1 - (t - 0.45) / 0.55;
+          rightArm.position.set(
+            rightBasePos.x - flick * 0.14,
+            rightBasePos.y + flick * 0.10,
+            rightBasePos.z + snap * 0.18
+          );
+          rightArm.rotation.set(
+            rightBaseRot.x - flick * 0.34,
+            rightBaseRot.y + flick * 0.30,
+            rightBaseRot.z - flick * 0.24
+          );
+          if (t >= 1) this.fpThrowAnim = null;
+        } else {
+          rightArm.position.x = THREE.MathUtils.lerp(rightArm.position.x, rightBasePos.x, Math.min(1, dt * 12));
+          rightArm.position.y = THREE.MathUtils.lerp(rightArm.position.y, rightBasePos.y + handBreath * 1.1, Math.min(1, dt * 12));
+          rightArm.position.z = THREE.MathUtils.lerp(rightArm.position.z, rightBasePos.z, Math.min(1, dt * 12));
+          rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, rightBaseRot.x + Math.cos(elapsed * 1.25) * 0.015, Math.min(1, dt * 12));
+          rightArm.rotation.y = THREE.MathUtils.lerp(rightArm.rotation.y, rightBaseRot.y, Math.min(1, dt * 12));
+          rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, rightBaseRot.z, Math.min(1, dt * 12));
+        }
+      }
 
       for (let i = 0; i < this.handMeshes.length; i++) {
         const item = this.handMeshes[i];
