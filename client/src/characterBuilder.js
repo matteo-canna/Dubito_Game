@@ -129,12 +129,14 @@ export async function preloadBlenderProps() {
     'billiard_lamp', 'whiskey_cabinet', 'trophy_stag_head'
   ]);
 
+  const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './';
+
   await Promise.all(
     files.map(
       (name) =>
         new Promise((resolve) => {
           gltfLoader.load(
-            `/models/${name}.glb`,
+            `${baseUrl}models/${name}.glb`,
             (gltf) => {
               gltf.scene.traverse((child) => {
                 if (child.isMesh) {

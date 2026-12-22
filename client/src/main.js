@@ -1,6 +1,6 @@
-import { io } from 'socket.io-client';
 import QRCode from 'qrcode';
 import { CHARACTERS, CARD_LABELS, GAME_PHASES, GAME_MODES, EMOTES, SEAT_POSITIONS } from '../../shared/constants.js';
+import { createGameSocket } from './localSocket.js';
 import { SoundEngine } from './soundEngine.js';
 import { SpatialVoiceChat } from './voiceChat.js';
 import { PubScene, QUALITY_PRESETS } from './pubScene.js';
@@ -18,8 +18,8 @@ const CHAR_ICONS = {
   toar: '🐂'
 };
 
-// Socket connects to same origin (Vite proxies /socket.io in dev, Express serves directly in prod)
-const socket = io();
+// Connects to Socket.IO backend locally/remotely, or runs full GameRoom engine in-browser on GitHub Pages
+const socket = createGameSocket();
 const sound = new SoundEngine();
 const voice = new SpatialVoiceChat(socket, sound);
 
@@ -383,9 +383,10 @@ const isCurrentHostLocal = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i.test
 let qrMode = isCurrentHostLocal ? 'lan' : 'online';
 let activeInviteUrl = '';
 
+const currentBasePageUrl = `${window.location.origin}${window.location.pathname}`.replace(/\/+$/, '');
 const savedPublicUrl = localStorage.getItem('liarsbar_public_url');
 if (!isCurrentHostLocal) {
-  el.qrPublicUrlInput.value = window.location.origin;
+  el.qrPublicUrlInput.value = currentBasePageUrl;
 } else if (savedPublicUrl) {
   el.qrPublicUrlInput.value = savedPublicUrl;
 }
@@ -419,7 +420,7 @@ function computeInviteUrl(roomCode) {
       return `${normalized}/?room=${roomCode}`;
     }
     if (!isCurrentHostLocal) {
-      return `${window.location.origin}/?room=${roomCode}`;
+      return `${currentBasePageUrl}/?room=${roomCode}`;
     }
   }
 
@@ -429,7 +430,7 @@ function computeInviteUrl(roomCode) {
     const portPart = serverPort ? `:${serverPort}` : '';
     return `http://${chosenIp}${portPart}/?room=${roomCode}`;
   }
-  return `${window.location.origin}/?room=${roomCode}`;
+  return `${currentBasePageUrl}/?room=${roomCode}`;
 }
 
 async function renderQrCodes() {
@@ -491,6 +492,12 @@ el.qrModal.addEventListener('click', (e) => {
 
 // Fetch LAN info for friend invitations & QR Code
 async function refreshServerInfo(roomCode) {
+  if (socket.isLocalEngine) {
+    el.lanInfoBox.innerHTML = `Versione Web GitHub Pages:<br/><code>${currentBasePageUrl}/</code>`;
+    el.qrOnlineHelp.innerHTML = `Condividi questo QR per aprire subito <strong>Dubito!</strong> su GitHub Pages (${currentBasePageUrl}/) in modalità giocatore singolo contro i Bot!`;
+    setQrMode('online');
+    return;
+  }
   try {
     const res = await fetch('/api/server-info');
     if (!res.ok) return;
