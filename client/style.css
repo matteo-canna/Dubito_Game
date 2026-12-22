@@ -2296,24 +2296,24 @@ input[type="text"]:focus {
   transform: scale(1.08) translateX(3px);
 }
 
-/* Bottom Action Tray — Sleek low-profile Art Déco dock so 3D fanned cards stay 100% unobstructed */
+/* Bottom Action Tray — Ultra-sleek low-profile Art Déco dock so 3D fanned cards float 100% unobstructed */
 .hud-bottom {
   position: absolute;
-  bottom: 10px;
+  bottom: 6px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  width: min(94vw, 680px);
+  gap: 3px;
+  width: min(94vw, 660px);
 }
 
 .mode-controls-wrap {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 3px;
   width: 100%;
 }
 
@@ -2321,12 +2321,12 @@ input[type="text"]:focus {
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: nowrap;
-  padding: 4px 8px;
-  background: rgba(14, 10, 8, 0.78);
+  padding: 3px 6px;
+  background: rgba(14, 10, 8, 0.80);
   border: 1px solid rgba(201, 152, 74, 0.34);
-  clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px);
+  clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px), calc(100% - 7px) 100%, 7px 100%, 0 calc(100% - 7px), 0 7px);
 }
 
 .hud-hand-tray:empty {
@@ -2338,10 +2338,10 @@ input[type="text"]:focus {
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  min-width: 72px;
-  height: 28px;
-  padding: 0 11px;
+  gap: 4px;
+  min-width: 68px;
+  height: 24px;
+  padding: 0 9px;
   border-radius: 0;
   clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px);
   background: linear-gradient(180deg, #271d16, #140f0c);
@@ -2409,10 +2409,10 @@ input[type="text"]:focus {
 }
 
 .action-hint {
-  font-size: 11px;
+  font-size: 10.5px;
   color: #e4d7c6;
   background: rgba(14, 9, 7, 0.82);
-  padding: 3px 13px;
+  padding: 2px 11px;
   border-radius: 999px;
   border: 1px solid rgba(218, 167, 84, 0.24);
 }
@@ -2420,14 +2420,14 @@ input[type="text"]:focus {
 .action-buttons {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  width: min(100%, 420px);
-  gap: 10px;
+  width: min(100%, 400px);
+  gap: 8px;
 }
 
 .action-buttons .btn {
   min-width: 0;
-  padding: 10px 18px;
-  font-size: 12.5px;
+  padding: 8px 16px;
+  font-size: 12px;
 }
 
 .dice-buttons {

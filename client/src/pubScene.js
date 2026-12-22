@@ -43,10 +43,10 @@ import {
   preloadBlenderProps
 } from './characterBuilder.js';
 
-const CARD_W = 0.148;
-const CARD_H = 0.212;
-const CARD_THICK = 0.0044;
-const CARD_CORNER_R = 0.013;
+const CARD_W = 0.142;
+const CARD_H = 0.204;
+const CARD_THICK = 0.0042;
+const CARD_CORNER_R = 0.012;
 
 export const QUALITY_PRESETS = {
   high: { label: 'Alta (Noir+Bloom)', maxPixelRatio: 1.5, bloom: true, noirGrade: true, shadowSize: 1024 },
@@ -2330,8 +2330,8 @@ export class PubScene {
       }
     }
 
-    // Smoothly glide the gilded active-turn felt halo toward whichever player currently holds the turn!
-    const turnPlayer = currentTurnId ? players.find((pl) => pl.id === currentTurnId) : null;
+    // Smoothly glide the gilded active-turn felt halo toward whichever OPPONENT currently holds the turn!
+    const turnPlayer = currentTurnId && currentTurnId !== yourId ? players.find((pl) => pl.id === currentTurnId) : null;
     if (turnPlayer && this.mode !== 'LOBBY') {
       const ts = this.getSeatPos(turnPlayer.seatIndex);
       const rad = Math.hypot(ts.x, ts.z) || 1;
@@ -2508,9 +2508,9 @@ export class PubScene {
       const mesh = createCardMesh(card.type);
 
       const x = -offsetIndex * spread;
-      const arcDrop = offsetIndex * offsetIndex * 0.008;
-      // Exact golden height: bottom edge clears #hud-hand-tray cleanly while top edge leaves center felt wide open!
-      const y = 1.112 - arcDrop;
+      const arcDrop = offsetIndex * offsetIndex * 0.0075;
+      // Exact golden height for both 4:3 and 16:10 widescreen: 100% ABOVE #hud-hand-tray while leaving center pile clear!
+      const y = 1.142 - arcDrop;
       // Subtle stepped depth so overlapping fanned cards layer cleanly left-to-right with zero z-fighting
       const z = 0.735 - Math.abs(offsetIndex) * 0.011 - i * 0.0042;
 
