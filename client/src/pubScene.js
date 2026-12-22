@@ -26,6 +26,7 @@ import {
   createRainyWindowTexture,
   createWhiskeyLabelTexture,
   createCeilingMaps,
+  createFloorAOTexture,
   getRichWoodPbrMaps,
   getBrushedMetalPbrMaps
 } from './cardTextures.js';
@@ -1106,10 +1107,14 @@ export class PubScene {
     this.neonLight.position.set(0, 2.55, -4.85);
     this.scene.add(this.neonLight);
 
-    // Raking warm amber sconce/floor-lamp fill so the 1024px exposed brick mortar & waxed hardwood floor planks gleam in 3D relief!
-    const wallRakeLight = new THREE.PointLight(0xffa44c, 7.2, 12.5, 1.5);
-    wallRakeLight.position.set(-4.15, 2.35, -1.15);
-    this.scene.add(wallRakeLight);
+    // Raking warm amber sconce/floor-lamp fill lights on BOTH sides so 1024px brick walls, slot machine, dartboard & hardwood planks shine in 3D relief!
+    const wallRakeLeft = new THREE.PointLight(0xffa44c, 7.2, 12.5, 1.5);
+    wallRakeLeft.position.set(-4.15, 2.35, -1.15);
+    this.scene.add(wallRakeLeft);
+
+    const wallRakeRight = new THREE.PointLight(0xff9c44, 6.4, 12.0, 1.52);
+    wallRakeRight.position.set(4.25, 2.35, -0.85);
+    this.scene.add(wallRakeRight);
 
     // 2. PHOTOREALISTIC SPEAKEASY ARCHITECTURE: 1024px AGED HARDWOOD FLOOR, WOVEN PERSIAN RUG, PRESSED-TIN CEILING & WAINSCOTING
     const floorMat = new THREE.MeshStandardMaterial({
@@ -1126,7 +1131,21 @@ export class PubScene {
     floor.receiveShadow = true;
     this.scene.add(floor);
 
-    // Ornate Woven Vintage Persian Rug (with real woven thread normal map & subtle braided fringe!)
+    // Baked Floor Perimeter Ambient Occlusion shadow (grounds walls, booths, barrels & bar naturally into floorboards!)
+    const floorAO = new THREE.Mesh(
+      new THREE.PlaneGeometry(13.6, 13.6),
+      new THREE.MeshBasicMaterial({
+        map: createFloorAOTexture(),
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false
+      })
+    );
+    floorAO.rotation.x = -Math.PI / 2;
+    floorAO.position.y = 0.002;
+    this.scene.add(floorAO);
+
+    // Ornate Woven Vintage Persian Rug (with real woven thread normal map!) + Speakeasy Entrance Runner Rug
     const rugMat = new THREE.MeshStandardMaterial({
       map: rugMaps.map,
       normalMap: rugMaps.normalMap,
@@ -1140,6 +1159,11 @@ export class PubScene {
     rug.position.y = 0.006;
     rug.receiveShadow = true;
     this.scene.add(rug);
+
+    const entranceRunner = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.010, 3.6), rugMat);
+    entranceRunner.position.set(-2.55, 0.005, 4.35);
+    entranceRunner.receiveShadow = true;
+    this.scene.add(entranceRunner);
 
     // Pressed-tin 1924 cellar ceiling (textured + embossed normal map!)
     const ceil = new THREE.Mesh(
@@ -1642,13 +1666,18 @@ export class PubScene {
     this.scene.add(labelInst);
     this.scene.add(capInst);
 
-    // Soft additive warm atmospheric glow sprites around key focal lamps & neon (4 sprites = ultra-light!)
+    // Soft additive warm atmospheric glow sprites around focal wall sconces, neon & bistro table candles (0 extra GPU lights!)
     const glowTex = createSoftGlowTexture();
     const glowSpots = [
       { pos: [-6.12, 3.44, -2.75], scale: 1.55, color: 0xffb357, opacity: 0.34 },
       { pos: [6.12, 3.44, -2.75], scale: 1.55, color: 0xffb357, opacity: 0.34 },
       { pos: [0, 3.82, -6.12], scale: 2.6, color: 0xef4444, opacity: 0.24 },
-      { pos: [4.95, 1.42, -5.20], scale: 1.85, color: 0xf59e0b, opacity: 0.28 }
+      { pos: [4.95, 1.42, -5.20], scale: 1.85, color: 0xf59e0b, opacity: 0.28 },
+      // Warm candle halos floating over the 4 intimate corner bistro tables
+      { pos: [-4.35, 1.04, -3.35], scale: 0.95, color: 0xffae42, opacity: 0.36 },
+      { pos: [4.35, 1.04, -3.25], scale: 0.95, color: 0xffae42, opacity: 0.36 },
+      { pos: [-4.35, 1.04, 3.55], scale: 0.95, color: 0xffae42, opacity: 0.36 },
+      { pos: [4.35, 1.04, 3.55], scale: 0.95, color: 0xffae42, opacity: 0.36 }
     ];
     for (const gs of glowSpots) {
       const sp = new THREE.Sprite(

@@ -1780,3 +1780,226 @@ export function createSoftGlowTexture() {
   sharedSoftGlow = tex;
   return tex;
 }
+
+// =========================================================================
+// PHOTOREALISTIC CHARACTER PBR MAPS (Fur Strands, Tailored Wool, Horn Rings,
+// Realistic Radial Iris & Soft Floor Perimeter Ambient Occlusion!)
+// =========================================================================
+let sharedFurPbr = null;
+export function getCharacterFurPbrMaps() {
+  if (sharedFurPbr) return sharedFurPbr;
+  const size = 512;
+  const { canvas: aC, ctx: aCtx } = makeCanvas(size, size);
+  const { canvas: hC, ctx: hCtx } = makeCanvas(size, size);
+  const { canvas: rC, ctx: rCtx } = makeCanvas(size, size);
+
+  // Neutral-warm multiply albedo so Scubby/Foxy/Bristle/Toar preserve their signature coat colors while gaining rich fur strand depth!
+  aCtx.fillStyle = '#dad4cc';
+  aCtx.fillRect(0, 0, size, size);
+  hCtx.fillStyle = '#7c7c7c';
+  hCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#cccccc';
+  rCtx.fillRect(0, 0, size, size);
+
+  // 14,000 layered organic directional fur hair strokes with root-to-tip shading
+  for (let i = 0; i < 14000; i++) {
+    const x = hash2(i, 1, 701) * size;
+    const y = hash2(i, 2, 701) * size;
+    const len = 8 + hash2(i, 3, 701) * 14;
+    const lean = (hash2(i, 4, 701) - 0.5) * 4.5;
+    const bright = hash2(i, 5, 701);
+
+    const tone = Math.round(145 + bright * 105);
+    aCtx.strokeStyle = `rgba(${tone}, ${Math.round(tone * 0.97)}, ${Math.round(tone * 0.93)}, 0.42)`;
+    aCtx.lineWidth = 1.0 + bright * 1.1;
+    aCtx.beginPath();
+    aCtx.moveTo(x, y);
+    aCtx.lineTo(x + lean, y + len);
+    aCtx.stroke();
+
+    const hv = Math.round(62 + bright * 180);
+    hCtx.strokeStyle = `rgba(${hv},${hv},${hv},0.55)`;
+    hCtx.lineWidth = 1.3;
+    hCtx.beginPath();
+    hCtx.moveTo(x, y);
+    hCtx.lineTo(x + lean, y + len);
+    hCtx.stroke();
+
+    const rv = Math.round(225 - bright * 65);
+    rCtx.strokeStyle = `rgba(${rv},${rv},${rv},0.45)`;
+    rCtx.lineWidth = 1.4;
+    rCtx.beginPath();
+    rCtx.moveTo(x, y);
+    rCtx.lineTo(x + lean, y + len);
+    rCtx.stroke();
+  }
+
+  const map = new THREE.CanvasTexture(aC);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(3, 3);
+  map.anisotropy = 4;
+
+  const normalMap = heightCanvasToNormalTexture(hC, 2.1, 3);
+  const roughnessMap = new THREE.CanvasTexture(rC);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(3, 3);
+
+  sharedFurPbr = { map, normalMap, roughnessMap };
+  return sharedFurPbr;
+}
+
+let sharedFabricPbr = null;
+export function getTailoredFabricPbrMaps() {
+  if (sharedFabricPbr) return sharedFabricPbr;
+  const size = 256;
+  const { canvas: aC, ctx: aCtx } = makeCanvas(size, size);
+  const { canvas: hC, ctx: hCtx } = makeCanvas(size, size);
+  const { canvas: rC, ctx: rCtx } = makeCanvas(size, size);
+
+  aCtx.fillStyle = '#dcd8d2';
+  aCtx.fillRect(0, 0, size, size);
+  hCtx.fillStyle = '#808080';
+  hCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#c4c4c4';
+  rCtx.fillRect(0, 0, size, size);
+
+  // Crisp 1920s herringbone/twill woven cloth weave + subtle tailoring sheen
+  for (let y = 0; y < size; y += 2) {
+    for (let x = 0; x < size; x += 2) {
+      const diag = ((x + y) % 8 < 4) ? 1 : -1;
+      const micro = (hash2(x, y, 811) - 0.5) * 14;
+      const v = Math.max(150, Math.min(248, Math.round(208 + diag * 16 + micro)));
+      aCtx.fillStyle = `rgb(${v},${v},${Math.round(v * 0.98)})`;
+      aCtx.fillRect(x, y, 2, 2);
+
+      const hv = Math.max(40, Math.min(220, Math.round(128 + diag * 42 + micro)));
+      hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
+      hCtx.fillRect(x, y, 2, 2);
+
+      const rv = Math.max(120, Math.min(235, Math.round(188 - diag * 24)));
+      rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+      rCtx.fillRect(x, y, 2, 2);
+    }
+  }
+
+  const map = new THREE.CanvasTexture(aC);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(5, 5);
+
+  const normalMap = heightCanvasToNormalTexture(hC, 1.55, 5);
+  const roughnessMap = new THREE.CanvasTexture(rC);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(5, 5);
+
+  sharedFabricPbr = { map, normalMap, roughnessMap };
+  return sharedFabricPbr;
+}
+
+let sharedHornPbr = null;
+export function getHornPbrMaps() {
+  if (sharedHornPbr) return sharedHornPbr;
+  const size = 256;
+  const { canvas: aC, ctx: aCtx } = makeCanvas(size, size);
+  const { canvas: hC, ctx: hCtx } = makeCanvas(size, size);
+
+  for (let y = 0; y < size; y++) {
+    const ridge = Math.sin(y * 0.28) * 28 + Math.sin(y * 0.72) * 12;
+    const v = Math.max(110, Math.min(242, Math.round(192 + ridge)));
+    aCtx.fillStyle = `rgb(${v}, ${Math.round(v * 0.95)}, ${Math.round(v * 0.86)})`;
+    aCtx.fillRect(0, y, size, 1);
+
+    const hv = Math.max(20, Math.min(240, Math.round(128 + ridge * 2.4)));
+    hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
+    hCtx.fillRect(0, y, size, 1);
+  }
+  const map = new THREE.CanvasTexture(aC);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(2, 2);
+  const normalMap = heightCanvasToNormalTexture(hC, 2.4, 2);
+  sharedHornPbr = { map, normalMap };
+  return sharedHornPbr;
+}
+
+// Photorealistic Procedural Eye Iris Texture (dark limbal ring, radial fibrous iris, crisp pupil, dual catchlights!)
+const irisTexCache = new Map();
+export function getIrisTexture(eyeColorHex = 0xd98a2b) {
+  if (irisTexCache.has(eyeColorHex)) return irisTexCache.get(eyeColorHex);
+  const size = 256;
+  const { canvas, ctx } = makeCanvas(size, size);
+  const cx = 128;
+  const cy = 128;
+
+  const col = new THREE.Color(eyeColorHex);
+  const rBase = Math.round(col.r * 255);
+  const gBase = Math.round(col.g * 255);
+  const bBase = Math.round(col.b * 255);
+
+  // Dark outer limbal ring -> bright mid-iris -> warm amber inner collarette
+  const grad = ctx.createRadialGradient(cx, cy, 18, cx, cy, 124);
+  grad.addColorStop(0, '#070606');
+  grad.addColorStop(0.28, '#0c0806');
+  grad.addColorStop(0.42, `rgb(${Math.min(255, rBase + 55)}, ${Math.min(255, gBase + 45)}, ${Math.min(255, bBase + 20)})`);
+  grad.addColorStop(0.76, `rgb(${rBase}, ${gBase}, ${bBase})`);
+  grad.addColorStop(0.93, `rgb(${Math.round(rBase * 0.25)}, ${Math.round(gBase * 0.25)}, ${Math.round(bBase * 0.25)})`);
+  grad.addColorStop(1, '#090707');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  // 96 radial fibrous iris stroma strands
+  for (let i = 0; i < 96; i++) {
+    const a = (i / 96) * Math.PI * 2;
+    const bright = hash2(i, 3, 619);
+    ctx.strokeStyle = bright > 0.5
+      ? `rgba(255, 240, 200, ${0.14 + bright * 0.22})`
+      : `rgba(12, 8, 6, ${0.18 + bright * 0.22})`;
+    ctx.lineWidth = 1.4 + bright * 1.8;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * 34, cy + Math.sin(a) * 34);
+    ctx.lineTo(cx + Math.cos(a) * 114, cy + Math.sin(a) * 114);
+    ctx.stroke();
+  }
+
+  // Deep black pupil center
+  ctx.fillStyle = '#030303';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 44, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Warm overhead lamp specular catchlight + cool window glint
+  ctx.fillStyle = 'rgba(255, 245, 220, 0.92)';
+  ctx.beginPath();
+  ctx.ellipse(cx + 26, cy - 28, 16, 12, -0.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(180, 220, 255, 0.45)';
+  ctx.beginPath();
+  ctx.arc(cx - 28, cy + 24, 7, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  irisTexCache.set(eyeColorHex, tex);
+  return tex;
+}
+
+// Soft Floor Perimeter Ambient Occlusion Overlay (grounds walls, booths, barrels & bar into floor!)
+export function createFloorAOTexture() {
+  const size = 256;
+  const { canvas, ctx } = makeCanvas(size, size);
+  ctx.clearRect(0, 0, size, size);
+  const g = ctx.createRadialGradient(128, 128, 48, 128, 128, 134);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(0.65, 'rgba(0,0,0,0.18)');
+  g.addColorStop(0.88, 'rgba(0,0,0,0.58)');
+  g.addColorStop(1, 'rgba(0,0,0,0.82)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  return new THREE.CanvasTexture(canvas);
+}

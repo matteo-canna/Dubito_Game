@@ -131,11 +131,11 @@ def voxel_sculpt_fuse(objs, name, material, voxel_size=0.011, smooth_iters=8, de
         apply_all_modifiers(fused)
 
     smooth = fused.modifiers.new("SculptSmooth", "SMOOTH")
-    smooth.factor = 0.62
-    smooth.iterations = smooth_iters
+    smooth.factor = 0.56
+    smooth.iterations = max(3, smooth_iters - 2)
 
     dec = fused.modifiers.new("Optimize", "DECIMATE")
-    dec.ratio = max(0.06, decimate_ratio * 0.44)
+    dec.ratio = max(0.11, min(0.65, decimate_ratio * 0.68))
 
     apply_all_modifiers(fused)
     fused.data.validate(verbose=False)
@@ -924,26 +924,29 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
     with real carved orbital sockets, heavy brow ridges, inner ear cavities, NURBS horns, and species markings!
     """
     if style == "scubby":
-        # Rottweiler / Tough Watchdog: strong square canine head, warm tan muzzle & eyebrow spots, upright guard-dog ears
+        # Rottweiler / Tough Watchdog: strong square canine head, carved orbital rims, brow furrows, muscular cheeks, upright guard-dog ears
         base_blocks = [
-            add_ellipsoid((0, 0.02, 0.03), (0.135, 0.15, 0.142)),              # canine cranium
-            add_ellipsoid((0, -0.065, 0.088), (0.122, 0.075, 0.052)),          # heavy angry brow ridge
-            add_ellipsoid((-0.095, -0.045, -0.028), (0.072, 0.078, 0.072)),    # cheek L
-            add_ellipsoid((0.095, -0.045, -0.028), (0.072, 0.078, 0.072)),     # cheek R
-            add_ellipsoid((0, -0.17, -0.015), (0.075, 0.115, 0.056)),          # square dog snout bridge
-            add_ellipsoid((-0.045, -0.21, -0.036), (0.044, 0.062, 0.038)),     # upper lip L
-            add_ellipsoid((0.045, -0.21, -0.036), (0.044, 0.062, 0.038)),      # upper lip R
-            # Upright pointed Rottweiler ears fused into skull
-            add_cyl((-0.105, 0.025, 0.195), 0.055, 0.012, 0.175, rot=(0.14, -0.22, 0.14)),
-            add_cyl((0.105, 0.025, 0.195), 0.055, 0.012, 0.175, rot=(0.14, 0.22, -0.14)),
+            add_ellipsoid((0, 0.02, 0.03), (0.138, 0.152, 0.144)),              # canine cranium
+            add_ellipsoid((-0.052, -0.072, 0.092), (0.068, 0.062, 0.042), rot=(0, 0.18, 0.14)),  # furrowed angry brow L
+            add_ellipsoid((0.052, -0.072, 0.092), (0.068, 0.062, 0.042), rot=(0, -0.18, -0.14)), # furrowed angry brow R
+            add_ellipsoid((-0.098, -0.042, -0.026), (0.076, 0.082, 0.070)),     # muscular cheek L
+            add_ellipsoid((0.098, -0.042, -0.026), (0.076, 0.082, 0.070)),      # muscular cheek R
+            add_ellipsoid((-0.118, -0.015, -0.048), (0.045, 0.048, 0.036), rot=(0, 0.25, -0.25)), # cheek ruff L
+            add_ellipsoid((0.118, -0.015, -0.048), (0.045, 0.048, 0.036), rot=(0, -0.25, 0.25)),  # cheek ruff R
+            add_ellipsoid((0, -0.172, -0.010), (0.076, 0.122, 0.058)),          # sculpted square dog snout bridge
+            add_ellipsoid((-0.048, -0.215, -0.038), (0.048, 0.068, 0.042)),     # fleshy upper jowl L
+            add_ellipsoid((0.048, -0.215, -0.038), (0.048, 0.068, 0.042)),      # fleshy upper jowl R
+            # Upright pointed Rottweiler ears fused organically into skull
+            add_cyl((-0.105, 0.025, 0.195), 0.056, 0.012, 0.180, rot=(0.14, -0.22, 0.14)),
+            add_cyl((0.105, 0.025, 0.195), 0.056, 0.012, 0.180, rot=(0.14, 0.22, -0.14)),
         ]
         cutters = [
-            add_ellipsoid((side * 0.062, -0.135, 0.032), (0.040, 0.044, 0.032))
+            add_ellipsoid((side * 0.062, -0.135, 0.032), (0.042, 0.046, 0.033))
             for side in (-1, 1)
         ]
         head_main = voxel_sculpt_fuse(
             base_blocks, "HeadBase", fur_mat,
-            voxel_size=0.0105, smooth_iters=8, decimate_ratio=0.22, cutters=cutters
+            voxel_size=0.0088, smooth_iters=6, decimate_ratio=0.25, cutters=cutters
         )
 
         extras = [head_main]
@@ -1001,24 +1004,26 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
         return head_final, jaw_final
 
     elif style == "foxy":
-        # Sleek Gothic Red Fox Vixen: sharp diamond-shaped fox head, cream cheek ruffs, slender tapered muzzle, tall dark-tipped ears
+        # Sleek Gothic Red Fox Vixen: sharp sculpted diamond cheekbones, refined arched brow, slender tapered muzzle, tall dark-tipped ears
         base_blocks = [
-            add_ellipsoid((0, 0.02, 0.025), (0.120, 0.132, 0.125)),            # sleek fox cranium
-            add_ellipsoid((-0.112, -0.02, -0.022), (0.085, 0.062, 0.048), rot=(0, 0, 0.35)),
-            add_ellipsoid((0.112, -0.02, -0.022), (0.085, 0.062, 0.048), rot=(0, 0, -0.35)),
-            add_ellipsoid((0, -0.055, 0.072), (0.098, 0.064, 0.040)),          # elegant fox brow
-            add_cyl((0, -0.188, -0.018), 0.066, 0.022, 0.205, rot=(math.pi / 2 + 0.08, 0, 0)),
+            add_ellipsoid((0, 0.02, 0.025), (0.122, 0.134, 0.126)),            # sleek fox cranium
+            add_ellipsoid((-0.116, -0.018, -0.020), (0.090, 0.064, 0.046), rot=(0, 0, 0.38)),  # sharp cheek tuft L
+            add_ellipsoid((0.116, -0.018, -0.020), (0.090, 0.064, 0.046), rot=(0, 0, -0.38)),  # sharp cheek tuft R
+            add_ellipsoid((-0.072, -0.088, 0.005), (0.044, 0.052, 0.028), rot=(0, 0.15, 0.3)), # zygomatic cheekbone L
+            add_ellipsoid((0.072, -0.088, 0.005), (0.044, 0.052, 0.028), rot=(0, -0.15, -0.3)),# zygomatic cheekbone R
+            add_ellipsoid((0, -0.058, 0.074), (0.100, 0.064, 0.038)),          # refined fox brow arch
+            add_cyl((0, -0.192, -0.018), 0.066, 0.020, 0.212, rot=(math.pi / 2 + 0.07, 0, 0)),
             # Tall pointed fox ears
-            add_cyl((-0.095, 0.02, 0.215), 0.060, 0.008, 0.225, rot=(0.1, -0.25, 0.1)),
-            add_cyl((0.095, 0.02, 0.215), 0.060, 0.008, 0.225, rot=(0.1, 0.25, -0.1)),
+            add_cyl((-0.096, 0.02, 0.218), 0.062, 0.007, 0.232, rot=(0.1, -0.25, 0.1)),
+            add_cyl((0.096, 0.02, 0.218), 0.062, 0.007, 0.232, rot=(0.1, 0.25, -0.1)),
         ]
         cutters = [
-            add_ellipsoid((side * 0.056, -0.122, 0.028), (0.036, 0.040, 0.030))
+            add_ellipsoid((side * 0.056, -0.122, 0.028), (0.038, 0.042, 0.031))
             for side in (-1, 1)
         ]
         head_main = voxel_sculpt_fuse(
             base_blocks, "HeadBase", fur_mat,
-            voxel_size=0.0105, smooth_iters=8, decimate_ratio=0.22, cutters=cutters
+            voxel_size=0.0086, smooth_iters=6, decimate_ratio=0.25, cutters=cutters
         )
 
         extras = [head_main]
@@ -1075,26 +1080,28 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
         return head_final, jaw_final
 
     elif style == "bristle":
-        # Heavy Butcher Pig: broad rosy jowls, angry furrowed brow, flared pig snout, LARGE drooping pig ears, heavy black beard!
+        # Heavy Butcher Pig: broad fleshy jowls, deeply furrowed brow wrinkles, flared pig snout, LARGE drooping pig ears, heavy black beard!
         base_blocks = [
-            add_ellipsoid((0, 0.02, 0.03), (0.152, 0.155, 0.148)),             # heavy pig skull
-            add_ellipsoid((-0.112, -0.04, -0.052), (0.086, 0.092, 0.082)),     # fleshy jowl L
-            add_ellipsoid((0.112, -0.04, -0.052), (0.086, 0.092, 0.082)),      # fleshy jowl R
-            add_ellipsoid((0, -0.07, 0.086), (0.135, 0.075, 0.050)),           # heavy angry pig brow
-            add_cyl((0, -0.185, -0.015), 0.076, 0.068, 0.135, rot=(math.pi / 2, 0, 0)), # distinct pig snout
+            add_ellipsoid((0, 0.02, 0.03), (0.154, 0.156, 0.150)),             # heavy pig skull
+            add_ellipsoid((-0.116, -0.04, -0.052), (0.088, 0.094, 0.084)),     # fleshy jowl L
+            add_ellipsoid((0.116, -0.04, -0.052), (0.088, 0.094, 0.084)),      # fleshy jowl R
+            add_ellipsoid((-0.056, -0.076, 0.088), (0.074, 0.064, 0.044), rot=(0, 0.18, 0.15)), # angry furrowed brow L
+            add_ellipsoid((0.056, -0.076, 0.088), (0.074, 0.064, 0.044), rot=(0, -0.18, -0.15)),# angry furrowed brow R
+            add_ellipsoid((0, -0.118, 0.052), (0.062, 0.032, 0.018)),          # snout bridge crease
+            add_cyl((0, -0.188, -0.015), 0.078, 0.070, 0.142, rot=(math.pi / 2, 0, 0)), # distinct sculpted pig snout
             # LARGE unmistakable drooping pig ears folding forward!
-            add_ellipsoid((-0.175, -0.02, 0.125), (0.095, 0.068, 0.026), rot=(-0.55, -0.52, 0.25)),
-            add_ellipsoid((0.175, -0.02, 0.125), (0.095, 0.068, 0.026), rot=(-0.55, 0.52, -0.25)),
-            add_ellipsoid((-0.225, -0.075, 0.075), (0.065, 0.052, 0.020), rot=(-0.85, -0.75, 0.15)),
-            add_ellipsoid((0.225, -0.075, 0.075), (0.065, 0.052, 0.020), rot=(-0.85, 0.75, -0.15)),
+            add_ellipsoid((-0.175, -0.02, 0.125), (0.098, 0.070, 0.026), rot=(-0.55, -0.52, 0.25)),
+            add_ellipsoid((0.175, -0.02, 0.125), (0.098, 0.070, 0.026), rot=(-0.55, 0.52, -0.25)),
+            add_ellipsoid((-0.228, -0.075, 0.075), (0.068, 0.054, 0.020), rot=(-0.85, -0.75, 0.15)),
+            add_ellipsoid((0.228, -0.075, 0.075), (0.068, 0.054, 0.020), rot=(-0.85, 0.75, -0.15)),
         ]
         cutters = [
-            add_ellipsoid((side * 0.066, -0.138, 0.034), (0.036, 0.040, 0.028))
+            add_ellipsoid((side * 0.066, -0.138, 0.034), (0.038, 0.042, 0.029))
             for side in (-1, 1)
         ]
         head_main = voxel_sculpt_fuse(
             base_blocks, "HeadBase", fur_mat,
-            voxel_size=0.011, smooth_iters=8, decimate_ratio=0.22, cutters=cutters
+            voxel_size=0.0092, smooth_iters=6, decimate_ratio=0.25, cutters=cutters
         )
 
         extras = [head_main]
@@ -1148,24 +1155,25 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
         return head_final, jaw_final
 
     else:
-        # Toar: Massive Dark Espresso Water Buffalo — wide bovine head, huge CONTINUOUS NURBS curved horns, brass nose ring!
+        # Toar: Massive Dark Espresso Water Buffalo — wide sculpted bovine skull, overhanging horn boss, sharp cheekbones, huge ribbed NURBS horns!
         base_blocks = [
-            add_ellipsoid((0, 0.03, 0.04), (0.156, 0.162, 0.152)),             # broad bull skull
-            add_ellipsoid((0, -0.055, 0.105), (0.165, 0.095, 0.062)),          # massive overhanging horn boss & brow
-            add_ellipsoid((-0.112, -0.05, -0.03), (0.080, 0.082, 0.078)),      # bull cheek L
-            add_ellipsoid((0.112, -0.05, -0.03), (0.080, 0.082, 0.078)),       # bull cheek R
-            add_box((0, -0.185, -0.035), (0.185, 0.175, 0.120), subsurf=2),    # broad powerful bovine muzzle
+            add_ellipsoid((0, 0.03, 0.04), (0.158, 0.164, 0.154)),             # broad bull skull
+            add_ellipsoid((0, -0.062, 0.108), (0.172, 0.098, 0.064)),          # massive overhanging horn boss & brow
+            add_ellipsoid((-0.118, -0.052, -0.028), (0.084, 0.086, 0.080)),    # bull cheekbone L
+            add_ellipsoid((0.118, -0.052, -0.028), (0.084, 0.086, 0.080)),     # bull cheekbone R
+            add_ellipsoid((0, -0.165, 0.028), (0.068, 0.115, 0.048)),          # prominent bovine nasal ridge
+            add_box((0, -0.188, -0.035), (0.188, 0.178, 0.122), subsurf=2),    # broad powerful bovine muzzle
             # Broad low-set bull ears beneath horns
-            add_ellipsoid((-0.195, 0.015, 0.032), (0.082, 0.036, 0.030), rot=(0, 0.18, 0.12)),
-            add_ellipsoid((0.195, 0.015, 0.032), (0.082, 0.036, 0.030), rot=(0, -0.18, -0.12)),
+            add_ellipsoid((-0.195, 0.015, 0.032), (0.084, 0.038, 0.032), rot=(0, 0.18, 0.12)),
+            add_ellipsoid((0.195, 0.015, 0.032), (0.084, 0.038, 0.032), rot=(0, -0.18, -0.12)),
         ]
         cutters = [
-            add_ellipsoid((side * 0.075, -0.135, 0.032), (0.040, 0.042, 0.030))
+            add_ellipsoid((side * 0.075, -0.135, 0.032), (0.042, 0.044, 0.031))
             for side in (-1, 1)
         ]
         head_main = voxel_sculpt_fuse(
             base_blocks, "HeadBase", fur_mat,
-            voxel_size=0.011, smooth_iters=8, decimate_ratio=0.22, cutters=cutters
+            voxel_size=0.0092, smooth_iters=6, decimate_ratio=0.25, cutters=cutters
         )
 
         extras = [head_main]
