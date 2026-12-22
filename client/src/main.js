@@ -2106,7 +2106,9 @@ function syncSeatLabels() {
     node.style.display = inSafeViewport ? 'block' : 'none';
     if (inSafeViewport) {
       const rx = Math.round(x * 2) / 2;
-      const ry = Math.round(y * 2) / 2;
+      const inCenterBannerBand = x >= window.innerWidth * 0.24 && x <= window.innerWidth * 0.76;
+      const minSafeY = inCenterBannerBand ? 168 : 96;
+      const ry = Math.max(minSafeY, Math.round(y * 2) / 2);
       node.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -100%)`;
     }
     const cls = `seat-label ${isTurn ? 'is-turn' : ''} ${speakLvl > 0.12 ? 'is-speaking' : ''} ${!player.alive ? 'is-dead' : ''}`;

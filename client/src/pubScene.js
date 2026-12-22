@@ -131,7 +131,7 @@ function createRoundedCardShape(w, h, r) {
 
 function createRoundedCardFaceGeo(w, h, r) {
   const shape = createRoundedCardShape(w, h, r);
-  const geo = new THREE.ShapeGeometry(shape, 5);
+  const geo = new THREE.ShapeGeometry(shape, 3);
   const pos = geo.attributes.position;
   const uvs = new Float32Array(pos.count * 2);
   for (let i = 0; i < pos.count; i++) {
@@ -149,7 +149,7 @@ function createCardMesh(cardType) {
     sharedCardBodyGeo = new THREE.ExtrudeGeometry(shape, {
       depth: CARD_THICK,
       bevelEnabled: false,
-      curveSegments: 5
+      curveSegments: 3
     });
     sharedCardBodyGeo.translate(0, 0, -CARD_THICK * 0.5);
   }
@@ -2323,12 +2323,13 @@ export class PubScene {
 
       const x = -offsetIndex * spread;
       const arcDrop = offsetIndex * offsetIndex * 0.0085;
-      const y = 1.158 - arcDrop;
+      // Sweet-spot ergonomic hand height: cleanly above bottom brass dock while leaving center table pile 100% visible!
+      const y = 1.078 - arcDrop;
       // Subtle stepped depth so overlapping fanned cards layer cleanly left-to-right with zero z-fighting
-      const z = 0.74 - Math.abs(offsetIndex) * 0.012 - i * 0.0042;
+      const z = 0.725 - Math.abs(offsetIndex) * 0.012 - i * 0.0042;
 
       const basePos = new THREE.Vector3(x, y, z);
-      const baseRot = new THREE.Euler(-0.22, Math.PI + offsetIndex * 0.078, offsetIndex * 0.072);
+      const baseRot = new THREE.Euler(-0.25, Math.PI + offsetIndex * 0.078, offsetIndex * 0.072);
 
       let dealFromPos = null;
       let dealFromRot = null;

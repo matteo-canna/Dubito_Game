@@ -1156,13 +1156,13 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
         ], "BeardSides", hair_mat, voxel_size=0.009, smooth_iters=5, decimate_ratio=0.28)
         extras.append(beard_sides)
 
-        # Sculpted forehead frown creases & fleshy snout wrinkle ridges for gritty realism!
-        for fz in (0.082, 0.104):
+        # Subtle skin-matched forehead frown creases blended cleanly into Bristle's brow
+        for fz in (0.088, 0.106):
             wrinkle = add_tube_curve([
-                (-0.048, -0.138, fz, 0.006),
-                (0.0, -0.146, fz - 0.005, 0.007),
-                (0.048, -0.138, fz, 0.006),
-            ], f"PigWrinkle_{fz}", snout_mat, res_u=6, bevel_res=3)
+                (-0.044, -0.128, fz, 0.0042),
+                (0.0, -0.135, fz - 0.004, 0.0048),
+                (0.044, -0.128, fz, 0.0042),
+            ], f"PigWrinkle_{fz}", fur_mat, res_u=6, bevel_res=3)
             extras.append(wrinkle)
 
         # Heavy iron ring pierced through Bristle's right drooping pig ear + sculpted forehead brow wrinkles!
