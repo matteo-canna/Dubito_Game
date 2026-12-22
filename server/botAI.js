@@ -15,11 +15,11 @@ const TAUNTS_PLAY = [
   'Vediamo chi suda per primo…'
 ];
 
-const TAUNTS_LIAR = [
-  'Stai mentendo spudoratamente! LIAR!',
-  'Non ci crede nessuno! LIAR!',
-  'Tira fuori quelle carte! LIAR!',
-  'Ti trema la mano… LIAR!'
+const TAUNTS_CHALLENGE = [
+  'Stai mentendo spudoratamente! DUBITO!',
+  'Non ci crede nessuno! DUBITO!',
+  'Tira fuori quelle carte! DUBITO!',
+  'Ti trema la mano… DUBITO!'
 ];
 
 export function getBotProfile(characterId) {
@@ -28,20 +28,20 @@ export function getBotProfile(characterId) {
 
 /**
  * Decides a bot's next action on its turn.
- * Returns { action: 'CALL_LIAR' } | { action: 'PLAY_CARDS', cardIds: string[], taunt?: string }
+ * Returns { action: 'CHALLENGE' } | { action: 'PLAY_CARDS', cardIds: string[], taunt?: string }
  */
 export function decideBotMove(room, botPlayer) {
   const profile = getBotProfile(botPlayer.characterId);
 
   // 1. Mandatory call if everyone else is out of cards
-  if (room.mustCurrentPlayerCallLiar()) {
+  if (room.mustCurrentPlayerChallenge()) {
     return {
-      action: 'CALL_LIAR',
-      taunt: pick(TAUNTS_LIAR)
+      action: 'CHALLENGE',
+      taunt: pick(TAUNTS_CHALLENGE)
     };
   }
 
-  // 2. Decide whether to call LIAR on previous play
+  // 2. Decide whether to challenge on previous play
   if (room.lastPlay && room.lastPlay.playerId !== botPlayer.id) {
     const claimedCount = room.lastPlay.count;
     const myMatchingCount = botPlayer.hand.filter(
@@ -65,8 +65,8 @@ export function decideBotMove(room, botPlayer) {
     const threshold = 1.05 - profile.callAggression * 0.55;
     if (Math.random() < suspicion * (0.7 + profile.callAggression * 0.65) && suspicion > threshold * 0.45) {
       return {
-        action: 'CALL_LIAR',
-        taunt: Math.random() < 0.6 ? pick(TAUNTS_LIAR) : null
+        action: 'CHALLENGE',
+        taunt: Math.random() < 0.6 ? pick(TAUNTS_CHALLENGE) : null
       };
     }
   }

@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SEAT_POSITIONS } from '../../shared/constants.js';
+import { removeMeshTree, share } from './meshResources.js';
 import {
   getCardBackTexture,
   getCardFaceTexture,
@@ -30,13 +31,13 @@ import {
   preloadBlenderProps
 } from './characterBuilder.js';
 
-const CARD_W = 0.175;
-const CARD_H = 0.248;
-const CARD_THICK = 0.006;
+const cardGeometry = share(new THREE.BoxGeometry(0.175, 0.248, 0.006));
+const cardEdge = share(new THREE.MeshStandardMaterial({ color: 0xe0d0b4, roughness: 0.72 }));
+let cardBack;
 
 export const QUALITY_PRESETS = {
-  high: { label: 'Alta (Noir+Bloom)', maxPixelRatio: 1.5, bloom: true, noirGrade: true },
-  balanced: { label: '60 FPS (Noir)', maxPixelRatio: 1.25, bloom: false, noirGrade: true },
+  high: { label: 'Alta', maxPixelRatio: 1.5, bloom: true, noirGrade: true },
+  balanced: { label: 'Media', maxPixelRatio: 1.25, bloom: false, noirGrade: true },
   turbo: { label: 'Turbo', maxPixelRatio: 1.0, bloom: false, noirGrade: false }
 };
 
@@ -95,8 +96,6 @@ const NoirGradeShader = {
 };
 
 function createCardMesh(cardType) {
-  const geo = new THREE.BoxGeometry(CARD_W, CARD_H, CARD_THICK);
-  const edgeMat = new THREE.MeshStandardMaterial({ color: 0xe0d0b4, roughness: 0.72 });
   const frontMat = new THREE.MeshStandardMaterial({
     map: getCardFaceTexture(cardType),
     roughness: 0.36,
@@ -104,13 +103,13 @@ function createCardMesh(cardType) {
     emissive: new THREE.Color(0x000000),
     emissiveIntensity: 0
   });
-  const backMat = new THREE.MeshStandardMaterial({
+  cardBack ??= share(new THREE.MeshStandardMaterial({
     map: getCardBackTexture(),
     roughness: 0.48,
     metalness: 0.08
-  });
+  }));
 
-  const mesh = new THREE.Mesh(geo, [edgeMat, edgeMat, edgeMat, edgeMat, frontMat, backMat]);
+  const mesh = new THREE.Mesh(cardGeometry, [cardEdge, cardEdge, cardEdge, cardEdge, frontMat, cardBack]);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   mesh.userData.frontMat = frontMat;
@@ -213,7 +212,7 @@ export class PubScene {
     this.canvas = canvas;
     this.callbacks = callbacks;
 
-    this.qualityKey = 'high';
+    this.qualityKey = window.matchMedia('(pointer: coarse)').matches ? 'turbo' : 'high';
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY_PRESETS[this.qualityKey].maxPixelRatio));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -245,6 +244,7 @@ export class PubScene {
     this.noirPass = new ShaderPass(NoirGradeShader);
     this.composer.addPass(this.noirPass);
     this.composer.addPass(new OutputPass());
+    this.setQuality(this.qualityKey);
 
     this.clock = new THREE.Clock();
     this.raycaster = new THREE.Raycaster();
@@ -321,7 +321,7 @@ export class PubScene {
       for (const entry of this.avatars.values()) {
         entry.avatar.refreshBlenderAssets();
       }
-      this.camera.remove(this.fpRevolver.group);
+      removeMeshTree(this.fpRevolver.group);
       this.fpRevolver = createRevolverMesh();
       this.fpRevolver.group.visible = false;
       this.camera.add(this.fpRevolver.group);
@@ -337,6 +337,7 @@ export class PubScene {
     this.bloomPass.enabled = preset.bloom;
     this.noirPass.enabled = preset.noirGrade;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.maxPixelRatio));
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.composer.setSize(window.innerWidth, window.innerHeight);
     this.bloomPass.setSize(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5));
@@ -359,7 +360,7 @@ export class PubScene {
 
   mountBlenderCageLamp() {
     while (this.lampShadeSlot.children.length) {
-      this.lampShadeSlot.remove(this.lampShadeSlot.children[0]);
+      removeMeshTree(this.lampShadeSlot.children[0]);
     }
     const glbLamp = cloneBlenderProp('cage_lamp');
     if (glbLamp) {
@@ -377,7 +378,7 @@ export class PubScene {
 
   populateTableProps() {
     while (this.tablePropsGroup.children.length > 0) {
-      this.tablePropsGroup.remove(this.tablePropsGroup.children[0]);
+      removeMeshTree(this.tablePropsGroup.children[0]);
     }
     this.ashtraySmokeSprites = [];
 
@@ -736,7 +737,7 @@ export class PubScene {
     mirror.position.set(0, 2.25, -6.34);
     this.scene.add(mirror);
 
-    // Main LIAR'S BAR neon sign
+    // Main DUBITO! neon sign
     const neonSign = new THREE.Mesh(
       new THREE.PlaneGeometry(3.1, 0.78),
       new THREE.MeshBasicMaterial({ map: createNeonSignTexture(), color: new THREE.Color(1.5, 1.4, 1.4) })
@@ -1005,24 +1006,20 @@ export class PubScene {
     if (myCharacterId && myCharacterId !== this.myCharacterId) {
       this.myCharacterId = myCharacterId;
       if (this.fpHandsMesh) {
-        this.handGroup.remove(this.fpHandsMesh);
+        removeMeshTree(this.fpHandsMesh);
         this.fpHandsMesh = null;
       }
     }
 
     if (mode === 'LOBBY') {
-      this.focusOverride = null;
-      this.targetFov = this.baseFov;
-      this.fpRevolver.group.visible = false;
+      if (modeChanged) this.resetRoundEffects();
       if (this.fpHandsMesh) this.fpHandsMesh.visible = false;
       this.clearHand();
-      this.clearPile();
     } else {
       if (!this.fpHandsMesh) {
         this.fpHandsMesh = createFirstPersonHands(this.myCharacterId);
         this.handGroup.add(this.fpHandsMesh);
       }
-      this.fpHandsMesh.visible = true;
 
       if (modeChanged) {
         this.dragYawOffset = 0;
@@ -1046,7 +1043,7 @@ export class PubScene {
 
     for (const [id, entry] of this.avatars.entries()) {
       if (!activeIds.has(id)) {
-        this.scene.remove(entry.avatar.root);
+        removeMeshTree(entry.avatar.root);
         this.avatars.delete(id);
       }
     }
@@ -1056,7 +1053,7 @@ export class PubScene {
       let entry = this.avatars.get(p.id);
 
       if (!entry || entry.avatar.characterId !== p.characterId) {
-        if (entry) this.scene.remove(entry.avatar.root);
+        if (entry) removeMeshTree(entry.avatar.root);
         const avatar = new CharacterAvatar(p.characterId, p.name);
         avatar.root.position.set(seat.x, 0, seat.z);
         avatar.root.rotation.y = seat.yaw;
@@ -1072,7 +1069,7 @@ export class PubScene {
       entry.avatar.root.visible = !(this.mode === 'SEATED' && p.id === yourId);
       entry.avatar.setAlive(p.alive);
       // Sync real 3D fanned cards held in each opponent's left hand!
-      entry.avatar.setCardCount(this.mode === 'SEATED' ? p.cardCount : 0);
+      entry.avatar.setCardCount(this.mode === 'SEATED' && p.id !== yourId ? p.cardCount : 0);
     }
   }
 
@@ -1093,7 +1090,7 @@ export class PubScene {
   }
 
   clearHand() {
-    for (const item of this.handMeshes) this.handGroup.remove(item.mesh);
+    for (const item of this.handMeshes) removeMeshTree(item.mesh);
     this.handMeshes = [];
     this.handSignature = '';
     this.selectedCardIds.clear();
@@ -1110,7 +1107,7 @@ export class PubScene {
       if (!validIds.has(id)) this.selectedCardIds.delete(id);
     }
 
-    for (const item of this.handMeshes) this.handGroup.remove(item.mesh);
+    for (const item of this.handMeshes) removeMeshTree(item.mesh);
     this.handMeshes = [];
 
     const seat = SEAT_POSITIONS[mySeatIndex] || SEAT_POSITIONS[0];
@@ -1144,9 +1141,20 @@ export class PubScene {
     });
   }
 
+  resetRoundEffects() {
+    this.clearPile();
+    clearTimeout(this.rouletteTimer);
+    this.fpRevolverAnim = this.focusOverride = null;
+    this.targetFov = this.baseFov;
+    this.fpRevolver.group.visible = false;
+    this.fpRevolver.flashMat.opacity = this.fpRevolver.flashLight.intensity = 0;
+    this.cameraShake = this.chromaticBurst = 0;
+    for (const { avatar } of this.avatars.values()) avatar.resetActions();
+  }
+
   clearPile() {
     while (this.pileGroup.children.length > 0) {
-      this.pileGroup.remove(this.pileGroup.children[0]);
+      removeMeshTree(this.pileGroup.children[0]);
     }
     this.flyingCards = [];
     this.revealCards = [];
@@ -1245,7 +1253,7 @@ export class PubScene {
         onTriggerPull?.(didFire);
       });
     } else {
-      setTimeout(() => {
+      this.rouletteTimer = setTimeout(() => {
         if (fired) {
           this.cameraShake = 0.45;
           this.chromaticBurst = 1.4;

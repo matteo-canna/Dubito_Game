@@ -63,7 +63,7 @@ export const CHARACTERS = [
     id: 'toar',
     name: 'Toar',
     species: 'Toro Rissoso',
-    bio: 'Massiccio e impulsivo. Quando chiama LIAR trema il tavolo.',
+    bio: 'Massiccio e impulsivo. Quando grida «Dubito!» trema il tavolo.',
     furColor: 0x3a322d,
     snoutColor: 0x5c4f47,
     jacketColor: 0x3d1920,

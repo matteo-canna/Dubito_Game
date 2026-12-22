@@ -106,10 +106,10 @@ export function getCardBackTexture() {
   ctx.font = 'bold 46px Georgia, serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText("LIAR'S", 256, 336);
-  ctx.font = 'bold 34px Georgia, serif';
+  ctx.fillText('Dubito!', 256, 356, 158);
+  ctx.font = 'bold 26px Georgia, serif';
   ctx.fillStyle = '#ef4444';
-  ctx.fillText('BAR', 256, 386);
+  ctx.fillText('♦', 256, 404);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -389,7 +389,7 @@ export function createNeonSignTexture() {
   ctx.fillStyle = '#fff3c4';
   ctx.shadowColor = '#f59e0b';
   ctx.shadowBlur = 38;
-  ctx.fillText("LIAR'S BAR", 512, 134);
+  ctx.fillText('DUBITO!', 512, 134);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

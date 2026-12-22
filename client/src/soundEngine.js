@@ -127,7 +127,7 @@ export class SoundEngine {
     src.stop(t + 0.11);
   }
 
-  playLiarCall() {
+  playChallenge() {
     if (!this.enabled) return;
     const ctx = this.ensureContext();
     const t = ctx.currentTime;

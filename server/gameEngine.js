@@ -1,18 +1,24 @@
-import { CARD_TYPES, TABLE_TYPES, CHARACTERS, GAME_PHASES, SEAT_POSITIONS } from '../shared/constants.js';
+import { CARD_TYPES, TABLE_TYPES, CHARACTERS, GAME_PHASES } from '../shared/constants.js';
 import { decideBotMove, getBotProfile } from './botAI.js';
 
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export function generateRoomCode(existingRooms) {
-  let code = '';
-  for (let attempt = 0; attempt < 100; attempt++) {
-    code = '';
+  const base = ROOM_CODE_CHARS.length;
+  const capacity = base ** 4;
+  if (existingRooms.size >= capacity) return null;
+  const start = Math.floor(Math.random() * capacity);
+  // Probe distinct four-character codes so a collision never replaces an active room.
+  for (let attempt = 0; attempt <= existingRooms.size; attempt++) {
+    let value = (start + attempt) % capacity;
+    let code = '';
     for (let i = 0; i < 4; i++) {
-      code += ROOM_CODE_CHARS[Math.floor(Math.random() * ROOM_CODE_CHARS.length)];
+      code = ROOM_CODE_CHARS[value % base] + code;
+      value = Math.floor(value / base);
     }
     if (!existingRooms.has(code)) return code;
   }
-  return `LB${Date.now().toString().slice(-2)}`;
+  return null;
 }
 
 function shuffle(array) {
@@ -143,7 +149,7 @@ export class GameRoom {
     const seatIndex = this.getFreeSeatIndex();
     const characterId = this.getFreeCharacterId(preferredChar);
     const fallbackName = isBot ? getBotProfile(characterId).name : `Giocatore ${this.players.length + 1}`;
-    const name = String(rawName || '').trim().slice(0, 18) || fallbackName;
+    const name = (typeof rawName === 'string' && rawName.trim().slice(0, 18)) || fallbackName;
 
     const player = {
       id: socketId,
@@ -236,7 +242,14 @@ export class GameRoom {
       if (alive.length <= 1) {
         this.clearTimers();
         this.winnerId = alive[0]?.id || null;
+        this.currentTurnId = null;
+        this.currentRoulette = null;
         this.phase = GAME_PHASES.MATCH_OVER;
+      } else if (this.phase === GAME_PHASES.DEALING && this.currentTurnId === socketId) {
+        // Keep the existing hands and dealing timer. Give the next occupied seat the turn.
+        const next = alive.find(p => p.seatIndex > removed.seatIndex) || alive[0];
+        this.currentTurnId = next.id;
+        this.onEvent('system:notice', { text: `${removed.name} ha lasciato il tavolo. Inizia ${next.name}.` });
       } else if (this.phase === GAME_PHASES.PLAYING) {
         if (this.currentTurnId === socketId || this.lastPlay?.playerId === socketId) {
           this.clearTimers();
@@ -265,14 +278,27 @@ export class GameRoom {
     return this.players.filter((p) => p.alive && p.hand.length > 0);
   }
 
-  mustCurrentPlayerCallLiar() {
+  mustCurrentPlayerChallenge() {
     if (this.phase !== GAME_PHASES.PLAYING || !this.lastPlay || !this.currentTurnId) return false;
     const holders = this.getActiveCardHolders();
     return holders.length === 1 && holders[0].id === this.currentTurnId;
   }
 
-  startMatch(requesterId) {
+  setDevilMode(requesterId, enabled) {
+    if (requesterId !== this.hostId) return { ok: false, error: 'Solo l’host può cambiare le regole.' };
+    if (this.phase !== GAME_PHASES.LOBBY || typeof enabled !== 'boolean') {
+      return { ok: false, error: 'Puoi scegliere la modalità solo in lobby.' };
+    }
+    this.devilMode = enabled;
+    this.onStateChange();
+    return { ok: true };
+  }
+
+  startMatch(requesterId, { rematch = false } = {}) {
     if (requesterId !== this.hostId) return { ok: false, error: 'Solo l’host può avviare la partita.' };
+    if (this.phase !== (rematch ? GAME_PHASES.MATCH_OVER : GAME_PHASES.LOBBY)) {
+      return { ok: false, error: 'Non puoi avviare la partita in questa fase.' };
+    }
     if (this.players.length < 2) return { ok: false, error: 'Servono almeno 2 giocatori al tavolo.' };
 
     this.clearTimers();
@@ -294,6 +320,7 @@ export class GameRoom {
 
   returnToLobby(requesterId) {
     if (requesterId !== this.hostId) return { ok: false, error: 'Solo l’host può tornare in lobby.' };
+    if (this.phase !== GAME_PHASES.MATCH_OVER) return { ok: false, error: 'La partita non è conclusa.' };
     this.clearTimers();
     this.phase = GAME_PHASES.LOBBY;
     this.roundNumber = 0;
@@ -370,6 +397,12 @@ export class GameRoom {
     });
 
     this.schedule(() => {
+      if (this.phase !== GAME_PHASES.DEALING) return;
+      const holders = this.getActiveCardHolders();
+      if (!holders.some(p => p.id === this.currentTurnId)) {
+        if (!holders.length) return this.startRound();
+        this.currentTurnId = holders[0].id;
+      }
       this.phase = GAME_PHASES.PLAYING;
       this.onStateChange();
       this.maybeScheduleBotTurn();
@@ -393,8 +426,8 @@ export class GameRoom {
           ts: Date.now()
         });
       }
-      if (decision.action === 'CALL_LIAR') {
-        this.callLiar(current.id);
+      if (decision.action === 'CHALLENGE') {
+        this.challenge(current.id);
       } else {
         this.playCards(current.id, decision.cardIds);
       }
@@ -420,8 +453,8 @@ export class GameRoom {
     if (this.currentTurnId !== socketId) {
       return { ok: false, error: 'Non è il tuo turno!' };
     }
-    if (this.mustCurrentPlayerCallLiar()) {
-      return { ok: false, error: 'Tutti gli altri hanno finito le carte: devi chiamare LIAR!' };
+    if (this.mustCurrentPlayerChallenge()) {
+      return { ok: false, error: 'Tutti gli altri hanno finito le carte: devi premere DUBITO!' };
     }
     if (!Array.isArray(cardIds) || cardIds.length < 1 || cardIds.length > 3) {
       return { ok: false, error: 'Puoi giocare da 1 a 3 carte.' };
@@ -478,9 +511,9 @@ export class GameRoom {
     return { ok: true };
   }
 
-  callLiar(challengerId) {
+  challenge(challengerId) {
     if (this.phase !== GAME_PHASES.PLAYING) {
-      return { ok: false, error: 'Non puoi chiamare LIAR adesso.' };
+      return { ok: false, error: 'Non puoi contestare la giocata adesso.' };
     }
     if (this.currentTurnId !== challengerId) {
       return { ok: false, error: 'Non è il tuo turno!' };
@@ -539,7 +572,7 @@ export class GameRoom {
     this.lastLoserId = victims[0] || accusedId;
 
     this.onStateChange();
-    this.onEvent('game:liarCalled', this.revealData);
+    this.onEvent('game:challenged', this.revealData);
 
     const revealDelay = 2600 + playedCards.length * 450;
     this.schedule(() => {
@@ -622,7 +655,7 @@ export class GameRoom {
       roundNumber: this.roundNumber,
       tableCard: this.tableCard,
       currentTurnId: this.currentTurnId,
-      mustCallLiar: this.mustCurrentPlayerCallLiar(),
+      mustChallenge: this.mustCurrentPlayerChallenge(),
       tablePileCount: this.tablePileCount,
       lastPlay: this.lastPlay
         ? {

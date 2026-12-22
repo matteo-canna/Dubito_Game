@@ -2,10 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CHARACTERS } from '../../shared/constants.js';
 import { getCardBackTexture, createSmokeCloudTexture } from './cardTextures.js';
+import { removeMeshTree, share } from './meshResources.js';
 
 const gltfLoader = new GLTFLoader();
 const loadedTemplates = new Map();
 let smokeTexCache = null;
+const opponentCardGeometry = share(new THREE.BoxGeometry(0.115, 0.165, 0.004));
+let opponentCardBack;
 
 export async function preloadBlenderProps() {
   const files = [
@@ -29,6 +32,9 @@ export async function preloadBlenderProps() {
             (gltf) => {
               gltf.scene.traverse((child) => {
                 if (child.isMesh) {
+                  share(child.geometry);
+                  if (Array.isArray(child.material)) child.material.forEach(share);
+                  else share(child.material);
                   child.castShadow = !['whiskey_glass', 'ashtray'].includes(name);
                   child.receiveShadow = true;
                   if (child.name.includes('Ember') && child.material) {
@@ -322,7 +328,7 @@ export class CharacterAvatar {
     this.torsoSlot = new THREE.Group();
     this.bodyPivot.add(this.torsoSlot);
 
-    // Neck Pivot (supports Liar's Bar elastic neck stretch!)
+    // Neck Pivot (elastic neck stretch)
     this.neckPivot = new THREE.Group();
     this.neckPivot.position.set(0, 0.65, 0.02);
     this.bodyPivot.add(this.neckPivot);
@@ -465,7 +471,7 @@ export class CharacterAvatar {
     this.opponentCardsGroup.rotation.set(0.22, -0.15, 0.05);
     leftElbow.add(this.opponentCardsGroup);
 
-    // RIGHT ARM: plays cards, slams table on LIAR!, and lifts revolver to temple!
+    // RIGHT ARM: plays cards, slams table on DUBITO!, and lifts revolver to temple!
     this.rightArmPivot = new THREE.Group();
     this.rightArmPivot.position.set(0.27 * torsoScale, 0.56, 0.02);
     this.bodyPivot.add(this.rightArmPivot);
@@ -508,9 +514,11 @@ export class CharacterAvatar {
 
   applyBlenderCharacterMesh(furMat, snoutMat, jacketMat, accentColor) {
     const glb = cloneBlenderProp(this.characterId);
-    while (this.torsoSlot.children.length) this.torsoSlot.remove(this.torsoSlot.children[0]);
-    while (this.headSlot.children.length) this.headSlot.remove(this.headSlot.children[0]);
-    while (this.jawSlot.children.length) this.jawSlot.remove(this.jawSlot.children[0]);
+    for (const slot of [this.torsoSlot, this.headSlot, this.jawSlot]) {
+      // Fallback materials are also used by the arms.
+      for (const child of slot.children) child.geometry?.dispose();
+      slot.clear();
+    }
 
     if (glb) {
       this.hasBlenderMesh = true;
@@ -535,20 +543,20 @@ export class CharacterAvatar {
   }
 
   refreshBlenderAssets() {
-    if (!this.hasBlenderMesh) {
+    if (!this.hasBlenderMesh && loadedTemplates.has(this.characterId)) {
       this.applyBlenderCharacterMesh();
     }
     // Also upgrade revolvers if Blender revolver.glb loaded after avatar creation
     const wasHandVis = this.revolver.group.visible;
     const wasTableVis = this.tableRevolver.group.visible;
-    this.rightElbow.remove(this.revolver.group);
+    removeMeshTree(this.revolver.group);
     this.revolver = createRevolverMesh();
     this.revolver.group.position.set(-0.07, 0.04, 0.36);
     this.revolver.group.rotation.set(0.15, -0.35, 0);
     this.revolver.group.visible = wasHandVis;
     this.rightElbow.add(this.revolver.group);
 
-    this.root.remove(this.tableRevolver.group);
+    removeMeshTree(this.tableRevolver.group);
     this.tableRevolver = createRevolverMesh();
     this.tableRevolver.group.position.set(0.32, 0.775, 0.66);
     this.tableRevolver.group.rotation.set(0, 0.85, Math.PI / 2);
@@ -559,25 +567,22 @@ export class CharacterAvatar {
 
   // Updates the real 3D fanned cards held in the opponent's left hand!
   setCardCount(count) {
-    const n = Math.max(0, Math.min(5, Number(count) || 0));
+    const n = this.alive ? Math.max(0, Math.min(5, Number(count) || 0)) : 0;
     if (n === this.opponentCardCount) return;
     this.opponentCardCount = n;
 
-    while (this.opponentCardsGroup.children.length > 0) {
-      this.opponentCardsGroup.remove(this.opponentCardsGroup.children[0]);
-    }
-    if (n === 0 || !this.alive) return;
+    this.opponentCardsGroup.clear();
+    if (!n) return;
 
-    const backMat = new THREE.MeshStandardMaterial({
+    opponentCardBack ??= share(new THREE.MeshStandardMaterial({
       map: getCardBackTexture(),
       roughness: 0.55,
       metalness: 0.08
-    });
-    const cardGeo = new THREE.BoxGeometry(0.115, 0.165, 0.004);
+    }));
 
     for (let i = 0; i < n; i++) {
       const offset = i - (n - 1) / 2;
-      const card = new THREE.Mesh(cardGeo, backMat);
+      const card = new THREE.Mesh(opponentCardGeometry, opponentCardBack);
       card.position.set(offset * 0.042, Math.abs(offset) * -0.006, offset * 0.006);
       card.rotation.z = -offset * 0.16;
       card.castShadow = true;
@@ -594,14 +599,24 @@ export class CharacterAvatar {
     this.mouthLevel = THREE.MathUtils.clamp(level, 0, 1);
   }
 
+  resetActions() {
+    this.rouletteAnim = null;
+    this.accuseAnim = this.cardThrowAnim = 0;
+    this.rightArmPivot.rotation.set(0, 0, 0);
+    this.rightElbow.rotation.set(0, 0, 0);
+    this.revolver.group.visible = false;
+    this.tableRevolver.group.visible = true;
+    this.revolver.flashMat.opacity = this.revolver.flashLight.intensity = 0;
+  }
+
   setAlive(alive) {
+    if (this.alive === Boolean(alive)) return;
     this.alive = Boolean(alive);
     if (this.alive) {
       this.deathProgress = 0;
       this.bodyPivot.rotation.set(0, 0, 0);
       this.bodyPivot.position.set(0, 0.52, -0.04);
-      this.revolver.group.visible = false;
-      this.tableRevolver.group.visible = true;
+      this.resetActions();
     } else {
       this.setCardCount(0);
     }
@@ -640,8 +655,8 @@ export class CharacterAvatar {
       s.sprite.material.opacity = this.alive ? (1 - s.phase) * 0.18 : 0;
     }
 
-    // 1. Death slump collapse
-    if (!this.alive) {
+    // The server announces the result before the matching animation event.
+    if (!this.alive && !this.rouletteAnim) {
       this.deathProgress = Math.min(1, this.deathProgress + dt * 2.4);
       const ease = 1 - Math.pow(1 - this.deathProgress, 3);
       this.bodyPivot.rotation.x = THREE.MathUtils.lerp(0, 0.94, ease);
@@ -718,7 +733,7 @@ export class CharacterAvatar {
     const targetJaw = this.mouthLevel * 0.42;
     this.jawPivot.rotation.x = THREE.MathUtils.lerp(this.jawPivot.rotation.x, targetJaw, Math.min(1, dt * 20));
 
-    // 6. Card throw / Fist slam on LIAR!
+    // 6. Card throw / Fist slam on DUBITO!
     if (this.cardThrowAnim > 0) {
       this.cardThrowAnim = Math.max(0, this.cardThrowAnim - dt * 2.4);
       const swing = Math.sin(this.cardThrowAnim * Math.PI);
@@ -772,6 +787,8 @@ export class CharacterAvatar {
             this.revolver.flashMat.opacity = 1;
             this.revolver.flashLight.intensity = 12;
             this.alive = false;
+            this.rouletteAnim = null;
+            return;
           }
         }
         if (!this.rouletteAnim.fired) {

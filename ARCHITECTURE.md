@@ -1,31 +1,49 @@
-# Architecture Guide — Liar's Bar 3D Multiplayer Demo
+# Dubito! — Architettura
 
-This document gives any developer or AI assistant an immediate technical map of the repository.
+## Stato e regole
 
-## Tech Stack
-- **Backend / Authoritative Game Server**: Node.js (ESM) + Express + Socket.IO (`server/`)
-- **Frontend / 3D Engine**: Three.js + Vite + Vanilla ES Modules (`client/`)
-- **3D Spatial Voice Chat**: WebRTC Peer-to-Peer Mesh + Web Audio API `PannerNode` (HRTF) + real-time RMS jaw lip-sync (`client/src/voiceChat.js`)
-- **Procedural Audio**: Web Audio API synthesizer (`client/src/soundEngine.js`)
-- **3D Asset Pipeline**: Blender 4.5 LTS headless generator (`blender/generate_assets.py`) exporting 9 `.blend` sources + `.glb` runtime meshes to `client/public/models/` (`scubby`, `foxy`, `bristle`, `toar`, `revolver`, `whiskey_glass`, `whiskey_bottle`, `ashtray`, `cage_lamp`).
+Il server Node.js mantiene in memoria una `GameRoom` per codice e associa ogni socket a un solo tavolo. In [server/gameEngine.js](server/gameEngine.js) il server distribuisce le carte, convalida le mosse e decide gli esiti. [server/botAI.js](server/botAI.js) sceglie le azioni dei bot usando le stesse regole dei giocatori. Tipi di carta, fasi, personaggi e posti sono definiti in [shared/constants.js](shared/constants.js).
 
-## Directory Map
-- `shared/constants.js` — Shared card types (`ACE`, `KING`, `QUEEN`, `JOKER`, `DEVIL`), game phases, 4 character definitions (`scubby`, `foxy`, `bristle`, `toar`), and 4 circular table seat coordinates.
-- `server/gameEngine.js` — Authoritative `GameRoom` state machine: deck shuffling, 1–3 card plays, Devil's Deck solo-trap rule, mandatory last-holder `LIAR!` call, secret 6-chamber Russian Roulette, spectator mode, and Bot AI turn/look loops.
-- `server/botAI.js` — Psychological Bot AI decision logic (card counting, bluffing profiles, Devil card baiting, table chat taunts).
-- `server/index.js` — Express static server (`dist/`), `/api/server-info` LAN discovery, Socket.IO room/game/look/chat handlers, and WebRTC signaling relay.
-- `server/test_engine.js` — Automated unit tests for standard Liar's Deck, Devil Card trap, and last-player-must-call-LIAR edge cases.
-- `client/src/pubScene.js` — Underground Noir pub environment: weathered exposed brick walls + ceiling timber beams, venetian-blind windows with cool streetlight shafts, padded leather poker table with 24 instanced brass tacks & scattered poker chips, Blender 4.5 wire-cage swaying pendant lamp + GLSL volumetric cone, PMREM metallic reflections, living bartender & shadowy background patrons, dartboard, jukebox, smudged antique mirror, soft smoke sprites, first-person hands & breathing, selective UnrealBloomPass + custom NoirGradeShader (35mm film grain + teal/orange split-tone + chromatic burst), dolly-zoom, quality presets, and live FPS counter.
-- `client/src/characterBuilder.js` — Modular Blender 4.5 organic character loader (`TorsoMesh`/`HeadMesh`/`JawMesh`) with real-time networked Look-At head-tracking, independent darting pupil tracking, blinking eyelids, elastic neck stretch, 2-segment articulated arms, real 3D fanned cards held in each opponent's left hand, glowing cigarettes with smoke wisps, lip-sync jaw, table-to-temple revolver roulette animation, and death slump.
-- `client/src/cardTextures.js` — Procedural high-res Canvas PBR maps: distressed card fronts/backs, felt/wood/brick/leather Albedo + Normal + Roughness maps, dartboard, foggy antique mirror, soft smoke clouds, fake AO contact shadows, and noir pub posters.
-- `client/src/main.js` — Socket.IO client state synchronization, Lobby + QR Code invite tab + in-game QR modal, mobile `?room=XXXX` quick-join flow, Solo vs 3 Bots UI, synced clickable HUD card tray, and keyboard shortcuts.
-- `blender/generate_assets.py` — Headless Blender 4.5 script to generate editable `.blend` files and optimized `.glb` characters & props.
-- `render.yaml` — One-click Render.com free deployment blueprint.
+| Fase | Transizione |
+| --- | --- |
+| `LOBBY` | Si entra, si sceglie il personaggio e l’host può cambiare le regole o avviare con 2–4 posti occupati. |
+| `DEALING` | Se esce il primo giocatore, il turno passa al prossimo posto attivo e le mani restano invariate. |
+| `PLAYING` | Il giocatore di turno gioca 1–3 carte oppure contesta. Il campo `mustChallenge` impone la contestazione all’ultimo giocatore con carte. |
+| `REVEALING` | Il server svela l’ultima giocata e compila la coda della roulette. |
+| `ROULETTE` | Si risolve un esito alla volta, poi si apre un nuovo round o si conclude la partita. |
+| `MATCH_OVER` | L’host può tornare in lobby oppure chiedere la rivincita se restano almeno due giocatori. |
 
-## Key Socket.IO Events
-- **Room**: `room:create`, `room:createSolo`, `room:join`, `room:leave`, `room:addBot`, `room:removeBot`, `room:selectCharacter`, `room:toggleDevilMode`, `room:start`, `room:rematch`, `room:returnLobby`, `room:state`
-- **Gameplay**: `game:playCards`, `game:callLiar`, `game:roundStart`, `game:cardsPlayed`, `game:liarCalled`, `game:roulette`, `game:matchOver`
-- **Presence & Voice**: `player:look` (volatile 20Hz yaw/pitch), `chat:send`, `chat:message`, `rtc:ready`, `rtc:peerReady`, `rtc:offer`, `rtc:answer`, `rtc:ice`, `rtc:mute`
+Il posto appartiene alla connessione corrente. Se esce l’host, passa il ruolo a un altro partecipante umano. Quando l’ultimo umano lascia il tavolo, il server annulla timer e attività dei bot. La riconnessione apre una nuova sessione.
 
-## Performance Targets (MacBook Pro 16" Intel + AMD Radeon Pro)
-- Target: **50–60 FPS** via single shadow-casting spotlight (`1024×1024`), `InstancedMesh` background props, fake volumetric shader cone, static baked contact shadows, selective Bloom toggle, and adaptive `devicePixelRatio` presets (`Alta 1.5x` / `60 FPS 1.25x` / `Turbo 1.0x`).
+## Rete
+
+[server/index.js](server/index.js) serve `dist/` tramite Express. In sviluppo Vite inoltra `/api` e `/socket.io` al server. Per le richieste Socket.IO che includono `Origin`, host e porta devono corrispondere a `Host`. Un reverse proxy deve preservare questo header e supportare WebSocket. L’endpoint `GET /api/server-info` espone gli indirizzi LAN solo per richieste locali dirette fuori produzione.
+
+| Funzione | Eventi Socket.IO |
+| --- | --- |
+| Ingresso e uscita | `room:create`, `room:createSolo`, `room:join`, `room:leave` |
+| Configurazione | `room:addBot`, `room:removeBot`, `room:selectCharacter`, `room:toggleDevilMode` |
+| Partita | `room:start`, `room:rematch`, `room:returnLobby`, `room:state` |
+| Mosse del client | `game:playCards`, `game:challenge` |
+| Eventi del server | `game:roundStart`, `game:cardsPlayed`, `game:challenged`, `game:roulette`, `game:matchOver` |
+| Presenza e chat | `player:look`, `chat:send`, `chat:message`, `system:notice` |
+| Voce | `rtc:ready`, `rtc:peerReady`, `rtc:peerLeft`, `rtc:offer`, `rtc:answer`, `rtc:ice`, `rtc:mute` |
+
+Ogni umano riceve uno stato individuale tramite `room:state`. Solo `yourHand` contiene le sue carte. Gli avversari espongono il conteggio e il numero di tentativi di roulette. Prima della rivelazione, `lastPlay` contiene solo autore e numero di carte. Il server inoltra i messaggi diretti di segnalazione WebRTC solo fra partecipanti dello stesso tavolo.
+
+## Client e risorse 3D
+
+- [main.js](client/src/main.js) gestisce lobby, inviti, comandi e riconnessione. Carica la scena prima di abilitare l’ingresso e importa la libreria QR all’apertura della scheda. I nomi sono testo. La chat mantiene al massimo 100 messaggi e si svuota all’uscita.
+- [pubScene.js](client/src/pubScene.js) gestisce ambiente, visuale in prima persona, carte, luci ed effetti Three.js. [characterBuilder.js](client/src/characterBuilder.js) anima gli avatar e sincronizza gli effetti con il round.
+- [cardTextures.js](client/src/cardTextures.js) genera le mappe dei materiali con Canvas. [meshResources.js](client/src/meshResources.js) distingue le risorse condivise dalle geometrie e dai materiali che si possono liberare quando si rimuove un oggetto.
+- [soundEngine.js](client/src/soundEngine.js) sintetizza gli effetti. [voiceChat.js](client/src/voiceChat.js) gestisce i peer WebRTC e l’audio spaziale via Web Audio.
+
+## Modelli Blender
+
+Il progetto include quattro personaggi (`scubby`, `foxy`, `bristle`, `toar`) e cinque oggetti (`revolver`, `whiskey_glass`, `whiskey_bottle`, `ashtray`, `cage_lamp`). Il caricatore dei personaggi usa i nodi `TorsoMesh`, `HeadMesh` e `JawMesh`.
+
+Per rigenerare gli asset con Blender 4.5 LTS esegui dalla radice del progetto il comando seguente. Lo script riscrive i sorgenti modificabili in `blender/sources/` e i GLB distribuiti in `client/public/models/`.
+
+```sh
+blender --background --factory-startup --python blender/generate_assets.py
+```

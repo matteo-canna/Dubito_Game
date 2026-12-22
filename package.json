@@ -1,15 +1,18 @@
 {
-  "name": "liars-bar-demo",
+  "name": "dubito",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Liar's Bar 3D Multiplayer Prototype (Three.js + Socket.IO + WebRTC)",
+  "description": "Dubito! 3D Multiplayer Prototype (Three.js + Socket.IO + WebRTC)",
   "scripts": {
     "dev": "concurrently -k \"npm run dev:server\" \"npm run dev:client\"",
     "dev:server": "node server/index.js",
     "dev:client": "vite",
     "build": "vite build",
-    "start": "node server/index.js"
+    "start": "node server/index.js",
+    "test": "node --test",
+    "test:unit": "node --test test/*.unit.test.js",
+    "test:network": "node --test test/*.network.test.js"
   },
   "dependencies": {
     "express": "^4.21.2",

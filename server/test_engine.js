@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { GameRoom } from './gameEngine.js';
 import { CARD_TYPES, GAME_PHASES } from '../shared/constants.js';
 
@@ -49,8 +50,8 @@ function testStandardFlow() {
   assert.equal(room.currentTurnId, secondId);
   assert.equal(room.tablePileCount, 1);
 
-  // Call LIAR!
-  const callRes = room.callLiar(secondId);
+  // Call DUBITO!
+  const callRes = room.challenge(secondId);
   assert.equal(callRes.ok, true);
   assert.equal(room.phase, GAME_PHASES.REVEALING);
   assert.equal(room.revealData.outcome, 'LIED');
@@ -69,10 +70,9 @@ function testStandardFlow() {
   assert.equal(room.phase, GAME_PHASES.MATCH_OVER);
   assert.equal(room.winnerId, secondId);
   room.clearTimers();
-  console.log('✓ Standard Liar\'s Deck flow passed');
 }
 
-function testDevilCardAndMustCallLiar() {
+function testDevilCardAndMustChallenge() {
   const room = new GameRoom('DEVL', 'p1', 'Matteo', 'scubby', true);
   room.addPlayer('p2', 'Luca', 'foxy');
   room.addPlayer('p3', 'Sara', 'bristle');
@@ -93,19 +93,18 @@ function testDevilCardAndMustCallLiar() {
   // Devil card played alone succeeds
   assert.equal(room.playCards(p1.id, ['dev_1']).ok, true);
 
-  // Next player calls LIAR -> triggers DEVIL against everyone except p1
+  // Next player challenges -> triggers DEVIL against everyone except p1
   const nextId = room.currentTurnId;
-  assert.equal(room.callLiar(nextId).ok, true);
+  assert.equal(room.challenge(nextId).ok, true);
   assert.equal(room.revealData.outcome, 'DEVIL');
   assert.equal(room.revealData.victims.length, 2);
   assert.equal(room.revealData.victims.includes(p1.id), false);
   assert.equal(room.revealData.victims.includes(others[0].id), true);
   assert.equal(room.revealData.victims.includes(others[1].id), true);
   room.clearTimers();
-  console.log('✓ Devil Card multi-roulette trap passed');
 }
 
-function testMustCallLiarRule() {
+function testMustChallengeRule() {
   const room = new GameRoom('LAST', 'p1', 'A', 'scubby', false);
   room.addPlayer('p2', 'B', 'foxy');
   room.startMatch('p1');
@@ -115,20 +114,18 @@ function testMustCallLiarRule() {
   const first = room.players.find((p) => p.id === room.currentTurnId);
   const second = room.players.find((p) => p.id !== room.currentTurnId);
 
-  // First player has 1 card left and plays it -> second player MUST call LIAR
+  // First player has 1 card left and plays it -> second player MUST challenge
   first.hand = [{ id: 'last_1', type: room.tableCard }];
   assert.equal(room.playCards(first.id, ['last_1']).ok, true);
   assert.equal(room.currentTurnId, second.id);
-  assert.equal(room.mustCurrentPlayerCallLiar(), true);
+  assert.equal(room.mustCurrentPlayerChallenge(), true);
   assert.equal(room.playCards(second.id, [second.hand[0].id]).ok, false, 'Must not be allowed to play when only holder left');
-  assert.equal(room.callLiar(second.id).ok, true);
+  assert.equal(room.challenge(second.id).ok, true);
   assert.equal(room.revealData.outcome, 'TRUTH');
   assert.deepEqual(room.revealData.victims, [second.id]);
   room.clearTimers();
-  console.log('✓ Last-player-must-call-LIAR rule passed');
 }
 
-testStandardFlow();
-testDevilCardAndMustCallLiar();
-testMustCallLiarRule();
-console.log('ALL GAME ENGINE TESTS PASSED!');
+test('Standard deck, bluff, elimination and winner', testStandardFlow);
+test('A devil card must be played alone and targets all opponents', testDevilCardAndMustChallenge);
+test('The last card holder must challenge', testMustChallengeRule);

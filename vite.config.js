@@ -4,7 +4,16 @@ export default defineConfig({
   root: 'client',
   build: {
     outDir: '../dist',
-    emptyOutDir: true
+    emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          // Keep the stable Three.js core and renderer cacheable across UI releases.
+          if (id.endsWith('/three/build/three.core.js')) return 'three-core';
+          if (id.endsWith('/three/build/three.module.js')) return 'three-renderer';
+        }
+      }
+    }
   },
   server: {
     host: true,

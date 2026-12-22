@@ -1,9 +1,7 @@
 import { io } from 'socket.io-client';
-import QRCode from 'qrcode';
 import { CHARACTERS, CARD_LABELS, GAME_PHASES, SEAT_POSITIONS } from '../../shared/constants.js';
 import { SoundEngine } from './soundEngine.js';
 import { SpatialVoiceChat } from './voiceChat.js';
-import { PubScene, QUALITY_PRESETS } from './pubScene.js';
 
 const TABLE_TITLES = {
   ACE: 'TAVOLO DEGLI ASSI',
@@ -19,7 +17,7 @@ const CHAR_ICONS = {
 };
 
 // Socket connects to same origin (Vite proxies /socket.io in dev, Express serves directly in prod)
-const socket = io();
+const socket = io({ autoConnect: false });
 const sound = new SoundEngine();
 const voice = new SpatialVoiceChat(socket, sound);
 
@@ -37,6 +35,8 @@ const el = {
 
   lobbyOverlay: document.getElementById('lobby-overlay'),
   entryPanel: document.getElementById('entry-panel'),
+  connectionStatus: document.getElementById('connection-status'),
+  btnRetry: document.getElementById('btn-retry'),
   inviteWelcomeBox: document.getElementById('invite-welcome-box'),
   inviteRoomBadge: document.getElementById('invite-room-badge'),
   inviteNameInput: document.getElementById('invite-name-input'),
@@ -89,14 +89,7 @@ const el = {
   hudRound: document.getElementById('hud-round'),
   hudTableCard: document.getElementById('hud-table-card'),
   hudDevilPill: document.getElementById('hud-devil-pill'),
-  btnHudQr: document.getElementById('btn-hud-qr'),
   btnFpsBadge: document.getElementById('btn-fps-badge'),
-  qrModal: document.getElementById('qr-modal'),
-  modalRoomCode: document.getElementById('modal-room-code'),
-  modalQrCanvas: document.getElementById('modal-qr-canvas'),
-  modalQrUrl: document.getElementById('modal-qr-url'),
-  btnModalCopyUrl: document.getElementById('btn-modal-copy-url'),
-  btnQrModalClose: document.getElementById('btn-qr-modal-close'),
   btnQualityToggle: document.getElementById('btn-quality-toggle'),
   btnMicToggle: document.getElementById('btn-mic-toggle'),
   micStatusText: document.getElementById('mic-status-text'),
@@ -122,7 +115,7 @@ const el = {
   hudHandTray: document.getElementById('hud-hand-tray'),
   actionHint: document.getElementById('action-hint'),
   btnPlayCards: document.getElementById('btn-play-cards'),
-  btnCallLiar: document.getElementById('btn-call-liar'),
+  btnChallenge: document.getElementById('btn-challenge'),
 
   matchOverOverlay: document.getElementById('match-over-overlay'),
   winnerTitle: document.getElementById('winner-title'),
@@ -136,7 +129,9 @@ const el = {
 const QUALITY_ORDER = ['high', 'balanced', 'turbo'];
 let qualityIdx = 0;
 
-const pubScene = new PubScene(el.canvas, {
+let pubScene;
+let qualityPresets;
+const sceneCallbacks = {
   onSelectionChange: (ids) => {
     selectedCardIds = ids;
     sound.playCardSelect();
@@ -144,7 +139,7 @@ const pubScene = new PubScene(el.canvas, {
   },
   onLookChange: (yaw, pitch) => {
     if (currentState && currentState.phase !== GAME_PHASES.LOBBY) {
-      socket.emit('player:look', { yaw, pitch });
+      socket.volatile.emit('player:look', { yaw, pitch });
     }
   },
   onFpsUpdate: (fps) => {
@@ -152,14 +147,14 @@ const pubScene = new PubScene(el.canvas, {
     el.btnFpsBadge.classList.toggle('fps-mid', fps >= 30 && fps < 50);
     el.btnFpsBadge.classList.toggle('fps-low', fps < 30);
   }
-});
+};
 
 el.btnQualityToggle.addEventListener('click', () => {
   qualityIdx = (qualityIdx + 1) % QUALITY_ORDER.length;
   const key = QUALITY_ORDER[qualityIdx];
   pubScene.setQuality(key);
-  el.btnQualityToggle.textContent = `✨ ${QUALITY_PRESETS[key].label}`;
-  showToast(`Qualità grafica: ${QUALITY_PRESETS[key].label}`);
+  el.btnQualityToggle.textContent = `✨ ${qualityPresets[key].label}`;
+  showToast(`Qualità grafica: ${qualityPresets[key].label}`);
 });
 
 el.btnFpsBadge.addEventListener('click', () => {
@@ -167,7 +162,7 @@ el.btnFpsBadge.addEventListener('click', () => {
 });
 
 // Pre-fill saved player name & URL ?room=XXXX (QR code direct invite experience!)
-const savedName = localStorage.getItem('liarsbar_name');
+const savedName = localStorage.getItem('dubito_name');
 if (savedName) {
   el.playerNameInput.value = savedName;
   el.inviteNameInput.value = savedName;
@@ -175,7 +170,7 @@ if (savedName) {
 
 const urlParams = new URLSearchParams(window.location.search);
 const inviteRoom = (urlParams.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
-if (inviteRoom.length >= 2) {
+if (inviteRoom.length === 4) {
   el.roomCodeInput.value = inviteRoom;
   el.inviteRoomBadge.textContent = inviteRoom;
   el.inviteWelcomeBox.classList.remove('hidden');
@@ -186,7 +181,7 @@ if (inviteRoom.length >= 2) {
 el.btnInviteQuickJoin.addEventListener('click', () => {
   sound.startAmbience();
   const playerName = el.inviteNameInput.value.trim() || 'Amico';
-  localStorage.setItem('liarsbar_name', playerName);
+  localStorage.setItem('dubito_name', playerName);
   el.playerNameInput.value = playerName;
   socket.emit('room:join', { roomCode: inviteRoom, playerName }, (res) => {
     if (!res?.ok) showError(el.entryError, res?.error || 'Impossibile entrare nella stanza.');
@@ -207,9 +202,9 @@ let serverLanIps = [];
 let serverPort = window.location.port || '3000';
 const isCurrentHostLocal = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i.test(window.location.hostname);
 let qrMode = isCurrentHostLocal ? 'lan' : 'online';
-let activeInviteUrl = '';
 
-const savedPublicUrl = localStorage.getItem('liarsbar_public_url');
+
+const savedPublicUrl = localStorage.getItem('dubito_public_url');
 if (!isCurrentHostLocal) {
   el.qrPublicUrlInput.value = window.location.origin;
 } else if (savedPublicUrl) {
@@ -259,12 +254,11 @@ function computeInviteUrl(roomCode) {
 }
 
 async function renderQrCodes() {
-  if (!currentState?.code) return;
-  activeInviteUrl = computeInviteUrl(currentState.code);
+  if (currentState?.phase !== GAME_PHASES.LOBBY) return;
+  el.lanInfoBox.textContent = computeInviteUrl(currentState.code);
+  if (el.tabPanelQr.classList.contains('hidden')) return;
+  const activeInviteUrl = computeInviteUrl(currentState.code);
   el.qrActiveUrl.textContent = activeInviteUrl;
-  el.modalQrUrl.textContent = activeInviteUrl;
-  el.modalRoomCode.textContent = currentState.code;
-
   const opts = {
     width: 230,
     margin: 2,
@@ -273,10 +267,13 @@ async function renderQrCodes() {
   };
 
   try {
+    const { default: QRCode } = await import('qrcode');
+    if (el.qrActiveUrl.textContent !== activeInviteUrl) return;
     await QRCode.toCanvas(el.lobbyQrCanvas, activeInviteUrl, opts);
-    await QRCode.toCanvas(el.modalQrCanvas, activeInviteUrl, { ...opts, width: 240 });
+    el.lobbyQrCanvas.classList.remove('hidden');
   } catch (err) {
-    console.warn('[QR] Render error:', err);
+    el.lobbyQrCanvas.classList.add('hidden');
+    showError(el.lobbyError, 'QR non disponibile. Condividi il link di invito.');
   }
 }
 
@@ -287,12 +284,12 @@ el.btnQrModeLan.addEventListener('click', () => setQrMode('lan'));
 el.btnQrModeOnline.addEventListener('click', () => setQrMode('online'));
 el.qrIpSelect.addEventListener('change', () => renderQrCodes());
 el.qrPublicUrlInput.addEventListener('input', () => {
-  localStorage.setItem('liarsbar_public_url', el.qrPublicUrlInput.value.trim());
+  localStorage.setItem('dubito_public_url', el.qrPublicUrlInput.value.trim());
   renderQrCodes();
 });
 
 async function copyCurrentInviteUrl(btnEl, defaultLabel) {
-  if (!currentState) return;
+  if (currentState?.phase !== GAME_PHASES.LOBBY) return;
   const link = computeInviteUrl(currentState.code);
   try {
     await navigator.clipboard.writeText(link);
@@ -304,54 +301,36 @@ async function copyCurrentInviteUrl(btnEl, defaultLabel) {
 }
 
 el.btnCopyQrUrl.addEventListener('click', () => copyCurrentInviteUrl(el.btnCopyQrUrl, 'Copia'));
-el.btnModalCopyUrl.addEventListener('click', () => copyCurrentInviteUrl(el.btnModalCopyUrl, 'Copia'));
-
-el.btnHudQr.addEventListener('click', () => {
-  renderQrCodes();
-  el.qrModal.classList.remove('hidden');
-});
-el.btnQrModalClose.addEventListener('click', () => el.qrModal.classList.add('hidden'));
-el.qrModal.addEventListener('click', (e) => {
-  if (e.target === el.qrModal) el.qrModal.classList.add('hidden');
-});
-
-// Fetch LAN info for friend invitations & QR Code
+// Only loopback clients can select an address from the server's interfaces.
 async function refreshServerInfo(roomCode) {
-  try {
-    const res = await fetch('/api/server-info');
-    if (!res.ok) return;
-    const data = await res.json();
-    serverPort = window.location.port || String(data.port || '3000');
-    serverLanIps = Array.isArray(data.ips) ? data.ips : [];
-
-    // Populate LAN IP dropdown
-    el.qrIpSelect.innerHTML = '';
-    if (serverLanIps.length > 0) {
-      for (const ip of serverLanIps) {
-        const opt = document.createElement('option');
-        opt.value = ip;
-        opt.textContent = `http://${ip}:${serverPort}`;
-        el.qrIpSelect.appendChild(opt);
-      }
-      const lanUrl = `http://${serverLanIps[0]}:${serverPort}/?room=${roomCode}`;
-      el.lanInfoBox.innerHTML = `Rete locale (Wi-Fi):<br/><code>${lanUrl}</code>`;
-    } else {
-      const opt = document.createElement('option');
-      opt.value = '';
-      opt.textContent = window.location.origin;
-      el.qrIpSelect.appendChild(opt);
-      el.lanInfoBox.textContent = `Indirizzo: ${window.location.origin}/?room=${roomCode}`;
+  el.qrIpSelect.replaceChildren();
+  el.lanInfoBox.textContent = '';
+  serverLanIps = [];
+  if (isCurrentHostLocal) {
+    try {
+      const res = await fetch('/api/server-info');
+      if (!res.ok) throw new Error('Server info unavailable');
+      const data = await res.json();
+      if (currentState?.code !== roomCode) return;
+      serverPort = window.location.port || String(data.port || '3000');
+      serverLanIps = Array.isArray(data.ips) ? data.ips : [];
+    } catch {
+      if (currentState?.code !== roomCode) return;
     }
-
-    if (!isCurrentHostLocal) {
-      el.qrOnlineHelp.innerHTML = `Sei già collegato tramite <strong>URL pubblico</strong> (${window.location.origin}): i tuoi amici possono inquadrare il QR da ovunque!`;
-    }
-
-    setQrMode(qrMode);
-  } catch {
-    el.lanInfoBox.textContent = '';
-    renderQrCodes();
   }
+
+  for (const ip of serverLanIps) {
+    el.qrIpSelect.add(new Option(`http://${ip}:${serverPort}`, ip));
+  }
+  const hasLan = serverLanIps.length > 0;
+  el.btnQrModeLan.classList.toggle('hidden', !hasLan);
+  if (!hasLan) {
+    el.qrOnlineHelp.textContent = isCurrentHostLocal
+      ? 'Per invitare altri dispositivi indica un indirizzo raggiungibile da loro.'
+      : 'Condividi questo indirizzo solo con chi può raggiungerlo sulla tua rete o su Internet.';
+  }
+  setQrMode(hasLan ? qrMode : 'online');
+  el.lanInfoBox.textContent = computeInviteUrl(roomCode);
 }
 
 function showError(targetEl, msg) {
@@ -378,7 +357,7 @@ function showCenterBanner(title, sub = '', danger = false, duration = 2600) {
 
 function triggerScreenFlash(cls = 'flash-red', duration = 260) {
   el.screenFlash.className = cls;
-  setTimeout(() => {
+  afterDelay(() => {
     el.screenFlash.className = '';
   }, duration);
 }
@@ -395,6 +374,7 @@ function addChatMessage(name, text, isSystem = false) {
     div.appendChild(document.createTextNode(text));
   }
   el.chatMessages.appendChild(div);
+  if (el.chatMessages.childElementCount > 100) el.chatMessages.firstElementChild.remove();
   el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
 }
 
@@ -417,7 +397,7 @@ async function handleToggleMic() {
 el.btnCreateRoom.addEventListener('click', () => {
   sound.startAmbience();
   const playerName = el.playerNameInput.value.trim() || 'Host';
-  localStorage.setItem('liarsbar_name', playerName);
+  localStorage.setItem('dubito_name', playerName);
   socket.emit(
     'room:create',
     { playerName, devilMode: el.createDevilToggle.checked },
@@ -430,7 +410,7 @@ el.btnCreateRoom.addEventListener('click', () => {
 el.btnPlaySolo.addEventListener('click', () => {
   sound.startAmbience();
   const playerName = el.playerNameInput.value.trim() || 'Matteo';
-  localStorage.setItem('liarsbar_name', playerName);
+  localStorage.setItem('dubito_name', playerName);
   socket.emit(
     'room:createSolo',
     { playerName, devilMode: el.createDevilToggle.checked, botCount: 3 },
@@ -456,11 +436,11 @@ el.btnJoinRoom.addEventListener('click', () => {
   sound.startAmbience();
   const playerName = el.playerNameInput.value.trim() || 'Giocatore';
   const roomCode = el.roomCodeInput.value.trim().toUpperCase();
-  if (roomCode.length < 2) {
-    showError(el.entryError, 'Inserisci un codice stanza valido.');
+  if (roomCode.length !== 4) {
+    showError(el.entryError, 'Inserisci un codice di quattro caratteri.');
     return;
   }
-  localStorage.setItem('liarsbar_name', playerName);
+  localStorage.setItem('dubito_name', playerName);
   socket.emit('room:join', { roomCode, playerName }, (res) => {
     if (!res?.ok) showError(el.entryError, res?.error || 'Impossibile entrare nella stanza.');
   });
@@ -485,13 +465,29 @@ el.btnStartMatch.addEventListener('click', () => {
 });
 
 function leaveRoom() {
-  socket.emit('room:leave');
+  if (socket.connected) socket.emit('room:leave');
+  clearRoundUi();
+  clearTimeout(toastTimer);
+  el.toastBox.classList.add('hidden');
+  el.chatMessages.replaceChildren();
+  el.chatInput.value = '';
+  setChatOpen(false);
+  el.lobbyRoomCode.textContent = '----';
+  el.lobbyError.classList.add('hidden');
+  el.entryError.classList.add('hidden');
+  el.inviteWelcomeBox.classList.add('hidden');
+  el.entryStandardWrap.classList.remove('hidden');
+  el.hudHandTray.replaceChildren();
+  el.hudRoster.replaceChildren();
+  el.btnPlayCards.disabled = el.btnChallenge.disabled = true;
+  setLobbyTab('table');
   voice.disconnectAll();
   currentState = null;
   selectedCardIds = [];
   pubScene.setMode('LOBBY', 0);
   pubScene.syncPlayers([], null);
-  el.seatLabels.innerHTML = '';
+  el.seatLabels.replaceChildren();
+  labelPool.clear();
   el.gameHud.classList.add('hidden');
   el.matchOverOverlay.classList.add('hidden');
   el.lobbyOverlay.classList.remove('hidden');
@@ -510,11 +506,14 @@ el.btnSfxToggle.addEventListener('click', () => {
   el.btnSfxToggle.textContent = sound.enabled ? '🔊' : '🔇';
 });
 
-el.btnChatToggle.addEventListener('click', () => {
-  el.chatDrawer.classList.toggle('hidden');
-  if (!el.chatDrawer.classList.contains('hidden')) el.chatInput.focus();
-});
-el.btnChatClose.addEventListener('click', () => el.chatDrawer.classList.add('hidden'));
+function setChatOpen(open) {
+  el.chatDrawer.classList.toggle('hidden', !open);
+  el.btnChatToggle.setAttribute('aria-expanded', String(open));
+  if (open) el.chatInput.focus();
+}
+
+el.btnChatToggle.addEventListener('click', () => setChatOpen(el.chatDrawer.classList.contains('hidden')));
+el.btnChatClose.addEventListener('click', () => setChatOpen(false));
 
 el.chatForm.addEventListener('submit', (e) => {
   e.preventDefault();
@@ -543,15 +542,15 @@ function submitPlayCards() {
   });
 }
 
-function submitCallLiar() {
+function submitChallenge() {
   if (!currentState) return;
-  socket.emit('game:callLiar', {}, (res) => {
-    if (!res?.ok) showToast(res?.error || 'Non puoi chiamare LIAR ora.');
+  socket.emit('game:challenge', {}, (res) => {
+    if (!res?.ok) showToast(res?.error || 'Non puoi contestare la giocata ora.');
   });
 }
 
 el.btnPlayCards.addEventListener('click', submitPlayCards);
-el.btnCallLiar.addEventListener('click', submitCallLiar);
+el.btnChallenge.addEventListener('click', submitChallenge);
 
 el.btnRematch.addEventListener('click', () => {
   socket.emit('room:rematch', {}, (res) => {
@@ -567,18 +566,27 @@ el.btnBackLobby.addEventListener('click', () => {
 
 // Keyboard shortcuts
 window.addEventListener('keydown', (e) => {
-  if (document.activeElement?.tagName === 'INPUT') return;
+  if (e.key === 'Escape') setChatOpen(false);
+  if (!currentState || e.repeat || e.target.matches('input, select, textarea')) return;
+  if (e.target.closest('button') && ['Enter', ' '].includes(e.key)) return;
   if (e.key.toLowerCase() === 'v') {
     handleToggleMic();
   } else if (e.key.toLowerCase() === 'f') {
     el.btnFpsBadge.classList.toggle('hidden');
   } else if (e.key === 'Enter' && !el.btnPlayCards.disabled) {
     submitPlayCards();
-  } else if ((e.key === ' ' || e.key.toLowerCase() === 'l') && !el.btnCallLiar.disabled) {
+  } else if ((e.key === ' ' || e.key.toLowerCase() === 'd') && !el.btnChallenge.disabled) {
     e.preventDefault();
-    submitCallLiar();
+    submitChallenge();
   }
 });
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
 
 // Render Lobby State
 function renderLobby(state) {
@@ -590,6 +598,7 @@ function renderLobby(state) {
 
   if (el.lobbyRoomCode.textContent !== state.code) {
     el.lobbyRoomCode.textContent = state.code;
+    setQrMode(qrMode);
     refreshServerInfo(state.code);
   }
 
@@ -606,39 +615,46 @@ function renderLobby(state) {
   el.lobbyDevilBadge.classList.toggle('hidden', isHost || !state.devilMode);
 
   // Character selection grid
-  el.characterGrid.innerHTML = '';
+  const focused = document.activeElement?.dataset.character;
+  el.characterGrid.replaceChildren();
   for (const ch of CHARACTERS) {
     const owner = state.players.find((p) => p.characterId === ch.id);
     const isMine = owner?.id === state.yourId;
     const isTakenByHuman = Boolean(owner && !isMine && !owner.isBot);
 
-    const card = document.createElement('div');
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.dataset.character = ch.id;
+    card.setAttribute('aria-pressed', String(isMine));
+    card.disabled = isTakenByHuman;
     card.className = `char-card ${isMine ? 'selected' : ''} ${isTakenByHuman ? 'taken' : ''}`;
-    const hex = `#${ch.furColor.toString(16).padStart(6, '0')}`;
-    card.innerHTML = `
-      <div class="char-swatch" style="background:${hex}">${CHAR_ICONS[ch.id] || '🎭'}</div>
-      <div class="char-name">${ch.name}</div>
-      <div class="char-species">${ch.species}</div>
-      <div class="char-owner">${isMine ? '✓ Scelto da te' : owner ? (owner.isBot ? `🤖 ${owner.name}` : `Preso da ${owner.name}`) : 'Disponibile'}</div>
-    `;
+    const swatch = element('span', 'char-swatch', CHAR_ICONS[ch.id] || '🎭');
+    swatch.style.background = `#${ch.furColor.toString(16).padStart(6, '0')}`;
+    const description = isMine ? '✓ Scelto da te' : owner
+      ? (owner.isBot ? `🤖 ${owner.name}` : `Preso da ${owner.name}`) : 'Disponibile';
+    card.append(swatch, element('span', 'char-name', ch.name), element('span', 'char-species', ch.species),
+      element('span', 'char-owner', description));
     if (!isTakenByHuman && !isMine) {
       card.addEventListener('click', () => {
-        socket.emit('room:selectCharacter', { characterId: ch.id });
+        socket.emit('room:selectCharacter', { characterId: ch.id }, (res) => {
+          if (!res?.ok) showError(el.lobbyError, res?.error || 'Personaggio non disponibile.');
+        });
       });
     }
     el.characterGrid.appendChild(card);
+    if (focused === ch.id) card.focus({ preventScroll: true });
   }
 
   // Seated players list
-  el.lobbyPlayers.innerHTML = '';
+  el.lobbyPlayers.replaceChildren();
   for (const p of state.players) {
     const ch = CHARACTERS.find((c) => c.id === p.characterId);
     const div = document.createElement('div');
     div.className = 'lobby-player-item';
-    div.innerHTML = `
-      <span>${CHAR_ICONS[p.characterId] || ''} <strong>${p.name}</strong> <span class="muted">(${ch?.name || ''})</span></span>
-      ${p.id === state.hostId ? '<span class="badge-host">HOST</span>' : p.isBot ? '<span class="badge-host">BOT IA</span>' : '<span class="muted">Pronto</span>'}
-    `;
+    const name = element('span', '', `${CHAR_ICONS[p.characterId] || ''} `);
+    name.append(element('strong', '', p.name), element('span', 'muted', ` (${ch?.name || ''})`));
+    const role = p.id === state.hostId ? 'HOST' : p.isBot ? 'BOT IA' : 'Pronto';
+    div.append(name, element('span', role === 'Pronto' ? 'muted' : 'badge-host', role));
     el.lobbyPlayers.appendChild(div);
   }
 
@@ -658,13 +674,14 @@ function renderLobby(state) {
 }
 
 function renderHandTray() {
-  el.hudHandTray.innerHTML = '';
+  const focused = document.querySelector('.hand-card-btn:focus-visible')?.dataset.card;
+  el.hudHandTray.replaceChildren();
   if (!currentState || currentState.phase === GAME_PHASES.LOBBY) return;
   const hand = currentState.yourHand || [];
   const canPick =
     currentState.phase === GAME_PHASES.PLAYING &&
     currentState.currentTurnId === currentState.yourId &&
-    !currentState.mustCallLiar;
+    !currentState.mustChallenge;
 
   const symbols = { ACE: 'A ♠', KING: 'K ♚', QUEEN: 'Q ♛', JOKER: '★', DEVIL: 'Ψ' };
 
@@ -675,15 +692,16 @@ function renderHandTray() {
     const typeClass = card.type === 'JOKER' ? 'card-joker' : card.type === 'DEVIL' ? 'card-devil' : '';
     btn.className = `hand-card-btn ${typeClass} ${isSelected ? 'selected' : ''} ${isMatch ? 'is-match' : ''}`;
     btn.disabled = !canPick;
-    btn.innerHTML = `
-      <span class="hand-card-symbol">${symbols[card.type] || card.type}</span>
-      <span class="hand-card-label">${CARD_LABELS[card.type]?.singular || card.type}</span>
-    `;
+    btn.dataset.card = card.id;
+    btn.setAttribute('aria-pressed', String(isSelected));
+    btn.append(element('span', 'hand-card-symbol', symbols[card.type] || card.type),
+      element('span', 'hand-card-label', CARD_LABELS[card.type]?.singular || card.type));
     btn.addEventListener('click', () => {
       if (!canPick) return;
       pubScene.toggleCardSelectionById(card.id);
     });
     el.hudHandTray.appendChild(btn);
+    if (focused === card.id) btn.focus({ preventScroll: true });
   }
 }
 
@@ -698,13 +716,13 @@ function updateActionButtons() {
     currentState.currentTurnId === currentState.yourId;
   const me = currentState.players.find((p) => p.id === currentState.yourId);
   const canCall = isMyTurn && Boolean(currentState.lastPlay) && currentState.lastPlay.playerId !== currentState.yourId;
-  const mustCall = isMyTurn && currentState.mustCallLiar;
+  const mustCall = isMyTurn && currentState.mustChallenge;
 
   const canPlay = isMyTurn && !mustCall && selectedCardIds.length >= 1 && selectedCardIds.length <= 3;
 
   el.btnPlayCards.disabled = !canPlay;
   el.btnPlayCards.textContent = `GIOCA CARTE (${selectedCardIds.length})`;
-  el.btnCallLiar.disabled = !canCall;
+  el.btnChallenge.disabled = !canCall;
 
   pubScene.setCanSelectCards(isMyTurn && !mustCall);
   renderHandTray();
@@ -718,11 +736,11 @@ function updateActionButtons() {
   } else if (currentState.phase === GAME_PHASES.ROULETTE) {
     el.actionHint.textContent = 'Momento della verità: Roulette Russa!';
   } else if (mustCall) {
-    el.actionHint.textContent = '⚠️ Tutti gli altri hanno finito le carte: DEVI chiamare LIAR!';
+    el.actionHint.textContent = '⚠️ Tutti gli altri hanno finito le carte: premi DUBITO!';
   } else if (isMyTurn) {
     el.actionHint.textContent = selectedCardIds.length > 0
-      ? `Hai selezionato ${selectedCardIds.length} carta/e. Premi GIOCA CARTE o Invio.`
-      : 'È il TUO turno! Clicca 1–3 carte (in 3D o qui sotto) per bluffare, oppure chiama LIAR!';
+      ? 'Premi GIOCA CARTE per confermare.'
+      : canCall ? 'Scegli da 1 a 3 carte oppure premi DUBITO!' : 'Scegli da 1 a 3 carte per iniziare.';
   } else {
     const cur = currentState.players.find((p) => p.id === currentState.currentTurnId);
     el.actionHint.textContent = cur ? `In attesa della mossa di ${cur.name}…` : 'In attesa…';
@@ -784,20 +802,17 @@ function renderInGame(state) {
   }
 
   // Roster sidebar
-  el.hudRoster.innerHTML = '';
+  el.hudRoster.replaceChildren();
   for (const p of state.players) {
     const div = document.createElement('div');
     div.className = `roster-item ${p.id === state.currentTurnId && state.phase === GAME_PHASES.PLAYING ? 'turn' : ''} ${!p.alive ? 'dead' : ''}`;
-    div.innerHTML = `
-      <div class="roster-top">
-        <span>${CHAR_ICONS[p.characterId] || ''} ${p.name}${p.id === state.yourId ? ' (Tu)' : ''}</span>
-        <span>${p.alive ? `🔫 ${p.chambersFired}/6` : '💀'}</span>
-      </div>
-      <div class="roster-sub">
-        <span>${p.alive ? `🃏 ${p.cardCount} carte` : 'Eliminato'}</span>
-        <span>${p.muted ? '🔇' : '🎙️'}</span>
-      </div>
-    `;
+    const top = element('div', 'roster-top');
+    top.append(element('span', '', `${CHAR_ICONS[p.characterId] || ''} ${p.name}${p.id === state.yourId ? ' (Tu)' : ''}`),
+      element('span', '', p.alive ? `🔫 ${p.chambersFired}/6` : '💀'));
+    const sub = element('div', 'roster-sub');
+    sub.append(element('span', '', p.alive ? `🃏 ${p.cardCount} carte` : 'Eliminato'),
+      element('span', '', p.muted ? '🔇' : '🎙️'));
+    div.append(top, sub);
     el.hudRoster.appendChild(div);
   }
 
@@ -807,9 +822,9 @@ function renderInGame(state) {
     const isHost = state.hostId === state.yourId;
     el.winnerTitle.textContent = winner ? `🏆 ${winner.name.toUpperCase()} VINCE!` : 'PARTITA TERMINATA';
     el.winnerSubtitle.textContent = winner?.id === state.yourId
-      ? 'Sei l’ultimo sopravvissuto del Liar’s Bar!'
+      ? 'Sei l’ultimo sopravvissuto al tavolo!'
       : `${winner?.name || 'Un giocatore'} ha dominato il tavolo.`;
-    el.btnRematch.classList.toggle('hidden', !isHost);
+    el.btnRematch.classList.toggle('hidden', !isHost || state.players.length < 2);
     el.btnBackLobby.classList.toggle('hidden', !isHost);
     el.matchOverWait.classList.toggle('hidden', isHost);
   }
@@ -817,12 +832,67 @@ function renderInGame(state) {
   updateActionButtons();
 }
 
-// Socket listeners
+const roundTimers = new Set();
+
+function afterDelay(callback, ms) {
+  const timer = setTimeout(() => {
+    roundTimers.delete(timer);
+    callback();
+  }, ms);
+  roundTimers.add(timer);
+}
+
+function clearRoundUi() {
+  for (const timer of roundTimers) clearTimeout(timer);
+  roundTimers.clear();
+  clearTimeout(bannerTimer);
+  el.centerBanner.classList.add('hidden');
+  el.screenFlash.className = '';
+  el.vignette.classList.remove('tension');
+  selectedCardIds = [];
+  pubScene.setCanSelectCards(false);
+}
+
+function setEntryStatus(message, ready = false) {
+  el.connectionStatus.textContent = message;
+  el.connectionStatus.classList.toggle('hidden', !message);
+  for (const button of [el.btnCreateRoom, el.btnJoinRoom, el.btnInviteQuickJoin, el.btnPlaySolo]) {
+    button.disabled = !ready;
+  }
+}
+
+// A socket owns its seat. Reconnecting with a new ID must never replay a stale turn.
+let lostRoom = '';
+socket.on('disconnect', () => {
+  if (currentState) {
+    lostRoom = currentState.code;
+    el.roomCodeInput.value = lostRoom;
+    leaveRoom();
+  }
+  setEntryStatus('Connessione interrotta. Riconnessione in corso…');
+  el.btnRetry.classList.toggle('hidden', socket.active);
+});
+socket.on('connect_error', () => {
+  setEntryStatus('Server non raggiungibile. Nuovo tentativo in corso…');
+  el.btnRetry.classList.remove('hidden');
+});
 socket.on('connect', () => {
   voice.setMyId(socket.id);
+  el.btnRetry.classList.add('hidden');
+  setEntryStatus(lostRoom
+    ? `Connessione ripristinata. Hai lasciato il tavolo ${lostRoom}. Puoi rientrare quando è in lobby.`
+    : '', true);
+  lostRoom = '';
 });
+el.btnRetry.addEventListener('click', () => window.location.reload());
 
 socket.on('room:state', (state) => {
+  if (!socket.connected || state.yourId !== socket.id) return;
+  if (!currentState) setEntryStatus('', true);
+  if (state.phase !== currentState?.phase && [GAME_PHASES.LOBBY, GAME_PHASES.MATCH_OVER, GAME_PHASES.DEALING].includes(state.phase)) {
+    clearRoundUi();
+    if (state.phase !== GAME_PHASES.DEALING) setChatOpen(false);
+  }
   currentState = state;
   voice.setMyId(state.yourId);
   if (state.phase === GAME_PHASES.LOBBY) {
@@ -833,7 +903,7 @@ socket.on('room:state', (state) => {
 });
 
 socket.on('game:roundStart', ({ roundNumber, tableCard, devilMode }) => {
-  pubScene.clearPile();
+  pubScene.resetRoundEffects();
   selectedCardIds = [];
   sound.playCardThrow();
   const title = TABLE_TITLES[tableCard] || `TAVOLO ${tableCard}`;
@@ -852,14 +922,14 @@ socket.on('game:cardsPlayed', ({ playerId, playerName, seatIndex, count, tableCa
   addChatMessage('', `${playerName} gioca ${count} ${word || 'carte'}.`, true);
 });
 
-socket.on('game:liarCalled', ({ challengerId, accusedId, cards, outcome }) => {
-  sound.playLiarCall();
+socket.on('game:challenged', ({ challengerId, accusedId, cards, outcome }) => {
+  sound.playChallenge();
   pubScene.triggerPlayerAccuse(challengerId);
   const challenger = currentState?.players.find((p) => p.id === challengerId);
   const accused = currentState?.players.find((p) => p.id === accusedId);
 
   showCenterBanner(
-    `${challenger?.name?.toUpperCase() || 'QUALCUNO'} CHIAMA LIAR!`,
+    `${challenger?.name?.toUpperCase() || 'QUALCUNO'} GRIDA «DUBITO!»`,
     `Si scoprono le carte di ${accused?.name || ''}…`,
     true,
     1800
@@ -870,7 +940,7 @@ socket.on('game:liarCalled', ({ challengerId, accusedId, cards, outcome }) => {
   });
 
   const verdictDelay = 850 + cards.length * 450;
-  setTimeout(() => {
+  afterDelay(() => {
     if (outcome === 'DEVIL') {
       sound.playDevilStinger();
       triggerScreenFlash('flash-devil', 550);
@@ -900,8 +970,8 @@ socket.on('game:liarCalled', ({ challengerId, accusedId, cards, outcome }) => {
 
 socket.on('game:roulette', ({ targetId, targetName, seatIndex, chamberNumber, fired }) => {
   sound.playCylinderSpin();
-  setTimeout(() => sound.playHeartbeat(), 850);
-  setTimeout(() => sound.playHeartbeat(), 1450);
+  afterDelay(() => sound.playHeartbeat(), 850);
+  afterDelay(() => sound.playHeartbeat(), 1450);
 
   showCenterBanner(
     `🔫 ${targetName.toUpperCase()} — COLPO ${chamberNumber}/6`,
@@ -941,8 +1011,10 @@ socket.on('system:notice', ({ text }) => {
 const labelPool = new Map();
 function syncSeatLabels() {
   if (!currentState || currentState.phase === GAME_PHASES.LOBBY) {
-    el.seatLabels.innerHTML = '';
-    labelPool.clear();
+    if (labelPool.size) {
+      el.seatLabels.replaceChildren();
+      labelPool.clear();
+    }
     return;
   }
 
@@ -952,44 +1024,64 @@ function syncSeatLabels() {
   for (const item of projected) {
     const { player, x, y, visible } = item;
     seen.add(player.id);
-    let node = labelPool.get(player.id);
-    if (!node) {
-      node = document.createElement('div');
-      node.className = 'seat-label';
+    let label = labelPool.get(player.id);
+    if (!label) {
+      const node = element('div', 'seat-label');
+      const name = element('div', 'seat-label-name');
+      name.append(element('span', 'speaking-dot'), element('span', '', player.name));
+      const meta = element('div', 'seat-label-meta');
+      const cards = element('span', '');
+      const chambers = element('span', '');
+      meta.append(cards, chambers);
+      node.append(name, meta);
       el.seatLabels.appendChild(node);
-      labelPool.set(player.id, node);
+      label = { node, cards, chambers };
+      labelPool.set(player.id, label);
     }
 
+    const { node, cards, chambers } = label;
+    // Player objects change on room snapshots. Project only the position each frame.
+    if (label.player !== player) {
+      label.player = player;
+      cards.textContent = player.alive ? `🃏 ${player.cardCount}` : '💀 Morto';
+      chambers.textContent = `🔫 ${player.chambersFired}/6`;
+      node.classList.toggle('is-turn', currentState.phase === GAME_PHASES.PLAYING && currentState.currentTurnId === player.id);
+      node.classList.toggle('is-dead', !player.alive);
+    }
     const speakLvl = voice.getSpeakingLevel(player.id);
     pubScene.setPlayerSpeakingLevel(player.id, speakLvl);
-
-    const isTurn = currentState.phase === GAME_PHASES.PLAYING && currentState.currentTurnId === player.id;
-    node.style.display = visible ? 'block' : 'none';
-    node.style.left = `${x}px`;
-    node.style.top = `${y}px`;
-    node.className = `seat-label ${isTurn ? 'is-turn' : ''} ${speakLvl > 0.12 ? 'is-speaking' : ''} ${!player.alive ? 'is-dead' : ''}`;
-    node.innerHTML = `
-      <div class="seat-label-name">
-        ${speakLvl > 0.12 ? '<span class="speaking-dot"></span>' : ''}
-        <span>${player.name}</span>
-      </div>
-      <div class="seat-label-meta">
-        <span>${player.alive ? `🃏 ${player.cardCount}` : '💀 Morto'}</span>
-        <span>🔫 ${player.chambersFired}/6</span>
-      </div>
-    `;
+    node.classList.toggle('is-speaking', speakLvl > 0.12);
+    node.hidden = !visible;
+    if (visible) node.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -100%)`;
   }
 
-  for (const [id, node] of labelPool.entries()) {
+  for (const [id, label] of labelPool) {
     if (!seen.has(id)) {
-      node.remove();
+      label.node.remove();
       labelPool.delete(id);
     }
   }
 }
 
-// Start render loop
-pubScene.animate((camera, forward) => {
-  voice.updateListenerFromCamera(camera, forward);
-  syncSeatLabels();
-});
+async function startClient() {
+  try {
+    const { PubScene, QUALITY_PRESETS } = await import('./pubScene.js');
+    qualityPresets = QUALITY_PRESETS;
+    pubScene = new PubScene(el.canvas, sceneCallbacks);
+    qualityIdx = QUALITY_ORDER.indexOf(pubScene.qualityKey);
+    el.btnQualityToggle.textContent = `✨ ${qualityPresets[pubScene.qualityKey].label}`;
+    pubScene.animate((camera, forward) => {
+      voice.updateListenerFromCamera(camera, forward);
+      syncSeatLabels();
+    });
+  } catch (error) {
+    console.error('Avvio della scena 3D fallito', error);
+    setEntryStatus('Impossibile caricare il tavolo 3D. Verifica la connessione e il supporto WebGL 2. Attiva l’accelerazione grafica nel browser e riprova.');
+    el.btnRetry.classList.remove('hidden');
+    return;
+  }
+  setEntryStatus('Connessione al tavolo…');
+  socket.connect();
+}
+
+startClient();
