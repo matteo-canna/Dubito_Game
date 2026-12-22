@@ -322,29 +322,55 @@ def build_revolver():
 
 def build_whiskey_glass():
     clear_scene()
-    glass_mat = make_pbr_mat("CrystalGlass", (0.92, 0.90, 0.86), roughness=0.07, metallic=0.06, alpha=0.38)
-    whiskey_mat = make_pbr_mat("AmberWhiskey", (0.68, 0.28, 0.04), roughness=0.12, metallic=0.0, alpha=0.88)
-    ice_mat = make_pbr_mat("IceCube", (0.86, 0.94, 0.99), roughness=0.16, metallic=0.0, alpha=0.72)
+    glass_mat = make_pbr_mat("CrystalGlass", (0.92, 0.94, 0.96), roughness=0.05, metallic=0.10, alpha=0.22)
+    whiskey_mat = make_pbr_mat("AmberWhiskey", (0.64, 0.22, 0.02), roughness=0.08, metallic=0.04, alpha=0.92)
+    ice_mat = make_pbr_mat("IceCube", (0.86, 0.95, 1.0), roughness=0.08, metallic=0.04, alpha=0.38)
 
-    bpy.ops.mesh.primitive_cylinder_add(vertices=20, radius=0.043, depth=0.095, location=(0, 0, 0.0475))
-    glass = bpy.context.active_object
-    glass.name = "GlassBody"
-    solid = glass.modifiers.new("Solidify", "SOLIDIFY")
-    solid.thickness = 0.004
-    glass.data.materials.append(glass_mat)
-    shade_smooth(glass)
+    # Open-top cut-crystal rocks tumbler wall (end_fill_type='NOTHING' — NO opaque frosted top cap!)
+    bpy.ops.mesh.primitive_cone_add(
+        vertices=20, radius1=0.037, radius2=0.044, depth=0.094,
+        end_fill_type='NOTHING', location=(0, 0, 0.047)
+    )
+    glass_wall = bpy.context.active_object
+    glass_wall.name = "GlassBody"
+    glass_wall.data.materials.append(glass_mat)
+    shade_smooth(glass_wall)
 
-    bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=0.037, depth=0.042, location=(0, 0, 0.032))
+    # Heavy cut-crystal thick base disc + delicate polished lip rim
+    bpy.ops.mesh.primitive_cylinder_add(vertices=20, radius=0.0375, depth=0.015, location=(0, 0, 0.0075))
+    glass_base = bpy.context.active_object
+    glass_base.name = "GlassBase"
+    glass_base.data.materials.append(glass_mat)
+    shade_smooth(glass_base)
+
+    bpy.ops.mesh.primitive_torus_add(
+        major_segments=20, minor_segments=6,
+        major_radius=0.0435, minor_radius=0.0022, location=(0, 0, 0.094)
+    )
+    glass_rim = bpy.context.active_object
+    glass_rim.name = "GlassRim"
+    glass_rim.data.materials.append(glass_mat)
+    shade_smooth(glass_rim)
+
+    # Deep glowing Kentucky straight bourbon filling the lower half of the tumbler
+    bpy.ops.mesh.primitive_cone_add(
+        vertices=18, radius1=0.0355, radius2=0.0392, depth=0.044, location=(0, 0, 0.038)
+    )
     liquid = bpy.context.active_object
     liquid.name = "WhiskeyLiquid"
     liquid.data.materials.append(whiskey_mat)
     shade_smooth(liquid)
 
-    bpy.ops.mesh.primitive_cube_add(size=0.025, location=(0.006, -0.004, 0.046), rotation=(0.3, 0.5, 0.2))
-    ice = bpy.context.active_object
-    ice.name = "IceCube"
-    add_bevel(ice, 0.003, 2)
-    ice.data.materials.append(ice_mat)
+    # Two crisp small tilted ice cubes bobbing at the bourbon surface
+    for pos, rot, name in [
+        ((0.008, -0.005, 0.056), (0.35, 0.55, 0.25), "IceCubeA"),
+        ((-0.011, 0.008, 0.052), (-0.42, 0.28, 0.72), "IceCubeB"),
+    ]:
+        bpy.ops.mesh.primitive_cube_add(size=0.016, location=pos, rotation=rot)
+        ice = bpy.context.active_object
+        ice.name = name
+        add_bevel(ice, 0.0022, 2)
+        ice.data.materials.append(ice_mat)
 
     export_asset("whiskey_glass")
 

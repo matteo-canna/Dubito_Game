@@ -216,16 +216,34 @@ function enhanceBlenderMaterial(mesh, modelName) {
       }
       m.roughness = Math.min(0.42, Math.max(0.16, m.roughness));
       m.envMapIntensity = 2.05;
-    } else if (/glass|bottle|decanter|liquid|amber|crystal|whiskey|wine/i.test(mName) || modelName === 'whiskey_glass') {
-      if (modelName === 'whiskey_glass' && !/liquid|amber|ice/i.test(mName)) {
-        // Genuine transparent cut-crystal tumbler so glowing amber bourbon & ice shine right through!
-        m.color.setHex(0xf6ede0);
+    } else if (/glass|bottle|decanter|liquid|amber|crystal|whiskey|wine|ice/i.test(mName) || modelName === 'whiskey_glass') {
+      if (modelName === 'whiskey_glass' && /crystal|glass/i.test(mName) && !/liquid|amber|whiskey|ice/i.test(mName)) {
+        // Genuine open-top cut-crystal tumbler so glowing amber bourbon & ice shine right through!
+        m.color.setHex(0xeaf2f8);
         m.transparent = true;
-        m.opacity = 0.30;
+        m.opacity = 0.20;
         m.depthWrite = false;
-        m.roughness = 0.05;
+        m.side = THREE.DoubleSide;
+        m.roughness = 0.04;
         m.metalness = 0.14;
         m.envMapIntensity = 2.6;
+      } else if (/amber|whiskey/i.test(mName) && modelName === 'whiskey_glass') {
+        m.color.setHex(0xb84608);
+        m.emissive = new THREE.Color(0x521902);
+        m.emissiveIntensity = 0.58;
+        m.transparent = true;
+        m.opacity = 0.92;
+        m.roughness = 0.06;
+        m.metalness = 0.06;
+        m.envMapIntensity = 2.3;
+      } else if (/ice/i.test(mName) && modelName === 'whiskey_glass') {
+        m.color.setHex(0xe2f0ff);
+        m.transparent = true;
+        m.opacity = 0.34;
+        m.depthWrite = false;
+        m.roughness = 0.06;
+        m.metalness = 0.06;
+        m.envMapIntensity = 2.4;
       } else {
         m.roughness = Math.min(0.09, m.roughness);
         m.metalness = Math.max(0.14, m.metalness || 0);
@@ -1026,10 +1044,18 @@ export class CharacterAvatar {
       eyeGroup.add(pupilPivot);
       this.pupils.push(pupilPivot);
 
-      // Dark upper lash / gothic eyeliner rim (gives Foxy & Scubby sharp noir definition!)
+      // Recessed orbital shadow rim around ALL characters' eye sockets for deep noir realism
+      const orbitShadow = new THREE.Mesh(
+        new THREE.TorusGeometry(r * 1.07, r * 0.18, 6, 14),
+        rig.eyeliner ? darkLinerMat : mat(0x1e1410, 0.88, 0.02)
+      );
+      orbitShadow.position.z = r * 0.06;
+      eyeGroup.add(orbitShadow);
+
+      // Dark upper lash / gothic eyeliner rim (gives Foxy extra sharp noir definition!)
       if (rig.eyeliner) {
-        const liner = new THREE.Mesh(new THREE.TorusGeometry(r * 1.06, 0.0038, 6, 14, Math.PI * 1.15), darkLinerMat);
-        liner.position.z = r * 0.15;
+        const liner = new THREE.Mesh(new THREE.TorusGeometry(r * 1.09, 0.0038, 6, 14, Math.PI * 1.15), darkLinerMat);
+        liner.position.z = r * 0.16;
         liner.rotation.z = side === 1 ? -0.15 : -0.35;
         eyeGroup.add(liner);
       }
@@ -1870,6 +1896,14 @@ export class CharacterAvatar {
     this.leftArmPivot.rotation.x = this.spLeftArmX.step(targetLeftArmX, safeDt);
     this.leftArmPivot.rotation.y = this.spLeftArmY.step(targetLeftArmY, safeDt);
     this.leftArmPivot.rotation.z = this.spLeftArmZ.step(targetLeftArmZ, safeDt);
+
+    // Subtle alive card-fan tilt & peek anticipation when opponent holds cards on their turn
+    if (this.opponentCardsGroup && this.opponentCardCount > 0) {
+      const targetCardPitch = this.isActiveTurn ? 0.04 + Math.sin(time * 2.6 + this.idlePhase) * 0.045 : 0.18;
+      const targetCardRoll = this.isActiveTurn ? Math.sin(time * 1.8 + this.idlePhase) * 0.055 : 0.05;
+      this.opponentCardsGroup.rotation.x = THREE.MathUtils.lerp(this.opponentCardsGroup.rotation.x, targetCardPitch, Math.min(1, safeDt * 7));
+      this.opponentCardsGroup.rotation.z = THREE.MathUtils.lerp(this.opponentCardsGroup.rotation.z, targetCardRoll, Math.min(1, safeDt * 7));
+    }
 
     this.rightArmPivot.rotation.x = this.spRightArmX.step(targetRightArmX, safeDt);
     this.rightArmPivot.rotation.y = this.spRightArmY.step(targetRightArmY, safeDt);

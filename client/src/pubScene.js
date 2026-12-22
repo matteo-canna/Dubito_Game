@@ -43,10 +43,10 @@ import {
   preloadBlenderProps
 } from './characterBuilder.js';
 
-const CARD_W = 0.162;
-const CARD_H = 0.232;
-const CARD_THICK = 0.0046;
-const CARD_CORNER_R = 0.014;
+const CARD_W = 0.148;
+const CARD_H = 0.212;
+const CARD_THICK = 0.0044;
+const CARD_CORNER_R = 0.013;
 
 export const QUALITY_PRESETS = {
   high: { label: 'Alta (Noir+Bloom)', maxPixelRatio: 1.5, bloom: true, noirGrade: true, shadowSize: 1024 },
@@ -431,6 +431,10 @@ export class PubScene {
 
     this.pileGroup = new THREE.Group();
     this.scene.add(this.pileGroup);
+    this.pileShadow = null;
+    this.activeTurnHalo = null;
+    this.activeTurnTargetPos = new THREE.Vector3(0, 0.764, 0.78);
+    this.activeTurnVisible = false;
     this.flyingCards = [];
     this.revealCards = [];
 
@@ -651,18 +655,29 @@ export class PubScene {
         g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
       }
 
-      // Bucket by BOTH material AND spatial room zone (front/rear/left/right) so frustum culling
-      // still skips off-camera props behind the player while merging nearby clones into 1 draw call!
+      // Bucket by material-equivalence key AND spatial room zone so opaque PBR meshes sharing identical
+      // textures & color/roughness across different .glb props collapse into 1 draw call per zone while
+      // preserving frustum culling on off-camera rooms!
       const wp = new THREE.Vector3().setFromMatrixPosition(relMat);
       const zoneKey = `${wp.z < 0.2 ? 'F' : 'R'}_${wp.x < -1.5 ? 'L' : wp.x > 1.5 ? 'R' : 'C'}`;
-      let zoneMap = buckets.get(obj.material);
+      const m = obj.material;
+      let matBucketKey = m;
+      if (m && m.isMeshStandardMaterial && !m.transparent && !m.alphaMap && !m.emissiveMap) {
+        const c = m.color ? m.color.getHex() : 0xffffff;
+        const cq = (((c >> 16) & 0xf8) << 16) | (((c >> 8) & 0xf8) << 8) | (c & 0xf8);
+        const e = m.emissive ? m.emissive.getHex() : 0;
+        const rq = Math.round((m.roughness ?? 0.5) * 10);
+        const mq = Math.round((m.metalness ?? 0) * 10);
+        matBucketKey = `${m.map?.uuid || ''}|${m.normalMap?.uuid || ''}|${m.roughnessMap?.uuid || ''}|${cq}|${e}|${rq}|${mq}|${m.side}`;
+      }
+      let zoneMap = buckets.get(matBucketKey);
       if (!zoneMap) {
         zoneMap = new Map();
-        buckets.set(obj.material, zoneMap);
+        buckets.set(matBucketKey, zoneMap);
       }
       let bucket = zoneMap.get(zoneKey);
       if (!bucket) {
-        bucket = { geos: [], receiveShadow: false, castShadow: false };
+        bucket = { mat: m, geos: [], receiveShadow: false, castShadow: false };
         zoneMap.set(zoneKey, bucket);
       }
       bucket.geos.push(g);
@@ -680,8 +695,9 @@ export class PubScene {
       rootGroup.remove(rootGroup.children[0]);
     }
 
-    for (const [mat, zoneMap] of buckets.entries()) {
+    for (const zoneMap of buckets.values()) {
       for (const bucket of zoneMap.values()) {
+        const mat = bucket.mat;
         const merged = bucket.geos.length === 1 ? bucket.geos[0] : mergeGeometries(bucket.geos, false);
         if (merged) {
           if (bucket.geos.length > 1) {
@@ -806,20 +822,15 @@ export class PubScene {
         this.tablePropsGroup.add(glbGlass);
       } else {
         const glass = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.044, 0.036, 0.095, 16),
-          new THREE.MeshStandardMaterial({ color: 0xead8be, roughness: 0.08, metalness: 0.14, transparent: true, opacity: 0.42, envMapIntensity: 2.4 })
+          new THREE.CylinderGeometry(0.044, 0.036, 0.095, 16, 1, true),
+          new THREE.MeshStandardMaterial({ color: 0xeaf2f8, roughness: 0.05, metalness: 0.14, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide })
         );
         glass.position.set(gx, 0.812, gz);
         this.tablePropsGroup.add(glass);
+        const liq = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.029, 0.044, 12), amberLiquidMat);
+        liq.position.set(gx, 0.794, gz);
+        this.tablePropsGroup.add(liq);
       }
-      // Rich amber bourbon & subtle translucent ice cube gleaming inside each crystal glass
-      const liq = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.029, 0.048, 12), amberLiquidMat);
-      liq.position.set(gx, 0.796, gz);
-      this.tablePropsGroup.add(liq);
-      const ice = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.014, 0.016), iceMat);
-      ice.position.set(gx + 0.005, 0.812, gz - 0.004);
-      ice.rotation.set(0.32, ang + 0.5, 0.24);
-      this.tablePropsGroup.add(ice);
     }
 
     // Hero Center Bourbon Bottle (Blender 4.5 whiskey_bottle.glb + Custom 1924 Parchment Label + Gold Foil Neck Collar!)
@@ -2008,6 +2019,37 @@ export class PubScene {
     this.addContactShadow(this.scene, 0, 0.010, 0, 1.32);
     this.tableContactShadow = this.scene.children[this.scene.children.length - 1];
 
+    // Soft center pile felt contact shadow (grounds played & revealed cards cleanly onto the green baize!)
+    this.pileShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.56, 0.56),
+      new THREE.MeshBasicMaterial({
+        map: this.contactShadowTex,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false
+      })
+    );
+    this.pileShadow.rotation.x = -Math.PI / 2;
+    this.pileShadow.position.set(0, 0.763, 0);
+    this.pileShadow.visible = false;
+    this.scene.add(this.pileShadow);
+
+    // Gilded Active-Turn Felt Halo Ring (1 draw call, glides softly toward whichever player holds the turn!)
+    const haloGeo = new THREE.RingGeometry(0.11, 0.165, 32);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0xf5b942,
+      transparent: true,
+      opacity: 0.34,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    this.activeTurnHalo = new THREE.Mesh(haloGeo, haloMat);
+    this.activeTurnHalo.rotation.x = -Math.PI / 2;
+    this.activeTurnHalo.position.set(0, 0.764, 0.78);
+    this.activeTurnHalo.visible = false;
+    this.scene.add(this.activeTurnHalo);
+
     // Fallback rim until Blender poker_table.glb swaps in via populateEnvironmentProps()
     const fallbackRim = new THREE.Mesh(
       new THREE.TorusGeometry(1.24, 0.06, 12, 48),
@@ -2133,6 +2175,7 @@ export class PubScene {
         }
       }
     }
+    item.selectPop = 1.0;
     this.callbacks.onSelectionChange?.([...this.selectedCardIds]);
   }
 
@@ -2285,6 +2328,18 @@ export class PubScene {
           v.visible = idx >= (p.poisonDrunk || 0);
         });
       }
+    }
+
+    // Smoothly glide the gilded active-turn felt halo toward whichever player currently holds the turn!
+    const turnPlayer = currentTurnId ? players.find((pl) => pl.id === currentTurnId) : null;
+    if (turnPlayer && this.mode !== 'LOBBY') {
+      const ts = this.getSeatPos(turnPlayer.seatIndex);
+      const rad = Math.hypot(ts.x, ts.z) || 1;
+      const haloDist = Math.min(0.84 * (this.tableMetrics?.tableScale || 1.0), rad * 0.56);
+      this.activeTurnTargetPos.set((ts.x / rad) * haloDist, 0.764, (ts.z / rad) * haloDist);
+      this.activeTurnVisible = true;
+    } else {
+      this.activeTurnVisible = false;
     }
   }
 
@@ -2444,8 +2499,8 @@ export class PubScene {
     if (list.length === 0) return;
 
     const count = list.length;
-    // Ergonomic, 100% unobstructed casino card fan seated cleanly above the slim bottom action dock
-    const spread = Math.min(0.158, 0.72 / Math.max(count, 1));
+    // Golden ergonomic card fan: 100% ABOVE the slim bottom brass dock AND 100% BELOW the center played pile!
+    const spread = Math.min(0.144, 0.68 / Math.max(count, 1));
     const seatRadius = Math.hypot(seat.x, seat.z);
 
     list.forEach((card, i) => {
@@ -2453,14 +2508,14 @@ export class PubScene {
       const mesh = createCardMesh(card.type);
 
       const x = -offsetIndex * spread;
-      const arcDrop = offsetIndex * offsetIndex * 0.0085;
-      // Sweet-spot ergonomic hand height: cleanly above bottom brass dock while leaving center table pile 100% visible!
-      const y = 1.078 - arcDrop;
+      const arcDrop = offsetIndex * offsetIndex * 0.008;
+      // Exact golden height: bottom edge clears #hud-hand-tray cleanly while top edge leaves center felt wide open!
+      const y = 1.112 - arcDrop;
       // Subtle stepped depth so overlapping fanned cards layer cleanly left-to-right with zero z-fighting
-      const z = 0.725 - Math.abs(offsetIndex) * 0.012 - i * 0.0042;
+      const z = 0.735 - Math.abs(offsetIndex) * 0.011 - i * 0.0042;
 
       const basePos = new THREE.Vector3(x, y, z);
-      const baseRot = new THREE.Euler(-0.25, Math.PI + offsetIndex * 0.078, offsetIndex * 0.072);
+      const baseRot = new THREE.Euler(-0.23, Math.PI + offsetIndex * 0.074, offsetIndex * 0.068);
 
       let dealFromPos = null;
       let dealFromRot = null;
@@ -2781,6 +2836,20 @@ export class PubScene {
         this.dustPoints.position.y = Math.sin(elapsed * 0.55) * 0.08;
       }
 
+      if (this.pileShadow) {
+        this.pileShadow.visible = this.pileGroup.children.length > 0;
+      }
+
+      if (this.activeTurnHalo) {
+        this.activeTurnHalo.visible = this.activeTurnVisible;
+        if (this.activeTurnVisible) {
+          this.activeTurnHalo.position.lerp(this.activeTurnTargetPos, Math.min(1, dt * 7.5));
+          const pulse = 1.0 + Math.sin(elapsed * 3.4) * 0.08;
+          this.activeTurnHalo.scale.set(pulse, pulse, 1);
+          this.activeTurnHalo.material.opacity = 0.24 + Math.sin(elapsed * 3.4) * 0.11;
+        }
+      }
+
       // Smoothly lift & slide aside player's own 3D leather dice cup when peeking so all 5 ivory dice shine clearly!
       if (this.myDiceGroup.visible) {
         const targetY = this.peekingDice ? 1.04 : 0.762;
@@ -2914,6 +2983,10 @@ export class PubScene {
 
         const isSelected = this.selectedCardIds.has(item.card.id);
         const isHovered = activeHoverId === item.card.id;
+        if (item.selectPop > 0) {
+          item.selectPop = Math.max(0, item.selectPop - dt * 5.2);
+        }
+        const popBoost = item.selectPop ? Math.sin(item.selectPop * Math.PI) * 0.028 : 0;
 
         // Neighbor cards smoothly part left/right when another card is hovered!
         let partX = 0;
@@ -2924,7 +2997,7 @@ export class PubScene {
         }
 
         const targetX = item.basePos.x + partX;
-        const targetY = item.basePos.y + handBreath + (isSelected ? 0.088 : isHovered ? 0.064 : 0);
+        const targetY = item.basePos.y + handBreath + (isSelected ? 0.082 : isHovered ? 0.060 : 0) + popBoost;
         // Pull hovered/selected card slightly TOWARD the camera (smaller local Z) so it pops cleanly in front!
         const targetZ = item.basePos.z - (isHovered ? 0.048 : isSelected ? 0.032 : 0);
         const targetRotX = isHovered ? -0.14 : isSelected ? -0.17 : item.baseRot.x;
