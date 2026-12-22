@@ -520,16 +520,32 @@ export function createFirstPersonHands(characterId, variantIndex = 0) {
   const variant = CHARACTER_VARIANTS[(Number(variantIndex) || 0) % CHARACTER_VARIANTS.length] || CHARACTER_VARIANTS[0];
   const group = new THREE.Group();
   const sleeveColor = variant.tintHex ?? spec.jacketColor;
-  const sleeveMat = mat(sleeveColor, 0.65, 0.12);
-  const furMat = mat(spec.furColor, 0.84, 0.02);
-  const gloveMat = mat(0x111015, 0.48, 0.12);
+  const furPbr = typeof document !== 'undefined' ? getCharacterFurPbrMaps() : null;
+  const clothPbr = typeof document !== 'undefined' ? getTailoredFabricPbrMaps() : null;
+
+  const sleeveMat = new THREE.MeshStandardMaterial({
+    color: sleeveColor,
+    roughness: 0.86,
+    metalness: 0.03,
+    normalMap: clothPbr?.normalMap || null,
+    normalScale: new THREE.Vector2(0.45, 0.45)
+  });
+  const furMat = new THREE.MeshStandardMaterial({
+    color: spec.furColor,
+    roughness: 0.92,
+    metalness: 0.01,
+    normalMap: furPbr?.normalMap || null,
+    normalScale: new THREE.Vector2(0.55, 0.55)
+  });
+  const gloveMat = mat(0x161419, 0.62, 0.08);
   const goldMat = mat(0xd8a238, 0.24, 0.94);
-  const inkMat = mat(0x0d0c0e, 0.65, 0.05);
+  const inkMat = mat(0x111012, 0.74, 0.04);
 
   for (const side of [-1, 1]) {
     const armGroup = new THREE.Group();
-    armGroup.position.set(side * 0.34, 0.92, 0.56);
-    armGroup.rotation.set(-0.35, side * -0.45, side * 0.22);
+    // Framed cleanly at lower-left & lower-right table edges so 3D cards & HUD stay 100% unobstructed
+    armGroup.position.set(side * 0.42, 0.84, 0.56);
+    armGroup.rotation.set(-0.28, side * -0.52, side * 0.24);
 
     const foreMat = characterId === 'foxy' ? gloveMat : furMat;
     const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.055, 0.42, 12), foreMat);

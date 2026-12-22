@@ -2296,117 +2296,138 @@ input[type="text"]:focus {
   transform: scale(1.08) translateX(3px);
 }
 
-/* Bottom Action Tray */
+/* Bottom Action Tray — Sleek low-profile Art Déco dock so 3D fanned cards stay 100% unobstructed */
 .hud-bottom {
   position: absolute;
-  bottom: 12px;
+  bottom: 10px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
-  width: min(94vw, 720px);
+  gap: 5px;
+  width: min(94vw, 680px);
 }
 
 .mode-controls-wrap {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   width: 100%;
 }
 
 .hud-hand-tray {
   display: flex;
   justify-content: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  padding: 4px 8px;
+  background: rgba(14, 10, 8, 0.78);
+  border: 1px solid rgba(201, 152, 74, 0.34);
+  clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px);
+}
+
+.hud-hand-tray:empty {
+  display: none;
 }
 
 .hand-card-btn {
-  display: flex;
-  flex-direction: column;
+  display: inline-flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
-  min-width: 76px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: linear-gradient(180deg, #f3e4c5, #cfb486);
-  color: #1c1613;
-  border: 2px solid #6b4726;
+  gap: 5px;
+  min-width: 72px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 0;
+  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px);
+  background: linear-gradient(180deg, #271d16, #140f0c);
+  color: #efe2c6;
+  border: 1px solid rgba(196, 150, 74, 0.48);
   cursor: pointer;
-  box-shadow: 0 7px 18px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(255, 248, 228, 0.55);
-  transition: transform 0.14s, box-shadow 0.14s, border-color 0.14s;
+  box-shadow: inset 0 1px 0 rgba(255, 232, 184, 0.14);
+  transition: transform 0.14s, box-shadow 0.14s, border-color 0.14s, background 0.14s;
 }
 
 .hand-card-btn:hover:not(:disabled) {
-  transform: translateY(-6px);
+  transform: translateY(-2px);
   border-color: var(--gold-bright);
+  background: linear-gradient(180deg, #3a2a1d, #1e1610);
 }
 
 .hand-card-btn.selected {
-  transform: translateY(-13px);
-  border-color: #fde047;
-  box-shadow: 0 0 24px rgba(250, 204, 21, 0.72), 0 12px 22px rgba(0, 0, 0, 0.75);
+  transform: translateY(-3px);
+  background: linear-gradient(180deg, #d8a245, #9a6518);
+  color: #160e08;
+  border-color: #fde69a;
+  box-shadow: 0 0 14px rgba(232, 178, 72, 0.55);
 }
 
-.hand-card-btn.is-match {
-  box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.55), 0 7px 18px rgba(0, 0, 0, 0.62);
+.hand-card-btn.is-match:not(.selected) {
+  border-color: rgba(74, 222, 128, 0.65);
+  box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.22);
 }
 
-.hand-card-btn.card-joker {
-  background: linear-gradient(180deg, #3b1c5a, #1d0e2e);
+.hand-card-btn.card-joker:not(.selected) {
+  background: linear-gradient(180deg, #351952, #1a0c29);
   color: #f3e8ff;
   border-color: #a855f7;
 }
 
-.hand-card-btn.card-devil {
-  background: linear-gradient(180deg, #6b0f0f, #220404);
+.hand-card-btn.card-devil:not(.selected) {
+  background: linear-gradient(180deg, #5e1111, #240606);
   color: #fecaca;
   border-color: #ef4444;
 }
 
 .hand-card-btn:disabled {
-  opacity: 0.72;
+  opacity: 0.68;
   cursor: default;
 }
 
 .hand-card-symbol {
   font-family: var(--serif);
-  font-size: 21px;
+  font-size: 13px;
   font-weight: 900;
-  line-height: 1.1;
+  line-height: 1;
+  color: var(--gold-bright);
+}
+
+.hand-card-btn.selected .hand-card-symbol {
+  color: #160e08;
 }
 
 .hand-card-label {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 800;
-  letter-spacing: 0.7px;
-  margin-top: 2px;
+  letter-spacing: 0.6px;
   text-transform: uppercase;
+  line-height: 1;
 }
 
 .action-hint {
-  font-size: 12px;
+  font-size: 11px;
   color: #e4d7c6;
-  background: rgba(14, 9, 7, 0.80);
-  padding: 5px 15px;
+  background: rgba(14, 9, 7, 0.82);
+  padding: 3px 13px;
   border-radius: 999px;
-  border: 1px solid rgba(218, 167, 84, 0.22);
+  border: 1px solid rgba(218, 167, 84, 0.24);
 }
 
 .action-buttons {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  width: min(100%, 440px);
-  gap: 12px;
+  width: min(100%, 420px);
+  gap: 10px;
 }
 
 .action-buttons .btn {
   min-width: 0;
-  padding: 13px 20px;
-  font-size: 13px;
+  padding: 10px 18px;
+  font-size: 12.5px;
 }
 
 .dice-buttons {

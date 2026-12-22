@@ -107,29 +107,65 @@ function heightCanvasToNormalTexture(heightCanvas, strength = 2.0, repeat = 1) {
   return tex;
 }
 
+// Shared satin linen-embossed casino cardstock normal map (zero extra draw calls!)
+let sharedCardLinenNormal = null;
+export function getCardLinenNormalMap() {
+  if (sharedCardLinenNormal) return sharedCardLinenNormal;
+  const size = 256;
+  const { canvas: hC, ctx: hCtx } = makeCanvas(size, size);
+  hCtx.fillStyle = '#808080';
+  hCtx.fillRect(0, 0, size, size);
+  for (let y = 0; y < size; y += 4) {
+    for (let x = 0; x < size; x += 4) {
+      const weave = ((x + y) % 8 === 0) ? 168 : 96;
+      hCtx.fillStyle = `rgb(${weave},${weave},${weave})`;
+      hCtx.fillRect(x, y, 2, 2);
+    }
+  }
+  sharedCardLinenNormal = heightCanvasToNormalTexture(hC, 0.85, 2);
+  return sharedCardLinenNormal;
+}
+
 export function getCardBackTexture() {
   if (cardCache.has('BACK')) return cardCache.get('BACK');
   const { canvas, ctx } = makeCanvas(512, 720);
 
-  const grad = ctx.createRadialGradient(256, 360, 40, 256, 360, 420);
-  grad.addColorStop(0, '#5e1414');
-  grad.addColorStop(1, '#1d0707');
-  ctx.fillStyle = grad;
+  // Warm cream card outer margin + deep crimson Art Deco back
+  ctx.fillStyle = '#e8dac0';
   ctx.fillRect(0, 0, 512, 720);
 
-  addParchmentNoise(ctx, 512, 720, 0.1);
+  const grad = ctx.createRadialGradient(256, 360, 36, 256, 360, 410);
+  grad.addColorStop(0, '#6a1516');
+  grad.addColorStop(0.65, '#3b0b0c');
+  grad.addColorStop(1, '#1c0506');
+  ctx.fillStyle = grad;
+  ctx.fillRect(18, 18, 476, 684);
 
-  ctx.strokeStyle = '#d4a054';
-  ctx.lineWidth = 14;
-  ctx.strokeRect(22, 22, 468, 676);
+  addParchmentNoise(ctx, 512, 720, 0.09);
 
-  ctx.strokeStyle = 'rgba(212,160,84,0.55)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(42, 42, 428, 636);
+  // Double engraved antique gold border + Art Deco stepped corners
+  ctx.strokeStyle = '#dca955';
+  ctx.lineWidth = 7;
+  ctx.strokeRect(26, 26, 460, 668);
+  ctx.strokeStyle = 'rgba(220,169,85,0.58)';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(40, 40, 432, 640);
 
-  ctx.strokeStyle = 'rgba(212,160,84,0.14)';
-  ctx.lineWidth = 2;
-  for (let i = -720; i < 720; i += 36) {
+  for (const [cx, cy] of [[40, 40], [472, 40], [40, 680], [472, 680]]) {
+    ctx.fillStyle = '#dca955';
+    ctx.fillRect(cx - 10, cy - 10, 20, 20);
+    ctx.fillStyle = '#240708';
+    ctx.fillRect(cx - 5, cy - 5, 10, 10);
+  }
+
+  // Intricate guilloché diamond lattice
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(44, 44, 424, 632);
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(220,169,85,0.18)';
+  ctx.lineWidth = 1.6;
+  for (let i = -720; i < 720; i += 28) {
     ctx.beginPath();
     ctx.moveTo(i, 44);
     ctx.lineTo(i + 640, 676);
@@ -140,23 +176,33 @@ export function getCardBackTexture() {
     ctx.lineTo(i, 676);
     ctx.stroke();
   }
+  ctx.restore();
 
-  ctx.fillStyle = '#180707';
+  // Ornate central Art Deco oval crest
+  ctx.fillStyle = '#180506';
   ctx.beginPath();
-  ctx.arc(256, 360, 96, 0, Math.PI * 2);
+  ctx.ellipse(256, 360, 106, 134, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = '#e0a958';
-  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#e4b360';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(228,179,96,0.48)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(256, 360, 94, 122, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.fillStyle = '#e0a958';
+  ctx.fillStyle = '#ecc06e';
   ctx.font = 'bold 46px Georgia, serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('Dubito!', 256, 356, 158);
-  ctx.font = 'bold 26px Georgia, serif';
+  ctx.fillText('Dubito!', 256, 352, 162);
+  ctx.font = 'bold 17px Georgia, serif';
+  ctx.fillStyle = 'rgba(236, 192, 110, 0.85)';
+  ctx.fillText('♠  1924  ♠', 256, 404);
   ctx.fillStyle = '#ef4444';
-  ctx.fillText('♦', 256, 404);
+  ctx.font = 'bold 22px Georgia, serif';
+  ctx.fillText('♦', 256, 304);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -211,12 +257,12 @@ export function getCardFaceTexture(type) {
   ctx.strokeRect(42, 42, 428, 636);
 
   const config = {
-    ACE: { corner: 'A', label: 'ASSO', color: '#1b1614', accent: '#991b1b', art: 'ace' },
-    KING: { corner: 'K', label: 'RE', color: '#8f1d1d', accent: '#b45309', art: 'king' },
-    QUEEN: { corner: 'Q', label: 'REGINA', color: '#991b1b', accent: '#be185d', art: 'queen' },
-    JOKER: { corner: '★', label: 'JOLLY', color: '#e9d5ff', accent: '#a855f7', art: 'joker' },
-    DEVIL: { corner: 'Ψ', label: 'DIAVOLO', color: '#fca5a5', accent: '#dc2626', art: 'devil' }
-  }[type] || { corner: '?', label: type, color: '#111', accent: '#333', art: 'ace' };
+    ACE: { corner: 'A', pip: '♠', label: 'ASSO', color: '#1b1614', accent: '#991b1b', art: 'ace' },
+    KING: { corner: 'K', pip: '♚', label: 'RE', color: '#8f1d1d', accent: '#b45309', art: 'king' },
+    QUEEN: { corner: 'Q', pip: '♛', label: 'REGINA', color: '#991b1b', accent: '#be185d', art: 'queen' },
+    JOKER: { corner: '★', pip: 'J', label: 'JOLLY', color: '#e9d5ff', accent: '#a855f7', art: 'joker' },
+    DEVIL: { corner: 'Ψ', pip: '☠', label: 'DIAVOLO', color: '#fca5a5', accent: '#dc2626', art: 'devil' }
+  }[type] || { corner: '?', pip: '?', label: type, color: '#111', accent: '#333', art: 'ace' };
 
   // Subtle vintage linen-card weave micro-grid so cards catch light like authentic embossed paper stock!
   ctx.fillStyle = isDevil || isJoker ? 'rgba(255,255,255,0.025)' : 'rgba(70,45,20,0.032)';
@@ -230,19 +276,27 @@ export function getCardFaceTexture(type) {
   // Stepped Art Deco corner ornaments on card frame
   for (const [cx, cy] of [[42, 42], [470, 42], [42, 678], [470, 678]]) {
     ctx.fillStyle = config.accent;
-    ctx.fillRect(cx - 7, cy - 7, 14, 14);
+    ctx.fillRect(cx - 6, cy - 6, 12, 12);
   }
 
-  ctx.fillStyle = config.color;
-  ctx.font = 'bold 78px Georgia, serif';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText(config.corner, 56, 52);
+  // Dual TOP-LEFT & TOP-RIGHT corner indices + mini suit pips so overlapping fanned cards stay 100% readable!
+  const drawIndex = (ix, iy, align) => {
+    ctx.fillStyle = config.color;
+    ctx.font = 'bold 74px Georgia, serif';
+    ctx.textAlign = align;
+    ctx.textBaseline = 'top';
+    ctx.fillText(config.corner, ix, iy);
+    ctx.fillStyle = config.accent;
+    ctx.font = 'bold 34px Georgia, serif';
+    ctx.fillText(config.pip, ix + (align === 'left' ? 10 : -10), iy + 76);
+  };
+  drawIndex(52, 48, 'left');
+  drawIndex(460, 48, 'right');
 
   ctx.save();
-  ctx.translate(512 - 56, 720 - 52);
+  ctx.translate(512, 720);
   ctx.rotate(Math.PI);
-  ctx.fillText(config.corner, 0, 0);
+  drawIndex(52, 48, 'left');
   ctx.restore();
 
   // Ornate central Art Deco woodcut medallion (ZERO Unicode emojis!)

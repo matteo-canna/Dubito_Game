@@ -131,11 +131,11 @@ def voxel_sculpt_fuse(objs, name, material, voxel_size=0.011, smooth_iters=8, de
         apply_all_modifiers(fused)
 
     smooth = fused.modifiers.new("SculptSmooth", "SMOOTH")
-    smooth.factor = 0.56
-    smooth.iterations = max(3, smooth_iters - 2)
+    smooth.factor = 0.52
+    smooth.iterations = max(2, smooth_iters - 3)
 
     dec = fused.modifiers.new("Optimize", "DECIMATE")
-    dec.ratio = max(0.11, min(0.65, decimate_ratio * 0.68))
+    dec.ratio = max(0.14, min(0.72, decimate_ratio * 0.78))
 
     apply_all_modifiers(fused)
     fused.data.validate(verbose=False)
@@ -985,9 +985,24 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
         ], "TanMuzzle", snout_mat, voxel_size=0.009, smooth_iters=5, decimate_ratio=0.28)
         extras.append(tan_muzzle)
 
-        nose = add_ellipsoid((0, -0.282, 0.002), (0.036, 0.024, 0.024), segs=12)
-        nose.data.materials.append(dark_mat)
+        # Sculpted canine black wet nose with recessed nostrils & philtrum split
+        nose = voxel_sculpt_fuse([
+            add_ellipsoid((0, -0.282, 0.004), (0.038, 0.025, 0.025), segs=14),
+            add_ellipsoid((-0.015, -0.288, -0.004), (0.016, 0.014, 0.016), segs=10),
+            add_ellipsoid((0.015, -0.288, -0.004), (0.016, 0.014, 0.016), segs=10),
+        ], "DogNose", dark_mat, voxel_size=0.006, smooth_iters=4, decimate_ratio=0.35, cutters=[
+            add_ellipsoid((-0.015, -0.302, 0.002), (0.009, 0.012, 0.008), segs=8),
+            add_ellipsoid((0.015, -0.302, 0.002), (0.009, 0.012, 0.008), segs=8),
+        ])
         extras.append(nose)
+        # Upper muzzle whisker pad dots & dark lip line
+        for side in (-1, 1):
+            lip_line = add_tube_curve([
+                (0, -0.275, -0.024, 0.005),
+                (side * 0.042, -0.242, -0.046, 0.006),
+                (side * 0.072, -0.175, -0.044, 0.005),
+            ], f"DogLip_{side}", dark_mat, res_u=6, bevel_res=3)
+            extras.append(lip_line)
         head_final = join_objects(extras, "HeadMesh", origin=(0, 0, 0))
 
         # Sculpted dog jaw (tan chin + lower fangs visible when mouth opens!)
@@ -1068,9 +1083,17 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
                 wh.data.materials.append(dark_mat)
                 extras.append(wh)
 
-        nose = add_ellipsoid((0, -0.292, -0.008), (0.022, 0.020, 0.018), segs=12)
+        # Sculpted fox nose + delicate gothic black upper lip line + subtle cheek fur spikes
+        nose = add_ellipsoid((0, -0.294, -0.008), (0.023, 0.021, 0.018), segs=14)
         nose.data.materials.append(dark_mat)
         extras.append(nose)
+        for side in (-1, 1):
+            fl = add_tube_curve([
+                (0, -0.286, -0.026, 0.0038),
+                (side * 0.032, -0.240, -0.034, 0.0042),
+                (side * 0.056, -0.178, -0.032, 0.0035),
+            ], f"FoxLip_{side}", dark_mat, res_u=6, bevel_res=3)
+            extras.append(fl)
 
         head_final = join_objects(extras, "HeadMesh", origin=(0, 0, 0))
 
@@ -1120,14 +1143,27 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
             nost.data.materials.append(dark_mat)
             extras.append(nost)
 
-        # Heavy black butcher beard & sideburns + bristly boar hair crest on top of head!
+        # Heavy black butcher beard, walrus mustache, sideburns & bristly boar crest on top of head!
         beard_sides = voxel_sculpt_fuse([
-            add_ellipsoid((-0.115, -0.065, -0.075), (0.060, 0.080, 0.066)),
-            add_ellipsoid((0.115, -0.065, -0.075), (0.060, 0.080, 0.066)),
-            add_ellipsoid((0, -0.11, -0.075), (0.112, 0.062, 0.034)),
-            add_ellipsoid((0, 0.01, 0.162), (0.078, 0.115, 0.036)),
-        ], "BeardSides", hair_mat, voxel_size=0.010, smooth_iters=5, decimate_ratio=0.25)
+            add_ellipsoid((-0.118, -0.065, -0.075), (0.064, 0.084, 0.068)),
+            add_ellipsoid((0.118, -0.065, -0.075), (0.064, 0.084, 0.068)),
+            add_ellipsoid((0, -0.115, -0.075), (0.118, 0.066, 0.036)),
+            # Coarse bushy butcher mustache framing under snout
+            add_ellipsoid((-0.056, -0.195, -0.058), (0.052, 0.036, 0.024), rot=(0.15, 0.2, -0.35)),
+            add_ellipsoid((0.056, -0.195, -0.058), (0.052, 0.036, 0.024), rot=(0.15, -0.2, 0.35)),
+            # Bristly hair crest
+            add_ellipsoid((0, 0.01, 0.164), (0.082, 0.118, 0.038)),
+        ], "BeardSides", hair_mat, voxel_size=0.009, smooth_iters=5, decimate_ratio=0.28)
         extras.append(beard_sides)
+
+        # Sculpted forehead frown creases & fleshy snout wrinkle ridges for gritty realism!
+        for fz in (0.082, 0.104):
+            wrinkle = add_tube_curve([
+                (-0.048, -0.138, fz, 0.006),
+                (0.0, -0.146, fz - 0.005, 0.007),
+                (0.048, -0.138, fz, 0.006),
+            ], f"PigWrinkle_{fz}", snout_mat, res_u=6, bevel_res=3)
+            extras.append(wrinkle)
 
         # Heavy iron ring pierced through Bristle's right drooping pig ear + sculpted forehead brow wrinkles!
         bpy.ops.mesh.primitive_torus_add(
@@ -1265,21 +1301,33 @@ def build_sculpted_arms(style, sleeve_mat, arm_fur_mat, glove_mat, tattoo_mat):
         upper_mat = arm_fur_mat if style == "scubby" else sleeve_mat
         fore_mat = glove_mat if style == "foxy" else arm_fur_mat if style in ("scubby", "bristle", "toar") else sleeve_mat
 
-        # Continuous upper arm from inside shoulder (-side*0.035) smoothly down & forward to elbow!
+        # Continuous sculpted upper arm with organic deltoid/bicep muscle swell -> elbow!
         upper_curve = add_tube_curve([
-            (-side * 0.035, 0.005, 0.012, 0.068 * thick),
-            (side * 0.005, -0.015, -0.02, 0.064 * thick),
-            (side * 0.022, -0.085, -0.13, 0.056 * thick),
-            (side * 0.026, -0.165, -0.232, 0.050 * thick),
+            (-side * 0.035, 0.005, 0.014, 0.072 * thick),
+            (side * 0.008, -0.025, -0.032, 0.068 * thick),
+            (side * 0.024, -0.095, -0.135, 0.062 * thick),
+            (side * 0.026, -0.165, -0.232, 0.048 * thick),
         ], f"{name}_Upper", upper_mat, res_u=10, bevel_res=5, fill_caps=True)
 
-        # Continuous forearm overlapping cleanly inside the elbow -> reaching forward to table/cards!
+        # Continuous anatomical forearm (meaty brachioradialis taper down to slender wrist!)
         fore_curve = add_tube_curve([
-            (side * 0.026, -0.155, -0.228, 0.049 * thick),
-            (side * 0.014, -0.265, -0.236, 0.044 * thick),
-            (-side * 0.018, -0.375, -0.234, 0.036 * thick),
-            (-side * 0.028, -0.435, -0.235, 0.038 * thick),
+            (side * 0.026, -0.155, -0.228, 0.052 * thick),
+            (side * 0.016, -0.235, -0.235, 0.047 * thick),
+            (-side * 0.012, -0.345, -0.235, 0.036 * thick),
+            (-side * 0.028, -0.432, -0.235, 0.034 * thick),
         ], f"{name}_Fore", fore_mat, res_u=10, bevel_res=5, fill_caps=True)
+
+        # Rolled-up shirt sleeve cuff ring at elbow for Bristle & Toar (sharp clothing realism!)
+        cuff_parts = []
+        if style in ("bristle", "toar"):
+            bpy.ops.mesh.primitive_torus_add(
+                major_segments=14, minor_segments=6,
+                major_radius=0.053 * thick, minor_radius=0.014 * thick,
+                location=(side * 0.024, -0.160, -0.228), rotation=(math.pi / 2 + 0.25, 0, side * 0.12)
+            )
+            rcuff = bpy.context.active_object
+            rcuff.data.materials.append(sleeve_mat)
+            cuff_parts.append(rcuff)
 
         # Articulated sculpted hand: palm + 4 distinct curved fingers + opposable thumb + dark claws!
         hand_mat = arm_fur_mat if style == "foxy" else fore_mat
@@ -1305,7 +1353,7 @@ def build_sculpted_arms(style, sleeve_mat, arm_fur_mat, glove_mat, tattoo_mat):
         ], f"{name}_Thumb", hand_mat, res_u=5, bevel_res=4)
         hand_parts.append(thumb_curve)
 
-        parts = [upper_curve, fore_curve, *hand_parts]
+        parts = [upper_curve, fore_curve, *cuff_parts, *hand_parts]
 
         # Scubby's iconic dark tattoo bands + chunky watch on left wrist; Bristle's forearm bandage; Toar's studded cuff & gold pinky ring!
         if style == "scubby":

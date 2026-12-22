@@ -9,6 +9,7 @@ import { SEAT_POSITIONS, getSeatPositions, getTableMetrics } from '../../shared/
 import {
   getCardBackTexture,
   getCardFaceTexture,
+  getCardLinenNormalMap,
   createFeltMaps,
   createWoodMaps,
   createBrickMaps,
@@ -42,9 +43,10 @@ import {
   preloadBlenderProps
 } from './characterBuilder.js';
 
-const CARD_W = 0.175;
-const CARD_H = 0.248;
-const CARD_THICK = 0.006;
+const CARD_W = 0.162;
+const CARD_H = 0.232;
+const CARD_THICK = 0.0046;
+const CARD_CORNER_R = 0.014;
 
 export const QUALITY_PRESETS = {
   high: { label: 'Alta (Noir+Bloom)', maxPixelRatio: 1.5, bloom: true, noirGrade: true, shadowSize: 1024 },
@@ -107,35 +109,94 @@ const NoirGradeShader = {
 };
 
 let sharedCardBodyGeo = null;
-let sharedCardFrontGeo = null;
+let sharedCardFaceGeo = null;
+let sharedCardEdgeMat = null;
 let sharedCardBackMat = null;
 
+function createRoundedCardShape(w, h, r) {
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw + r, -hh);
+  shape.lineTo(hw - r, -hh);
+  shape.quadraticCurveTo(hw, -hh, hw, -hh + r);
+  shape.lineTo(hw, hh - r);
+  shape.quadraticCurveTo(hw, hh, hw - r, hh);
+  shape.lineTo(-hw + r, hh);
+  shape.quadraticCurveTo(-hw, hh, -hw, hh - r);
+  shape.lineTo(-hw, -hh + r);
+  shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+  return shape;
+}
+
+function createRoundedCardFaceGeo(w, h, r) {
+  const shape = createRoundedCardShape(w, h, r);
+  const geo = new THREE.ShapeGeometry(shape, 5);
+  const pos = geo.attributes.position;
+  const uvs = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    uvs[i * 2] = (pos.getX(i) + w * 0.5) / w;
+    uvs[i * 2 + 1] = (pos.getY(i) + h * 0.5) / h;
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  return geo;
+}
+
 function createCardMesh(cardType) {
-  // Lightweight 2-draw-call card reusing shared geometries & back material (zero shader/geo stalls on throws!)
-  if (!sharedCardBodyGeo) sharedCardBodyGeo = new THREE.BoxGeometry(CARD_W, CARD_H, CARD_THICK);
-  if (!sharedCardFrontGeo) sharedCardFrontGeo = new THREE.PlaneGeometry(CARD_W * 0.99, CARD_H * 0.99);
+  // Bespoke 1924 rounded-corner linen-embossed casino card sharing cached geometries & back/edge materials!
+  if (!sharedCardBodyGeo) {
+    const shape = createRoundedCardShape(CARD_W, CARD_H, CARD_CORNER_R);
+    sharedCardBodyGeo = new THREE.ExtrudeGeometry(shape, {
+      depth: CARD_THICK,
+      bevelEnabled: false,
+      curveSegments: 5
+    });
+    sharedCardBodyGeo.translate(0, 0, -CARD_THICK * 0.5);
+  }
+  if (!sharedCardFaceGeo) {
+    sharedCardFaceGeo = createRoundedCardFaceGeo(CARD_W * 0.996, CARD_H * 0.996, CARD_CORNER_R * 0.96);
+  }
+  const linenNormal = getCardLinenNormalMap();
+  if (!sharedCardEdgeMat) {
+    sharedCardEdgeMat = new THREE.MeshStandardMaterial({
+      color: 0xe6d6b5,
+      roughness: 0.72,
+      metalness: 0.02
+    });
+  }
   if (!sharedCardBackMat) {
     sharedCardBackMat = new THREE.MeshStandardMaterial({
       map: getCardBackTexture(),
-      roughness: 0.48,
+      normalMap: linenNormal,
+      normalScale: new THREE.Vector2(0.32, 0.32),
+      roughness: 0.44,
       metalness: 0.08
     });
   }
 
   const group = new THREE.Group();
-  const body = new THREE.Mesh(sharedCardBodyGeo, sharedCardBackMat);
+  const body = new THREE.Mesh(sharedCardBodyGeo, sharedCardEdgeMat);
   body.receiveShadow = true;
   group.add(body);
 
+  const backPlane = new THREE.Mesh(sharedCardFaceGeo, sharedCardBackMat);
+  backPlane.position.z = -CARD_THICK * 0.5 - 0.00045;
+  backPlane.rotation.y = Math.PI;
+  backPlane.receiveShadow = true;
+  group.add(backPlane);
+
   const frontMat = new THREE.MeshStandardMaterial({
     map: getCardFaceTexture(cardType),
-    roughness: 0.36,
-    metalness: 0.04,
+    normalMap: linenNormal,
+    normalScale: new THREE.Vector2(0.26, 0.26),
+    roughness: 0.34,
+    metalness: 0.05,
     emissive: new THREE.Color(0x000000),
     emissiveIntensity: 0
   });
-  const frontPlane = new THREE.Mesh(sharedCardFrontGeo, frontMat);
-  frontPlane.position.z = CARD_THICK * 0.5 + 0.0005;
+  const frontPlane = new THREE.Mesh(sharedCardFaceGeo, frontMat);
+  frontPlane.position.z = CARD_THICK * 0.5 + 0.00045;
+  frontPlane.receiveShadow = true;
   group.add(frontPlane);
 
   group.userData.frontMat = frontMat;
@@ -357,8 +418,10 @@ export class PubScene {
     this.fpHandsMesh = null;
     this.handMeshes = [];
     this.handSignature = '';
+    this.prevHandIds = new Set();
     this.selectedCardIds = new Set();
     this.hoveredCardId = null;
+    this.externalHoveredCardId = null;
     this.canSelectCards = false;
 
     this.handLight = new THREE.PointLight(0xffe4b8, 1.5, 2.0);
@@ -1946,6 +2009,10 @@ export class PubScene {
     this.selectedCardIds = new Set(ids);
   }
 
+  setExternalHoverCardId(cardId) {
+    this.externalHoveredCardId = cardId || null;
+  }
+
   handleCardClick(e) {
     this.pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
     this.pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
@@ -2206,7 +2273,9 @@ export class PubScene {
     for (const item of this.handMeshes) this.handGroup.remove(item.mesh);
     this.handMeshes = [];
     this.handSignature = '';
+    this.prevHandIds.clear();
     this.selectedCardIds.clear();
+    this.externalHoveredCardId = null;
   }
 
   syncHand(cards, mySeatIndex) {
@@ -2215,12 +2284,23 @@ export class PubScene {
     if (sig === this.handSignature) return;
     this.handSignature = sig;
 
+    const prevPosMap = new Map();
+    const prevRotMap = new Map();
+    for (const item of this.handMeshes) {
+      prevPosMap.set(item.card.id, item.mesh.position.clone());
+      prevRotMap.set(item.card.id, item.mesh.rotation.clone());
+      this.handGroup.remove(item.mesh);
+    }
+    const prevCount = this.handMeshes.length;
+    const isFreshDeal =
+      list.length > 0 &&
+      (prevCount === 0 || list.length > prevCount || list.every((c) => !this.prevHandIds.has(c.id)));
+
     const validIds = new Set(list.map((c) => c.id));
+    this.prevHandIds = validIds;
     for (const id of [...this.selectedCardIds]) {
       if (!validIds.has(id)) this.selectedCardIds.delete(id);
     }
-
-    for (const item of this.handMeshes) this.handGroup.remove(item.mesh);
     this.handMeshes = [];
 
     const seat = this.getSeatPos(mySeatIndex);
@@ -2233,24 +2313,53 @@ export class PubScene {
     if (list.length === 0) return;
 
     const count = list.length;
-    const spread = Math.min(0.185, 0.82 / Math.max(count, 1));
+    // Ergonomic, 100% unobstructed casino card fan seated cleanly above the slim bottom action dock
+    const spread = Math.min(0.158, 0.72 / Math.max(count, 1));
+    const seatRadius = Math.hypot(seat.x, seat.z);
 
     list.forEach((card, i) => {
       const offsetIndex = i - (count - 1) / 2;
       const mesh = createCardMesh(card.type);
 
       const x = -offsetIndex * spread;
-      const y = 1.125 - Math.abs(offsetIndex) * 0.012;
-      const z = 0.71 - Math.abs(offsetIndex) * 0.018;
+      const arcDrop = offsetIndex * offsetIndex * 0.0085;
+      const y = 1.158 - arcDrop;
+      // Subtle stepped depth so overlapping fanned cards layer cleanly left-to-right with zero z-fighting
+      const z = 0.74 - Math.abs(offsetIndex) * 0.012 - i * 0.0042;
 
       const basePos = new THREE.Vector3(x, y, z);
-      const baseRot = new THREE.Euler(-0.30, Math.PI + offsetIndex * 0.075, offsetIndex * 0.055);
+      const baseRot = new THREE.Euler(-0.22, Math.PI + offsetIndex * 0.078, offsetIndex * 0.072);
 
-      mesh.position.copy(basePos);
-      mesh.rotation.copy(baseRot);
+      let dealFromPos = null;
+      let dealFromRot = null;
+      if (isFreshDeal) {
+        dealFromPos = new THREE.Vector3((i - (count - 1) / 2) * 0.025, 0.80 + i * 0.005, seatRadius);
+        dealFromRot = new THREE.Euler(Math.PI * 0.48, Math.PI + (i - (count - 1) / 2) * 0.24, 0);
+        mesh.position.copy(dealFromPos);
+        mesh.rotation.copy(dealFromRot);
+      } else if (prevPosMap.has(card.id)) {
+        mesh.position.copy(prevPosMap.get(card.id));
+        mesh.rotation.copy(prevRotMap.get(card.id));
+      } else {
+        mesh.position.copy(basePos);
+        mesh.rotation.copy(baseRot);
+      }
+
       this.handGroup.add(mesh);
 
-      this.handMeshes.push({ mesh, card, basePos, baseRot });
+      this.handMeshes.push({
+        mesh,
+        card,
+        index: i,
+        basePos,
+        baseRot,
+        dealFromPos,
+        dealFromRot,
+        dealDelay: isFreshDeal ? i * 0.075 : 0,
+        dealDuration: 0.44,
+        dealElapsed: 0,
+        dealDone: !isFreshDeal
+      });
     });
   }
 
@@ -2267,28 +2376,46 @@ export class PubScene {
     if (entry) entry.avatar.triggerCardThrow();
 
     const seat = this.getSeatPos(seatIndex);
-    const start = new THREE.Vector3(seat.x * 0.68, 1.08, seat.z * 0.68);
+    const isSelf = this.mode === 'SEATED' && seatIndex === this.mySeatIndex;
+    const startFactor = isSelf ? 0.56 : 0.68;
+    const startY = isSelf ? 1.15 : 1.08;
+    const baseAngle = Math.atan2(-seat.x, -seat.z);
 
     for (let i = 0; i < count; i++) {
       const mesh = createCardMesh('ACE');
+      const fanSpread = (i - (count - 1) / 2) * 0.065;
+      const start = new THREE.Vector3(
+        seat.x * startFactor + Math.cos(baseAngle) * fanSpread,
+        startY,
+        seat.z * startFactor - Math.sin(baseAngle) * fanSpread
+      );
+      const startYaw = baseAngle + (Math.random() - 0.5) * 0.4;
+      const spinDir = Math.random() > 0.5 ? 1 : -1;
+      const endYaw = startYaw + spinDir * (Math.PI * 1.45 + Math.random() * 1.25);
+
       mesh.position.copy(start);
       mesh.rotation.order = 'YXZ';
-      mesh.rotation.set(Math.PI / 2, Math.random() * Math.PI * 2, 0);
+      mesh.rotation.set(Math.PI / 2 - 0.44, startYaw, 0);
       this.pileGroup.add(mesh);
 
+      const pileIdx = this.pileGroup.children.length;
       const end = new THREE.Vector3(
-        (Math.random() - 0.5) * 0.24,
-        0.77 + this.pileGroup.children.length * 0.006,
-        (Math.random() - 0.5) * 0.24
+        (Math.random() - 0.5) * 0.22 + fanSpread * 0.45,
+        0.77 + pileIdx * 0.0052,
+        (Math.random() - 0.5) * 0.22
       );
 
       this.flyingCards.push({
         mesh,
-        start: start.clone(),
+        start,
         end,
-        delay: i * 0.09,
+        startYaw,
+        endYaw,
+        bankSign: spinDir,
+        arcHeight: 0.30 + Math.random() * 0.07,
+        delay: i * 0.085,
         elapsed: 0,
-        duration: 0.42
+        duration: 0.46
       });
     }
   }
@@ -2296,23 +2423,39 @@ export class PubScene {
   animateRevealCards(cards, onCardFlip) {
     this.clearPile();
     const count = cards.length;
-    const spacing = 0.25;
+    const spacing = Math.min(0.245, 0.76 / Math.max(count, 1));
     const seat = this.getSeatPos(this.mySeatIndex);
     const angleToSeat = Math.atan2(seat.x, seat.z);
 
     cards.forEach((card, i) => {
       const mesh = createCardMesh(card.type);
-      const x = (i - (count - 1) / 2) * spacing;
-      const localPos = new THREE.Vector3(x, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), angleToSeat);
+      const offset = i - (count - 1) / 2;
+      const x = offset * spacing;
+      const arcZ = -Math.abs(offset) * 0.032;
+      const targetPos = new THREE.Vector3(x, 0, arcZ).applyAxisAngle(new THREE.Vector3(0, 1, 0), angleToSeat);
+      targetPos.y = 0.79;
 
-      mesh.position.set(localPos.x, 0.79, localPos.z);
+      const startPos = new THREE.Vector3(
+        (Math.random() - 0.5) * 0.04,
+        0.785 + i * 0.006,
+        (Math.random() - 0.5) * 0.04
+      );
+      const startYaw = angleToSeat + (Math.random() - 0.5) * 0.75;
+      const targetYaw = angleToSeat - offset * 0.08;
+
+      mesh.position.copy(startPos);
       mesh.rotation.order = 'YXZ';
-      mesh.rotation.set(Math.PI / 2, angleToSeat, 0);
+      mesh.rotation.set(Math.PI / 2, startYaw, 0);
       this.pileGroup.add(mesh);
 
       this.revealCards.push({
         mesh,
-        delay: 0.4 + i * 0.45,
+        startPos,
+        targetPos,
+        startYaw,
+        targetYaw,
+        fanDuration: 0.36,
+        delay: 0.48 + i * 0.44,
         elapsed: 0,
         flipped: false,
         onCardFlip
@@ -2323,7 +2466,7 @@ export class PubScene {
     this.focusOverride = {
       targetPos: new THREE.Vector3(seat.x * 0.55, 1.54, seat.z * 0.55),
       lookAt: new THREE.Vector3(0, 0.78, 0),
-      until: performance.now() + 2600 + count * 450
+      until: performance.now() + 2700 + count * 450
     };
   }
 
@@ -2577,22 +2720,66 @@ export class PubScene {
       }
 
       this.updateHover();
-      for (const item of this.handMeshes) {
+      const activeHoverId = this.externalHoveredCardId || this.hoveredCardId;
+      const hoveredIdx = activeHoverId ? this.handMeshes.findIndex((h) => h.card.id === activeHoverId) : -1;
+      const handBreath = Math.sin(elapsed * 1.65) * 0.0038;
+
+      for (let i = 0; i < this.handMeshes.length; i++) {
+        const item = this.handMeshes[i];
+        if (!item.dealDone && item.dealFromPos) {
+          item.dealElapsed += dt;
+          const rawT = (item.dealElapsed - item.dealDelay) / item.dealDuration;
+          if (rawT <= 0) {
+            item.mesh.position.copy(item.dealFromPos);
+            item.mesh.rotation.copy(item.dealFromRot);
+            continue;
+          }
+          const t = Math.min(1, rawT);
+          const ease = 1 - Math.pow(1 - t, 3);
+          item.mesh.position.lerpVectors(item.dealFromPos, item.basePos, ease);
+          item.mesh.position.y += Math.sin(t * Math.PI) * 0.14;
+          item.mesh.rotation.x = THREE.MathUtils.lerp(item.dealFromRot.x, item.baseRot.x, ease);
+          item.mesh.rotation.y = THREE.MathUtils.lerp(item.dealFromRot.y, item.baseRot.y, ease);
+          item.mesh.rotation.z = THREE.MathUtils.lerp(item.dealFromRot.z, item.baseRot.z, ease);
+          if (t >= 1) item.dealDone = true;
+          continue;
+        }
+
         const isSelected = this.selectedCardIds.has(item.card.id);
-        const isHovered = this.hoveredCardId === item.card.id;
-        const targetY = item.basePos.y + (isSelected ? 0.105 : isHovered ? 0.042 : 0);
-        const targetZ = item.basePos.z + (isSelected ? 0.035 : 0);
-        item.mesh.position.y = THREE.MathUtils.lerp(item.mesh.position.y, targetY, Math.min(1, dt * 15));
-        item.mesh.position.z = THREE.MathUtils.lerp(item.mesh.position.z, targetZ, Math.min(1, dt * 15));
+        const isHovered = activeHoverId === item.card.id;
+
+        // Neighbor cards smoothly part left/right when another card is hovered!
+        let partX = 0;
+        if (hoveredIdx >= 0 && hoveredIdx !== i) {
+          const dir = i < hoveredIdx ? 1 : -1; // +X local is viewer-left, -X local is viewer-right
+          const dist = Math.abs(i - hoveredIdx);
+          partX = dir * (dist === 1 ? 0.036 : 0.018);
+        }
+
+        const targetX = item.basePos.x + partX;
+        const targetY = item.basePos.y + handBreath + (isSelected ? 0.088 : isHovered ? 0.064 : 0);
+        // Pull hovered/selected card slightly TOWARD the camera (smaller local Z) so it pops cleanly in front!
+        const targetZ = item.basePos.z - (isHovered ? 0.048 : isSelected ? 0.032 : 0);
+        const targetRotX = isHovered ? -0.14 : isSelected ? -0.17 : item.baseRot.x;
+        const targetRotY = isHovered ? Math.PI : item.baseRot.y;
+        const targetRotZ = isHovered ? 0 : isSelected ? item.baseRot.z * 0.35 : item.baseRot.z;
+
+        const lerpK = Math.min(1, dt * 15);
+        item.mesh.position.x = THREE.MathUtils.lerp(item.mesh.position.x, targetX, lerpK);
+        item.mesh.position.y = THREE.MathUtils.lerp(item.mesh.position.y, targetY, lerpK);
+        item.mesh.position.z = THREE.MathUtils.lerp(item.mesh.position.z, targetZ, lerpK);
+        item.mesh.rotation.x = THREE.MathUtils.lerp(item.mesh.rotation.x, targetRotX, lerpK);
+        item.mesh.rotation.y = THREE.MathUtils.lerp(item.mesh.rotation.y, targetRotY, lerpK);
+        item.mesh.rotation.z = THREE.MathUtils.lerp(item.mesh.rotation.z, targetRotZ, lerpK);
 
         const fm = item.mesh.userData.frontMat;
         if (fm) {
           if (isSelected) {
-            fm.emissive.setHex(0xe09f3e);
-            fm.emissiveIntensity = 0.28;
+            fm.emissive.setHex(0xd99632);
+            fm.emissiveIntensity = 0.24;
           } else if (isHovered) {
-            fm.emissive.setHex(0xffffff);
-            fm.emissiveIntensity = 0.12;
+            fm.emissive.setHex(0xfff1d2);
+            fm.emissiveIntensity = 0.14;
           } else {
             fm.emissiveIntensity = 0;
           }
@@ -2605,20 +2792,36 @@ export class PubScene {
         if (t > 0) {
           const ease = 1 - Math.pow(1 - t, 3);
           fc.mesh.position.lerpVectors(fc.start, fc.end, ease);
-          fc.mesh.position.y += Math.sin(t * Math.PI) * 0.28;
+          fc.mesh.position.y += Math.sin(t * Math.PI) * (fc.arcHeight || 0.32);
+          // Wrist-flick spin + aerodynamic bank roll settling crisply onto the green baize
+          fc.mesh.rotation.y = THREE.MathUtils.lerp(fc.startYaw, fc.endYaw, ease);
+          fc.mesh.rotation.x = THREE.MathUtils.lerp(Math.PI / 2 - 0.44, Math.PI / 2, ease);
+          fc.mesh.rotation.z = Math.sin(t * Math.PI) * (fc.bankSign || 1) * 0.32;
         }
       }
 
       for (const rc of this.revealCards) {
         rc.elapsed += dt;
+        // Phase 1: Fan cards out smoothly from center pile into an arc facing the player
+        const fanT = Math.min(1, rc.elapsed / (rc.fanDuration || 0.36));
+        const fanEase = 1 - Math.pow(1 - fanT, 3);
+        rc.mesh.position.x = THREE.MathUtils.lerp(rc.startPos.x, rc.targetPos.x, fanEase);
+        rc.mesh.position.z = THREE.MathUtils.lerp(rc.startPos.z, rc.targetPos.z, fanEase);
+        rc.mesh.rotation.y = THREE.MathUtils.lerp(rc.startYaw, rc.targetYaw, fanEase);
+
+        // Phase 2: Dramatic lift & cubic-eased 180° flip reveal!
         if (rc.elapsed >= rc.delay) {
           if (!rc.flipped) {
             rc.flipped = true;
             rc.onCardFlip?.();
           }
-          const k = Math.min(1, (rc.elapsed - rc.delay) / 0.35);
+          const rawK = Math.min(1, (rc.elapsed - rc.delay) / 0.42);
+          const k = rawK * rawK * (3 - 2 * rawK);
           rc.mesh.rotation.x = THREE.MathUtils.lerp(Math.PI / 2, -Math.PI / 2, k);
-          rc.mesh.position.y = 0.79 + Math.sin(k * Math.PI) * 0.16;
+          rc.mesh.rotation.z = Math.sin(k * Math.PI) * 0.16;
+          rc.mesh.position.y = rc.targetPos.y + Math.sin(k * Math.PI) * 0.22;
+        } else {
+          rc.mesh.position.y = THREE.MathUtils.lerp(rc.startPos.y, rc.targetPos.y, fanEase);
         }
       }
 

@@ -1468,7 +1468,7 @@ function renderHandTray() {
     currentState.currentTurnId === currentState.yourId &&
     !currentState.mustCallLiar;
 
-  const symbols = { ACE: 'A ♠', KING: 'K ♚', QUEEN: 'Q ♛', JOKER: '★', DEVIL: 'Ψ' };
+  const symbols = { ACE: 'A♠', KING: 'K♚', QUEEN: 'Q♛', JOKER: '★', DEVIL: 'Ψ' };
 
   for (const card of hand) {
     const btn = document.createElement('button');
@@ -1481,6 +1481,12 @@ function renderHandTray() {
       <span class="hand-card-symbol">${symbols[card.type] || card.type}</span>
       <span class="hand-card-label">${CARD_LABELS[card.type]?.singular || card.type}</span>
     `;
+    btn.addEventListener('mouseenter', () => {
+      pubScene.setExternalHoverCardId(card.id);
+    });
+    btn.addEventListener('mouseleave', () => {
+      pubScene.setExternalHoverCardId(null);
+    });
     btn.addEventListener('click', () => {
       if (!canPick) return;
       pubScene.toggleCardSelectionById(card.id);
@@ -2095,10 +2101,12 @@ function syncSeatLabels() {
     pubScene.setPlayerSpeakingLevel(player.id, speakLvl);
 
     const isTurn = currentState.phase === GAME_PHASES.PLAYING && currentState.currentTurnId === player.id;
-    node.style.display = visible ? 'block' : 'none';
-    if (visible) {
-      const rx = Math.max(84, Math.min(window.innerWidth - 250, Math.round(x * 2) / 2));
-      const ry = Math.max(96, Math.min(window.innerHeight - 175, Math.round(y * 2) / 2));
+    // Hide projected nameplates that drift behind side HUD panels (right roster or left edge)
+    const inSafeViewport = visible && x >= 74 && x <= window.innerWidth - 260 && y >= 76 && y <= window.innerHeight - 150;
+    node.style.display = inSafeViewport ? 'block' : 'none';
+    if (inSafeViewport) {
+      const rx = Math.round(x * 2) / 2;
+      const ry = Math.round(y * 2) / 2;
       node.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -100%)`;
     }
     const cls = `seat-label ${isTurn ? 'is-turn' : ''} ${speakLvl > 0.12 ? 'is-speaking' : ''} ${!player.alive ? 'is-dead' : ''}`;
