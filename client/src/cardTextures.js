@@ -211,15 +211,30 @@ export function getCardFaceTexture(type) {
   ctx.strokeRect(42, 42, 428, 636);
 
   const config = {
-    ACE: { corner: 'A', emblem: '♠', label: 'ASSO', color: '#1b1614', accent: '#991b1b' },
-    KING: { corner: 'K', emblem: '♚', label: 'RE', color: '#8f1d1d', accent: '#b45309' },
-    QUEEN: { corner: 'Q', emblem: '♛', label: 'REGINA', color: '#991b1b', accent: '#be185d' },
-    JOKER: { corner: '★', emblem: '🃏', label: 'JOLLY', color: '#e9d5ff', accent: '#a855f7' },
-    DEVIL: { corner: 'Ψ', emblem: '☠', label: 'DIAVOLO', color: '#fca5a5', accent: '#dc2626' }
-  }[type] || { corner: '?', emblem: '?', label: type, color: '#111', accent: '#333' };
+    ACE: { corner: 'A', label: 'ASSO', color: '#1b1614', accent: '#991b1b', art: 'ace' },
+    KING: { corner: 'K', label: 'RE', color: '#8f1d1d', accent: '#b45309', art: 'king' },
+    QUEEN: { corner: 'Q', label: 'REGINA', color: '#991b1b', accent: '#be185d', art: 'queen' },
+    JOKER: { corner: '★', label: 'JOLLY', color: '#e9d5ff', accent: '#a855f7', art: 'joker' },
+    DEVIL: { corner: 'Ψ', label: 'DIAVOLO', color: '#fca5a5', accent: '#dc2626', art: 'devil' }
+  }[type] || { corner: '?', label: type, color: '#111', accent: '#333', art: 'ace' };
+
+  // Subtle vintage linen-card weave micro-grid so cards catch light like authentic embossed paper stock!
+  ctx.fillStyle = isDevil || isJoker ? 'rgba(255,255,255,0.025)' : 'rgba(70,45,20,0.032)';
+  for (let ly = 26; ly < 694; ly += 6) {
+    ctx.fillRect(26, ly, 460, 1);
+  }
+  for (let lx = 26; lx < 486; lx += 6) {
+    ctx.fillRect(lx, 26, 1, 668);
+  }
+
+  // Stepped Art Deco corner ornaments on card frame
+  for (const [cx, cy] of [[42, 42], [470, 42], [42, 678], [470, 678]]) {
+    ctx.fillStyle = config.accent;
+    ctx.fillRect(cx - 7, cy - 7, 14, 14);
+  }
 
   ctx.fillStyle = config.color;
-  ctx.font = 'bold 80px Georgia, serif';
+  ctx.font = 'bold 78px Georgia, serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText(config.corner, 56, 52);
@@ -230,26 +245,179 @@ export function getCardFaceTexture(type) {
   ctx.fillText(config.corner, 0, 0);
   ctx.restore();
 
+  // Ornate central Art Deco woodcut medallion (ZERO Unicode emojis!)
   ctx.save();
+  ctx.translate(256, 332);
+
+  // Double engraved medallion ring + sunburst ticks
   ctx.strokeStyle = config.accent;
   ctx.lineWidth = 5;
   ctx.beginPath();
-  ctx.arc(256, 330, 128, 0, Math.PI * 2);
+  ctx.arc(0, 0, 132, 0, Math.PI * 2);
   ctx.stroke();
-
   if (isDevil) {
     ctx.fillStyle = 'rgba(220,38,38,0.22)';
     ctx.fill();
   } else if (isJoker) {
-    ctx.fillStyle = 'rgba(168,85,247,0.2)';
+    ctx.fillStyle = 'rgba(168,85,247,0.20)';
+    ctx.fill();
+  } else {
+    ctx.fillStyle = 'rgba(145,105,52,0.09)';
     ctx.fill();
   }
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 118, 0, Math.PI * 2);
+  ctx.stroke();
 
-  ctx.fillStyle = config.color;
-  ctx.font = '155px Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(config.emblem, 256, 338);
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * 118, Math.sin(a) * 118);
+    ctx.lineTo(Math.cos(a) * 132, Math.sin(a) * 132);
+    ctx.stroke();
+  }
+
+  if (config.art === 'ace') {
+    // Engraved Victorian Ace of Spades filigree
+    ctx.fillStyle = '#1b1614';
+    ctx.beginPath();
+    ctx.moveTo(0, -82);
+    ctx.bezierCurveTo(64, -20, 84, 34, 42, 56);
+    ctx.bezierCurveTo(18, 68, 8, 48, 0, 36);
+    ctx.bezierCurveTo(-8, 48, -18, 68, -42, 56);
+    ctx.bezierCurveTo(-84, 34, -64, -20, 0, -82);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-6, 30);
+    ctx.lineTo(6, 30);
+    ctx.lineTo(24, 82);
+    ctx.lineTo(-24, 82);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#d4a048';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, -4, 24, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (config.art === 'king') {
+    // Engraved Sovereign Crown & Crossed Blades
+    ctx.strokeStyle = '#7c2d12';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-72, 64); ctx.lineTo(72, -62);
+    ctx.moveTo(72, 64); ctx.lineTo(-72, -62);
+    ctx.stroke();
+    ctx.fillStyle = '#8f1d1d';
+    ctx.beginPath();
+    ctx.moveTo(-66, 44);
+    ctx.lineTo(-76, -34);
+    ctx.lineTo(-34, 4);
+    ctx.lineTo(0, -56);
+    ctx.lineTo(34, 4);
+    ctx.lineTo(76, -34);
+    ctx.lineTo(66, 44);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#d4a048';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = '#d4a048';
+    ctx.fillRect(-66, 46, 132, 16);
+  } else if (config.art === 'queen') {
+    // Engraved Art Deco Coronet & Crimson Diamond Rose
+    ctx.fillStyle = '#991b1b';
+    ctx.beginPath();
+    ctx.moveTo(-60, 42);
+    ctx.lineTo(-68, -18);
+    ctx.lineTo(-28, 8);
+    ctx.lineTo(0, -58);
+    ctx.lineTo(28, 8);
+    ctx.lineTo(68, -18);
+    ctx.lineTo(60, 42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#d4a048';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    for (const [jx, jy] of [[-68, -22], [0, -64], [68, -22]]) {
+      ctx.beginPath();
+      ctx.arc(jx, jy, 9, 0, Math.PI * 2);
+      ctx.fillStyle = '#e8c16b';
+      ctx.fill();
+    }
+    ctx.fillStyle = '#be185d';
+    ctx.beginPath();
+    ctx.moveTo(0, -2); ctx.lineTo(18, 18); ctx.lineTo(0, 38); ctx.lineTo(-18, 18);
+    ctx.closePath();
+    ctx.fill();
+  } else if (config.art === 'joker') {
+    // Engraved Art Deco Jester Hat & 8-Pointed Astral Star (crisp vector art, ZERO emoji!)
+    ctx.fillStyle = '#e9d5ff';
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 3.5;
+    // 8-point starburst behind jester crown
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 - Math.PI / 2;
+      const rad = i % 2 === 0 ? 84 : 34;
+      if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(192, 132, 252, 0.25)';
+    ctx.fill();
+    ctx.stroke();
+    // Stylized Art Deco Jester Mask & 3-tip bell hat
+    ctx.fillStyle = '#f3e8ff';
+    ctx.beginPath();
+    ctx.moveTo(-58, 22);
+    ctx.quadraticCurveTo(-82, -55, -36, -64);
+    ctx.quadraticCurveTo(-24, -18, 0, -78);
+    ctx.quadraticCurveTo(24, -18, 36, -64);
+    ctx.quadraticCurveTo(82, -55, 58, 22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#6b21a8';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    for (const [bx, by] of [[-42, -66], [0, -82], [42, -66]]) {
+      ctx.beginPath();
+      ctx.arc(bx, by, 9, 0, Math.PI * 2);
+      ctx.fillStyle = '#facc15';
+      ctx.fill();
+    }
+    // Dramatic theatrical smile crescent
+    ctx.strokeStyle = '#f3e8ff';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 28, 42, 0.18 * Math.PI, 0.82 * Math.PI);
+    ctx.stroke();
+  } else {
+    // Terrifying Crimson Woodcut Devil Trident & Horned Skull Crest
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, 82); ctx.lineTo(0, -76);
+    ctx.moveTo(-54, -52); ctx.quadraticCurveTo(-52, 8, 0, 12); ctx.quadraticCurveTo(52, 8, 54, -52);
+    ctx.stroke();
+    for (const [tx, ty] of [[-54, -64], [0, -86], [54, -64]]) {
+      ctx.fillStyle = '#fca5a5';
+      ctx.beginPath();
+      ctx.moveTo(tx, ty); ctx.lineTo(tx - 10, ty + 20); ctx.lineTo(tx + 10, ty + 20);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 18, 26, 0, Math.PI * 2);
+    ctx.fillStyle = '#180404';
+    ctx.fill();
+    ctx.strokeStyle = '#fca5a5';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
   ctx.restore();
 
   ctx.fillStyle = config.accent;
@@ -275,17 +443,19 @@ export function getCardFaceTexture(type) {
   return tex;
 }
 
-// Rich PBR Green Baize Felt with whiskey glass rings, burns, wear, Normal + Roughness maps
+// Rich 1024x1024 PBR Green Baize Felt with crisp gold-leaf Art Deco rings, brushed wool nap, whiskey rings, Normal + Roughness maps
 export function createFeltMaps() {
-  const size = 512;
+  const size = 1024;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
   const { canvas: albedoCanvas, ctx } = makeCanvas(size, size);
   const { canvas: heightCanvas, ctx: hCtx } = makeCanvas(size, size);
   const { canvas: roughCanvas, ctx: rCtx } = makeCanvas(size, size);
 
-  const g = ctx.createRadialGradient(256, 256, 18, 256, 256, 265);
-  g.addColorStop(0, '#19452f');
-  g.addColorStop(0.55, '#103121');
-  g.addColorStop(0.86, '#0a2015');
+  const g = ctx.createRadialGradient(cx, cy, 36, cx, cy, size * 0.52);
+  g.addColorStop(0, '#1c4c34');
+  g.addColorStop(0.52, '#123625');
+  g.addColorStop(0.84, '#0b2217');
   g.addColorStop(1, '#06130c');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
@@ -293,93 +463,113 @@ export function createFeltMaps() {
   hCtx.fillStyle = '#808080';
   hCtx.fillRect(0, 0, size, size);
 
-  rCtx.fillStyle = '#dcdcdc'; // High roughness baize cloth
+  rCtx.fillStyle = '#dedede'; // Authentic matte woven casino baize cloth
   rCtx.fillRect(0, 0, size, size);
 
-  // Woven baize micro-grain
-  for (let i = 0; i < 12000; i++) {
-    const x = Math.random() * size;
-    const y = Math.random() * size;
-    const bright = Math.random() > 0.5;
-    ctx.fillStyle = bright ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.075)';
+  // Subtle card-slide center wear polish (slightly lower roughness where thousands of hands slid!)
+  const wearG = rCtx.createRadialGradient(cx, cy, 20, cx, cy, 260);
+  wearG.addColorStop(0, 'rgba(155,155,155,0.55)');
+  wearG.addColorStop(1, 'rgba(220,220,220,0)');
+  rCtx.fillStyle = wearG;
+  rCtx.fillRect(0, 0, size, size);
+
+  // Fine woven baize wool micro-nap
+  for (let i = 0; i < 28000; i++) {
+    const x = hash2(i, 1, 557) * size;
+    const y = hash2(i, 2, 557) * size;
+    const bright = hash2(i, 3, 557) > 0.5;
+    ctx.fillStyle = bright ? 'rgba(255,255,255,0.032)' : 'rgba(0,0,0,0.072)';
     ctx.fillRect(x, y, 2, 2);
 
-    const hv = bright ? 155 : 100;
+    const hv = bright ? 158 : 98;
     hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
     hCtx.fillRect(x, y, 2, 2);
   }
 
-  // Whiskey glass wet ring stains (darker albedo + lower roughness = subtle wet sheen!)
+  // Whiskey glass wet ring stains (darker albedo + glossy wet sheen in roughness!)
   const stains = [
-    [135, 160, 22],
-    [378, 175, 20],
-    [350, 355, 23],
-    [172, 368, 19]
+    [270, 320, 44],
+    [756, 350, 40],
+    [700, 710, 46],
+    [344, 736, 38]
   ];
   for (const [sx, sy, sr] of stains) {
-    ctx.strokeStyle = 'rgba(20, 14, 8, 0.28)';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(18, 12, 6, 0.30)';
+    ctx.lineWidth = 7;
     ctx.beginPath();
     ctx.arc(sx, sy, sr, 0, Math.PI * 2);
     ctx.stroke();
 
-    rCtx.strokeStyle = 'rgb(115, 115, 115)';
-    rCtx.lineWidth = 5;
+    rCtx.strokeStyle = 'rgb(108, 108, 108)';
+    rCtx.lineWidth = 9;
     rCtx.beginPath();
     rCtx.arc(sx, sy, sr, 0, Math.PI * 2);
     rCtx.stroke();
   }
 
-  // Subtle cigarette burn mark
-  const burn = ctx.createRadialGradient(318, 212, 1, 318, 212, 9);
-  burn.addColorStop(0, 'rgba(12,8,5,0.75)');
-  burn.addColorStop(0.5, 'rgba(42,26,12,0.4)');
+  // Subtle cigarette burn mark near ashtray corner
+  const burn = ctx.createRadialGradient(636, 424, 2, 636, 424, 18);
+  burn.addColorStop(0, 'rgba(12,8,5,0.78)');
+  burn.addColorStop(0.5, 'rgba(42,26,12,0.42)');
   burn.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = burn;
-  ctx.fillRect(306, 200, 24, 24);
+  ctx.fillRect(612, 400, 48, 48);
 
-  // Ornate faded gold betting rings + subtle vintage "DUBITO!" center crest
-  ctx.strokeStyle = 'rgba(218, 168, 92, 0.38)';
-  ctx.lineWidth = 4;
+  // Ultra-crisp Art Deco gold-leaf betting rings + 12-seat compass ticks + "DUBITO!" crest
+  ctx.strokeStyle = 'rgba(222, 174, 96, 0.42)';
+  ctx.lineWidth = 6;
   ctx.beginPath();
-  ctx.arc(256, 256, 186, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 372, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(218, 168, 92, 0.24)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(222, 174, 96, 0.26)';
+  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.arc(256, 256, 176, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 352, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Art Deco corner tick marks on outer ring
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
     ctx.beginPath();
-    ctx.moveTo(256 + Math.cos(a) * 170, 256 + Math.sin(a) * 170);
-    ctx.lineTo(256 + Math.cos(a) * 192, 256 + Math.sin(a) * 192);
+    ctx.moveTo(cx + Math.cos(a) * 338, cy + Math.sin(a) * 338);
+    ctx.lineTo(cx + Math.cos(a) * 384, cy + Math.sin(a) * 384);
     ctx.stroke();
+    // Small engraved diamond at each seat compass mark
+    const dx = cx + Math.cos(a) * 362;
+    const dy = cy + Math.sin(a) * 362;
+    ctx.fillStyle = 'rgba(226, 178, 98, 0.42)';
+    ctx.beginPath();
+    ctx.arc(dx, dy, 5, 0, Math.PI * 2);
+    ctx.fill();
   }
 
-  ctx.strokeStyle = 'rgba(218, 168, 92, 0.28)';
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(222, 174, 96, 0.32)';
+  ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.arc(256, 256, 86, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 172, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 158, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(224, 178, 102, 0.16)';
-  ctx.font = 'bold 34px Georgia, serif';
+  ctx.fillStyle = 'rgba(228, 182, 104, 0.22)';
+  ctx.font = 'bold 68px Georgia, serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('DUBITO!', 256, 252);
-  ctx.font = 'bold 14px Georgia, serif';
-  ctx.fillText('♠  ♦  ♣  ♥', 256, 282);
+  ctx.fillText('DUBITO!', cx, cy - 10);
+  ctx.font = 'bold 26px Georgia, serif';
+  ctx.fillText('♠   ♦   ♣   ♥', cx, cy + 48);
+  ctx.font = 'bold 16px Georgia, serif';
+  ctx.fillText('SPEAKEASY CLUB • 1924', cx, cy - 72);
 
   const map = new THREE.CanvasTexture(albedoCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
 
-  const normalMap = heightCanvasToNormalTexture(heightCanvas, 1.4, 1);
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, 1.55, 1);
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.anisotropy = 4;
 
   return { map, normalMap, roughnessMap };
 }
@@ -2002,4 +2192,43 @@ export function createFloorAOTexture() {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
   return new THREE.CanvasTexture(canvas);
+}
+
+// Authentic Clay Casino Poker Chip Face & Striped Edge Texture (neutral multiply so each stack keeps its casino color!)
+export function createPokerChipTexture() {
+  const size = 128;
+  const { canvas, ctx } = makeCanvas(size, size);
+  ctx.fillStyle = '#e8e2d8';
+  ctx.fillRect(0, 0, size, size);
+
+  // 6 classic ivory edge stripes around chip circumference
+  ctx.save();
+  ctx.translate(64, 64);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 10;
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * 42, Math.sin(a) * 42);
+    ctx.lineTo(Math.cos(a) * 64, Math.sin(a) * 64);
+    ctx.stroke();
+  }
+  // Recessed inner cream medallion ring
+  ctx.fillStyle = '#efe3c6';
+  ctx.beginPath();
+  ctx.arc(0, 0, 34, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#7a5a26';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = '#3a2410';
+  ctx.font = 'bold 16px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('1924', 0, 1);
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }

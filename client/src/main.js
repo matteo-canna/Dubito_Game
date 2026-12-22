@@ -1568,7 +1568,8 @@ function renderInGame(state) {
 
   const sceneMode = isSpectating ? 'SPECTATE' : 'SEATED';
   pubScene.setMode(sceneMode, mySeat, me?.characterId || 'scubby', state.gameMode, seatSlots, me?.variantIndex || 0);
-  pubScene.syncPlayers(state.players, state.yourId, seatSlots);
+  const activeTurnId = state.phase === GAME_PHASES.PLAYING ? state.currentTurnId : null;
+  pubScene.syncPlayers(state.players, state.yourId, seatSlots, activeTurnId);
 
   if (isSpectating) {
     pubScene.clearHand();
@@ -2096,17 +2097,18 @@ function syncSeatLabels() {
     const isTurn = currentState.phase === GAME_PHASES.PLAYING && currentState.currentTurnId === player.id;
     node.style.display = visible ? 'block' : 'none';
     if (visible) {
-      const rx = Math.round(x * 2) / 2;
-      const ry = Math.round(y * 2) / 2;
+      const rx = Math.max(84, Math.min(window.innerWidth - 250, Math.round(x * 2) / 2));
+      const ry = Math.max(96, Math.min(window.innerHeight - 175, Math.round(y * 2) / 2));
       node.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -100%)`;
     }
     const cls = `seat-label ${isTurn ? 'is-turn' : ''} ${speakLvl > 0.12 ? 'is-speaking' : ''} ${!player.alive ? 'is-dead' : ''}`;
     if (node.className !== cls) node.className = cls;
     const isDice = currentState.gameMode === GAME_MODES.DICE;
-    const seatStat = isDice ? `🧪 ${player.poisonDrunk || 0}/2` : `🔫 ${player.chambersFired}/6`;
-    const seatItems = isDice ? `🎲 ${player.diceCount || 0}` : `🃏 ${player.cardCount}`;
+    const variant = CHARACTER_VARIANTS[(player.variantIndex ?? 0) % CHARACTER_VARIANTS.length];
+    const seatStat = isDice ? `Veleno ${player.poisonDrunk || 0}/2` : `Colpi ${player.chambersFired}/6`;
+    const seatItems = isDice ? `${player.diceCount || 0} dadi` : `${player.cardCount} carte`;
     const speakDot = speakLvl > 0.12 ? '<span class="speaking-dot"></span>' : '';
-    const html = `<div class="seat-label-name">${speakDot}<span>${player.name}</span></div><div class="seat-label-meta"><span>${player.alive ? seatItems : '💀 Morto'}</span><span>${seatStat}</span></div>`;
+    const html = `<div class="seat-label-name">${speakDot}<span class="variant-dot" style="background:${variant.badgeColor}"></span><span>${player.name}</span></div><div class="seat-label-meta"><span>${player.alive ? seatItems : 'ELIMINATO'}</span><span>•</span><span>${seatStat}</span></div>`;
     if (node.dataset.lastHtml !== html) {
       node.dataset.lastHtml = html;
       node.innerHTML = html;

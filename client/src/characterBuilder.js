@@ -156,21 +156,27 @@ function enhanceBlenderMaterial(mesh, modelName) {
         m.roughness = 0.56;
         m.envMapIntensity = 1.12;
       } else if (/cloth|accent/i.test(mName)) {
-        // Tailored 1924 wool/cotton/velvet attire with herringbone twill micro-weave!
+        // Tailored 1924 wool/cotton/velvet attire with herringbone twill micro-weave (matte realistic cloth, zero plastic shine!)
         m.map = fabricPbr.map;
         m.normalMap = fabricPbr.normalMap;
-        m.normalScale = new THREE.Vector2(0.75, 0.75);
+        m.normalScale = new THREE.Vector2(0.85, 0.85);
         m.roughnessMap = fabricPbr.roughnessMap;
-        m.roughness = Math.min(0.78, Math.max(0.54, m.roughness));
-        m.envMapIntensity = 0.92;
+        m.roughness = Math.min(0.92, Math.max(0.76, m.roughness));
+        m.metalness = 0.02;
+        m.envMapIntensity = 0.55;
+        // Tone down Bristle's bright white butcher shirt into authentic aged off-white cotton so it never blows out under the lamp!
+        if (modelName === 'bristle' && mName.includes('cloth')) {
+          m.color.setHex(0xb8ab9b);
+        }
       } else {
-        // Directional layered animal fur / skin coat PBR!
+        // Directional layered animal fur / skin coat PBR (velvety matte organic coat, zero plastic shine!)
         m.map = furPbr.map;
         m.normalMap = furPbr.normalMap;
-        m.normalScale = new THREE.Vector2(0.95, 0.95);
+        m.normalScale = new THREE.Vector2(1.15, 1.15);
         m.roughnessMap = furPbr.roughnessMap;
-        m.roughness = modelName === 'bristle' ? 0.68 : 0.82;
-        m.envMapIntensity = 0.88;
+        m.roughness = modelName === 'bristle' ? 0.78 : 0.92;
+        m.metalness = 0.0;
+        m.envMapIntensity = 0.52;
       }
       m.needsUpdate = true;
       continue;
@@ -737,6 +743,7 @@ export class CharacterAvatar {
     this.microGazeYaw = 0;
     this.microGazePitch = 0;
     this.nextMicroGazeAt = 1.2 + Math.random() * 2.4;
+    this.isActiveTurn = false;
 
     // Critically-damped spring rig for silky-smooth, weighty, lifelike motion (zero robotic snaps!)
     this.spHeadYaw = new SpringValue(0, 95, 16);
@@ -851,17 +858,26 @@ export class CharacterAvatar {
       const eyeball = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), scleraMat);
       eyeGroup.add(eyeball);
 
-      // Independent corneal iris disc + subtle wet catchlight for intense lifelike gaze tracking
+      // Independent curved corneal iris cap with 1:1 planar circular UVs bowed flush onto eyeball (zero clipping & sharp radial fibers!)
       const pupilPivot = new THREE.Group();
-      const iris = new THREE.Mesh(
-        irisTex ? new THREE.CircleGeometry(r * 0.62, 18) : new THREE.SphereGeometry(r * 0.58, 12, 10),
-        irisMat
-      );
-      iris.position.z = irisTex ? r * 0.96 : r * 0.62;
-      if (!irisTex) iris.scale.set(1, 1, 0.45);
-      pupilPivot.add(iris);
+      if (irisTex) {
+        const irisGeo = new THREE.CircleGeometry(r * 0.62, 22);
+        const posAttr = irisGeo.attributes.position;
+        for (let vi = 0; vi < posAttr.count; vi++) {
+          const vx = posAttr.getX(vi);
+          const vy = posAttr.getY(vi);
+          const vz = Math.sqrt(Math.max(0.00001, r * r - vx * vx - vy * vy)) + 0.0014;
+          posAttr.setZ(vi, vz);
+        }
+        irisGeo.computeVertexNormals();
+        const iris = new THREE.Mesh(irisGeo, irisMat);
+        pupilPivot.add(iris);
+      } else {
+        const iris = new THREE.Mesh(new THREE.SphereGeometry(r * 0.58, 12, 10), irisMat);
+        iris.position.z = r * 0.62;
+        iris.scale.set(1, 1, 0.45);
+        pupilPivot.add(iris);
 
-      if (!irisTex) {
         const pupil = new THREE.Mesh(new THREE.SphereGeometry(r * 0.30, 10, 8), pupilMat);
         pupil.position.z = r * 0.86;
         pupil.scale.set(1, 1, 0.35);
@@ -1255,6 +1271,10 @@ export class CharacterAvatar {
     this.mouthLevel = THREE.MathUtils.clamp(level, 0, 1);
   }
 
+  setActiveTurn(flag) {
+    this.isActiveTurn = Boolean(flag);
+  }
+
   setAlive(alive) {
     this.alive = Boolean(alive);
     if (this.alive) {
@@ -1410,23 +1430,29 @@ export class CharacterAvatar {
     }
 
     // Base pose targets driven into critically-damped springs (ZERO sudden jumps!)
-    let targetTorsoLean = 0.055 + breathPrimary * (isTense ? 0.022 : 0.013);
-    let targetTorsoSway = weightShift * 0.024;
+    // When it is this character's active turn, they lean slightly forward, inspect their cards thoughtfully & tilt their head!
+    const thinkingBias = this.isActiveTurn && !isTense ? 1.0 : 0.0;
+    let targetTorsoLean = 0.055 + thinkingBias * 0.065 + breathPrimary * (isTense ? 0.022 : 0.013);
+    let targetTorsoSway = weightShift * (0.024 + thinkingBias * 0.012);
     let targetTorsoTwist = weightShift * 0.032;
 
     let targetHeadYaw = THREE.MathUtils.clamp(this.targetYaw + this.microGazeYaw * 0.45, -1.35, 1.35);
-    let targetHeadPitch = THREE.MathUtils.clamp(this.targetPitch + this.microGazePitch * 0.55 + breathPrimary * 0.014, -0.48, 0.52);
-    let targetHeadRoll = -targetHeadYaw * 0.11 + weightShift * 0.028;
+    let targetHeadPitch = THREE.MathUtils.clamp(
+      this.targetPitch + this.microGazePitch * 0.55 + thinkingBias * 0.09 + breathPrimary * 0.014,
+      -0.48,
+      0.52
+    );
+    let targetHeadRoll = -targetHeadYaw * 0.11 + weightShift * 0.028 + thinkingBias * Math.sin(time * 1.1 + this.idlePhase) * 0.065;
 
-    // Natural resting arm micro-life (left arm holds & gently fans cards; right arm rests with subtle breathing drift)
+    // Natural resting arm micro-life (left arm holds & raises cards slightly while deciding on own turn!)
     const holdingCards = this.opponentCardCount > 0 && this.gameMode === 'DECK';
-    const glancingAtHand = this.microGazePitch > 0.18 && holdingCards;
-    let targetLeftArmX = (holdingCards ? -0.10 : 0.02) + breathPrimary * 0.022 + (glancingAtHand ? -0.075 : 0);
-    let targetLeftArmY = (holdingCards ? 0.08 : 0) + breathHarmonic * 0.026;
+    const glancingAtHand = (this.microGazePitch > 0.18 || thinkingBias > 0) && holdingCards;
+    let targetLeftArmX = (holdingCards ? -0.10 : 0.02) + breathPrimary * 0.022 + (glancingAtHand ? -0.11 : 0);
+    let targetLeftArmY = (holdingCards ? 0.08 : 0) + breathHarmonic * 0.026 + thinkingBias * 0.08;
     let targetLeftArmZ = (holdingCards ? 0.04 : 0) + weightShift * 0.018;
 
-    let targetRightArmX = 0.02 + breathPrimary * 0.018;
-    let targetRightArmY = -breathHarmonic * 0.024;
+    let targetRightArmX = 0.02 + breathPrimary * 0.018 + (thinkingBias * Math.sin(time * 3.4 + this.idlePhase) * 0.032);
+    let targetRightArmY = -breathHarmonic * 0.024 - thinkingBias * 0.06;
     let targetRightArmZ = -weightShift * 0.016;
 
     let targetJaw = this.mouthLevel * 0.42 + (this.rig.smoker ? Math.max(0, Math.sin(time * 0.85 + this.idlePhase) - 0.88) * 0.45 : 0);

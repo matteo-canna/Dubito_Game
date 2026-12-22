@@ -27,6 +27,7 @@ import {
   createWhiskeyLabelTexture,
   createCeilingMaps,
   createFloorAOTexture,
+  createPokerChipTexture,
   getRichWoodPbrMaps,
   getBrushedMetalPbrMaps
 } from './cardTextures.js';
@@ -717,9 +718,10 @@ export class PubScene {
       this.ashtraySmokeSprites.push({ sprite: sp, phase: s / 3 });
     }
 
-    // 18 Scattered Poker Chips / Tarnished Coins via InstancedMesh (1 draw call!)
-    const chipGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.006, 14);
-    const chipMat = new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.35 });
+    // 18 Scattered Striped 1924 Clay Casino Poker Chips via InstancedMesh (1 draw call!)
+    const chipTex = createPokerChipTexture();
+    const chipGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.0065, 16);
+    const chipMat = new THREE.MeshStandardMaterial({ map: chipTex, roughness: 0.40, metalness: 0.12 });
     const chips = new THREE.InstancedMesh(chipGeo, chipMat, 18);
     const dummy = new THREE.Object3D();
     const chipPalette = [0x991b1b, 0xd97706, 0x1e3a5f, 0xd6ccb8];
@@ -1697,6 +1699,40 @@ export class PubScene {
       this.scene.add(sp);
     }
 
+    // Hanging 1924 Edison Filament Bulbs along the back-bar canopy (warm intimate speakeasy depth — 3 tiny draw calls total!)
+    const edisonGroup = new THREE.Group();
+    const edisonCordMat = new THREE.MeshStandardMaterial({ color: 0x161210, roughness: 0.8 });
+    const edisonBulbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.55, 0.65) });
+    for (let ei = 0; ei < 5; ei++) {
+      const ex = -2.2 + ei * 1.1;
+      const drop = 0.55 + (ei % 2) * 0.18;
+      const eCord = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, drop, 6), edisonCordMat);
+      eCord.position.set(ex, 3.62 - drop * 0.5, -4.92);
+      edisonGroup.add(eCord);
+      const eSocket = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.06, 8), brassDecorMat);
+      eSocket.position.set(ex, 3.62 - drop, -4.92);
+      edisonGroup.add(eSocket);
+      const eBulb = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8), edisonBulbMat);
+      eBulb.scale.set(0.85, 1.35, 0.85);
+      eBulb.position.set(ex, 3.62 - drop - 0.065, -4.92);
+      edisonGroup.add(eBulb);
+
+      const eHalo = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: glowTex,
+          color: 0xffb14d,
+          transparent: true,
+          opacity: 0.38,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      eHalo.position.set(ex, 3.62 - drop - 0.065, -4.92);
+      eHalo.scale.set(0.68, 0.68, 1);
+      edisonGroup.add(eHalo);
+    }
+    this.scene.add(edisonGroup);
+
     // Overhead green billiard pendant lamp above the rear pool table + Heavy Reinforced Speakeasy Entrance Door with peephole!
     const poolLampGroup = new THREE.Group();
     poolLampGroup.position.set(2.25, 2.58, 4.45);
@@ -1828,9 +1864,10 @@ export class PubScene {
     moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
     const moteMat = new THREE.PointsMaterial({
       color: 0xffd58a,
-      size: 0.028,
+      map: glowTex,
+      size: 0.062,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.52,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
@@ -2002,7 +2039,7 @@ export class PubScene {
     if (!this.canSelectCards) this.hoveredCardId = null;
   }
 
-  syncPlayers(players, yourId, tableSeatCount = null) {
+  syncPlayers(players, yourId, tableSeatCount = null, currentTurnId = null) {
     const slotCount = tableSeatCount || (players.length > 4 ? players.length : 4);
     this.setTableSeatCount(slotCount);
     const activeIds = new Set(players.map((p) => p.id));
@@ -2041,6 +2078,7 @@ export class PubScene {
       entry.avatar.setShadowCasting(allowCharShadows);
       entry.avatar.root.visible = !(this.mode === 'SEATED' && p.id === yourId);
       entry.avatar.setAlive(p.alive);
+      entry.avatar.setActiveTurn(Boolean(currentTurnId && p.id === currentTurnId));
       entry.avatar.setGameMode(this.gameMode, p.poisonDrunk || 0);
       entry.avatar.setCardCount(this.mode !== 'LOBBY' && this.gameMode === 'DECK' ? p.cardCount : 0);
 
@@ -2202,11 +2240,11 @@ export class PubScene {
       const mesh = createCardMesh(card.type);
 
       const x = -offsetIndex * spread;
-      const y = 1.07 - Math.abs(offsetIndex) * 0.01;
-      const z = 0.72 - Math.abs(offsetIndex) * 0.016;
+      const y = 1.125 - Math.abs(offsetIndex) * 0.012;
+      const z = 0.71 - Math.abs(offsetIndex) * 0.018;
 
       const basePos = new THREE.Vector3(x, y, z);
-      const baseRot = new THREE.Euler(-0.34, Math.PI + offsetIndex * 0.07, offsetIndex * 0.05);
+      const baseRot = new THREE.Euler(-0.30, Math.PI + offsetIndex * 0.075, offsetIndex * 0.055);
 
       mesh.position.copy(basePos);
       mesh.rotation.copy(baseRot);
