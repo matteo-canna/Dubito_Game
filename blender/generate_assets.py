@@ -1081,7 +1081,7 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
             inner_ear.data.materials.append(snout_mat)
             extras.append(inner_ear)
 
-        # Silver gothic double ear-ring piercings on Foxy's left ear + subtle fox whiskers!
+        # Silver gothic double ear-ring piercings + delicate gold drop earring charm on Foxy's ears!
         for ez in (0.205, 0.235):
             bpy.ops.mesh.primitive_torus_add(
                 major_segments=12, minor_segments=6,
@@ -1091,6 +1091,9 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
             ep = bpy.context.active_object
             ep.data.materials.append(brass_mat)
             extras.append(ep)
+        drop_r = add_ellipsoid((0.132, 0.008, 0.185), (0.007, 0.007, 0.018), segs=8)
+        drop_r.data.materials.append(brass_mat)
+        extras.append(drop_r)
 
         # Sleek dark gothic hair bang + side locks + flowing back hair framing Foxy's face & shoulders!
         fringe = voxel_sculpt_fuse([
@@ -1169,7 +1172,7 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
             nost.data.materials.append(dark_mat)
             extras.append(nost)
 
-        # Heavy black butcher beard, walrus mustache, sideburns & bristly boar crest on top of head!
+        # Heavy black butcher beard, walrus mustache, sideburns & spiky sculpted boar-bristle mohawk crest!
         beard_sides = voxel_sculpt_fuse([
             add_ellipsoid((-0.118, -0.065, -0.075), (0.064, 0.084, 0.068)),
             add_ellipsoid((0.118, -0.065, -0.075), (0.064, 0.084, 0.068)),
@@ -1177,9 +1180,13 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
             # Coarse bushy butcher mustache framing under snout
             add_ellipsoid((-0.056, -0.195, -0.058), (0.052, 0.036, 0.024), rot=(0.15, 0.2, -0.35)),
             add_ellipsoid((0.056, -0.195, -0.058), (0.052, 0.036, 0.024), rot=(0.15, -0.2, 0.35)),
-            # Bristly hair crest
-            add_ellipsoid((0, 0.01, 0.164), (0.082, 0.118, 0.038)),
-        ], "BeardSides", hair_mat, voxel_size=0.009, smooth_iters=5, decimate_ratio=0.28)
+            # Sculpted swept-back spiky boar-bristle crest tufts along the crown (replaces flat beret lump!)
+            add_cyl((0, -0.055, 0.174), 0.034, 0.008, 0.072, rot=(-0.48, 0, 0), verts=8),
+            add_cyl((0, -0.010, 0.184), 0.038, 0.009, 0.082, rot=(-0.56, 0, 0), verts=8),
+            add_cyl((0, 0.042, 0.178), 0.036, 0.008, 0.078, rot=(-0.66, 0, 0), verts=8),
+            add_cyl((-0.036, 0.005, 0.168), 0.026, 0.007, 0.060, rot=(-0.52, -0.28, 0), verts=8),
+            add_cyl((0.036, 0.005, 0.168), 0.026, 0.007, 0.060, rot=(-0.52, 0.28, 0), verts=8),
+        ], "BeardSides", hair_mat, voxel_size=0.0085, smooth_iters=4, decimate_ratio=0.30)
         extras.append(beard_sides)
 
         # Subtle skin-matched forehead frown creases blended cleanly into Bristle's brow

@@ -458,6 +458,12 @@ export class PubScene {
     this.bartender = null;
     this.lampPivot = null;
     this.lampLight = null;
+    this.wallRakeLeft = null;
+    this.wallRakeRight = null;
+    this.tensionLevel = 0;
+    this.targetTension = 0;
+    this.warmLampColor = new THREE.Color(0xffbe64);
+    this.tensionLampColor = new THREE.Color(0xff6b3d);
     this.volumetricCone = null;
     this.ceilingFan = null;
     this.neonLight = null;
@@ -1316,10 +1322,12 @@ export class PubScene {
     const wallRakeLeft = new THREE.PointLight(0xffa44c, 7.2, 12.5, 1.5);
     wallRakeLeft.position.set(-4.15, 2.35, -1.15);
     this.scene.add(wallRakeLeft);
+    this.wallRakeLeft = wallRakeLeft;
 
     const wallRakeRight = new THREE.PointLight(0xff9c44, 6.4, 12.0, 1.52);
     wallRakeRight.position.set(4.25, 2.35, -0.85);
     this.scene.add(wallRakeRight);
+    this.wallRakeRight = wallRakeRight;
 
     // 2. PHOTOREALISTIC SPEAKEASY ARCHITECTURE: 1024px AGED HARDWOOD FLOOR, WOVEN PERSIAN RUG, PRESSED-TIN CEILING & WAINSCOTING
     const floorMat = new THREE.MeshStandardMaterial({
@@ -2187,6 +2195,10 @@ export class PubScene {
     this.externalHoveredCardId = cardId || null;
   }
 
+  setTensionMode(active) {
+    this.targetTension = active ? 1 : 0;
+  }
+
   handleCardClick(e) {
     this.pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
     this.pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
@@ -2561,6 +2573,10 @@ export class PubScene {
   animateCardsPlayed(playerId, seatIndex, count) {
     const entry = this.avatars.get(playerId);
     if (entry) entry.avatar.triggerCardThrow();
+    for (const [otherId, other] of this.avatars.entries()) {
+      if (otherId !== playerId) other.avatar.triggerSuspiciousGlance();
+    }
+    this.cameraShake = Math.max(this.cameraShake, 0.022);
 
     const seat = this.getSeatPos(seatIndex);
     const isSelf = this.mode === 'SEATED' && seatIndex === this.mySeatIndex;
@@ -2793,7 +2809,18 @@ export class PubScene {
         this.lampPivot.rotation.x = Math.cos(elapsed * 0.54) * 0.014;
       }
       if (this.lampLight) {
-        this.lampLight.intensity = 35.5 + Math.sin(elapsed * 7.3) * 0.65 + Math.sin(elapsed * 19.1) * 0.3;
+        this.tensionLevel = THREE.MathUtils.lerp(this.tensionLevel, this.targetTension, Math.min(1, dt * 3.2));
+        const flicker = Math.sin(elapsed * 7.3) * 0.65 + Math.sin(elapsed * 19.1) * 0.3;
+        this.lampLight.intensity = THREE.MathUtils.lerp(35.5, 43.0, this.tensionLevel) + flicker;
+        this.lampLight.color.lerpColors(this.warmLampColor, this.tensionLampColor, this.tensionLevel);
+        const baseAngle = this.tableSeatCount > 4 ? 0.96 : 0.78;
+        this.lampLight.angle = THREE.MathUtils.lerp(baseAngle, Math.max(0.56, baseAngle - 0.20), this.tensionLevel);
+      }
+      if (this.wallRakeLeft) {
+        this.wallRakeLeft.intensity = THREE.MathUtils.lerp(7.2, 3.0, this.tensionLevel);
+      }
+      if (this.wallRakeRight) {
+        this.wallRakeRight.intensity = THREE.MathUtils.lerp(6.4, 2.6, this.tensionLevel);
       }
       if (this.volumetricCone) {
         this.volumetricCone.mat.uniforms.uTime.value = elapsed;
@@ -3053,6 +3080,7 @@ export class PubScene {
         if (rc.elapsed >= rc.delay) {
           if (!rc.flipped) {
             rc.flipped = true;
+            this.cameraShake = Math.max(this.cameraShake, 0.042);
             rc.onCardFlip?.();
           }
           const rawK = Math.min(1, (rc.elapsed - rc.delay) / 0.42);

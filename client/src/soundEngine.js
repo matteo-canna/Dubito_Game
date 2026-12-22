@@ -194,6 +194,55 @@ export class SoundEngine {
     this.musicTimer = setInterval(playBeat, 780);
   }
 
+  playCardHover() {
+    if (!this.enabled) return;
+    const now = performance.now();
+    if (this._lastHoverAt && now - this._lastHoverAt < 90) return;
+    this._lastHoverAt = now;
+    const ctx = this.ensureContext();
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.createNoiseBuffer(0.055);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2400, t);
+    bp.Q.value = 2.2;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.042, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.getSfxDest());
+    src.start(t);
+    src.stop(t + 0.055);
+  }
+
+  playCardDealRiffle(count = 5) {
+    if (!this.enabled) return;
+    const n = Math.max(1, Math.min(8, count));
+    for (let i = 0; i < n; i++) {
+      setTimeout(() => {
+        if (!this.enabled) return;
+        const ctx = this.ensureContext();
+        const t = ctx.currentTime;
+        const src = ctx.createBufferSource();
+        src.buffer = this.createNoiseBuffer(0.07);
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(1500 + i * 110, t);
+        bp.Q.value = 1.7;
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.085, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+        src.connect(bp);
+        bp.connect(gain);
+        gain.connect(this.getSfxDest());
+        src.start(t);
+        src.stop(t + 0.07);
+      }, i * 75);
+    }
+  }
+
   playCardSelect() {
     if (!this.enabled) return;
     const ctx = this.ensureContext();
@@ -201,14 +250,29 @@ export class SoundEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(520, t);
-    osc.frequency.exponentialRampToValueAtTime(240, t + 0.045);
-    gain.gain.setValueAtTime(0.08, t);
+    osc.frequency.setValueAtTime(540, t);
+    osc.frequency.exponentialRampToValueAtTime(260, t + 0.045);
+    gain.gain.setValueAtTime(0.07, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
     osc.connect(gain);
     gain.connect(this.getSfxDest());
     osc.start(t);
     osc.stop(t + 0.055);
+
+    // Subtle crisp cardstock snap layered on top of click
+    const snap = ctx.createBufferSource();
+    snap.buffer = this.createNoiseBuffer(0.045);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 1900;
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.065, t);
+    sg.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+    snap.connect(hp);
+    hp.connect(sg);
+    sg.connect(this.getSfxDest());
+    snap.start(t);
+    snap.stop(t + 0.045);
   }
 
   playCardThrow() {

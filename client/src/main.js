@@ -140,7 +140,11 @@ const el = {
   hudRoomCode: document.getElementById('hud-room-code'),
   hudRound: document.getElementById('hud-round'),
   hudTableCard: document.getElementById('hud-table-card'),
+  hudTableSuit: document.getElementById('hud-table-suit'),
   hudDevilPill: document.getElementById('hud-devil-pill'),
+  hudChamberWidget: document.getElementById('hud-chamber-widget'),
+  chamberSvgWrap: document.getElementById('chamber-svg-wrap'),
+  chamberOddsText: document.getElementById('chamber-odds-text'),
   btnHudQr: document.getElementById('btn-hud-qr'),
   btnFpsBadge: document.getElementById('btn-fps-badge'),
   btnLobbySettings: document.getElementById('btn-lobby-settings'),
@@ -1483,6 +1487,7 @@ function renderHandTray() {
     `;
     btn.addEventListener('mouseenter', () => {
       pubScene.setExternalHoverCardId(card.id);
+      if (canPick) sound.playCardHover();
     });
     btn.addEventListener('mouseleave', () => {
       pubScene.setExternalHoverCardId(null);
@@ -1512,7 +1517,18 @@ function updateActionButtons() {
   const canPlay = isMyTurn && !mustCall && selectedCardIds.length >= 1 && selectedCardIds.length <= 3;
 
   el.btnPlayCards.disabled = !canPlay;
-  el.btnPlayCards.textContent = `GIOCA CARTE (${selectedCardIds.length})`;
+  const selCards = (currentState.yourHand || []).filter((c) => selectedCardIds.includes(c.id));
+  const isBluff = selCards.some((c) => c.type !== currentState.tableCard && c.type !== 'JOKER');
+  const tblLbl = CARD_LABELS[currentState.tableCard];
+  if (selectedCardIds.length > 0 && tblLbl) {
+    const word = selectedCardIds.length === 1 ? tblLbl.singular : tblLbl.name;
+    el.btnPlayCards.textContent = isBluff
+      ? `BLUFFA ${selectedCardIds.length} ${word.toUpperCase()}`
+      : `GIOCA ${selectedCardIds.length} ${word.toUpperCase()}`;
+  } else {
+    el.btnPlayCards.textContent = `GIOCA CARTE (${selectedCardIds.length})`;
+  }
+  el.btnPlayCards.classList.toggle('is-bluff-cta', canPlay && isBluff);
   el.btnCallLiar.disabled = !canCall;
 
   pubScene.setCanSelectCards(isMyTurn && !mustCall);
@@ -1651,12 +1667,13 @@ function renderInGame(state) {
     }
   }
 
-  // Heartbeat red tension vignette during Reveal, Roulette & Poison!
+  // Heartbeat red tension vignette & dramatic 3D spotlight tightening during Reveal, Roulette & Poison!
   const isTension =
     state.phase === GAME_PHASES.ROULETTE ||
     state.phase === GAME_PHASES.POISON ||
     state.phase === GAME_PHASES.REVEALING;
   el.vignette.classList.toggle('tension', isTension);
+  pubScene.setTensionMode(isTension);
 
   // Sync 3D voice panner coordinates for each seated player around dynamic seat ring
   const seats = getSeatPositions(seatSlots);
@@ -1669,14 +1686,73 @@ function renderInGame(state) {
   el.hudRoomCode.textContent = tableCount > 1 ? `${state.code} • T${viewingIdx + 1}` : state.code;
   el.hudRound.textContent = `ROUND ${state.roundNumber}`;
   const tLabel = CARD_LABELS[state.tableCard];
+  const suitMedallions = { ACE: 'A♠', KING: 'K♚', QUEEN: 'Q♛', JOKER: '★', DEVIL: 'Ψ' };
   if (isDice) {
     el.hudTableCard.textContent = state.currentBid
       ? `SCOMMESSA: ${state.currentBid.quantity} × ${state.currentBid.face === 1 ? '★1' : state.currentBid.face}`
       : 'TAVOLO DADI (1 ★ = JOLLY)';
+    if (el.hudTableSuit) el.hudTableSuit.textContent = '🎲';
     el.hudDevilPill.classList.add('hidden');
   } else {
     el.hudTableCard.textContent = TABLE_TITLES[state.tableCard] || 'PREPARAZIONE…';
+    if (el.hudTableSuit) el.hudTableSuit.textContent = suitMedallions[state.tableCard] || '♦';
     el.hudDevilPill.classList.toggle('hidden', !state.devilMode);
+  }
+
+  // Diegetic Bottom-Right Survival Widget (6-Chamber Brass Revolver Cylinder or 2 Emerald Poison Vials!)
+  if (el.hudChamberWidget && el.chamberSvgWrap && el.chamberOddsText) {
+    const showWidget = !isSpectating && Boolean(me);
+    el.hudChamberWidget.classList.toggle('hidden', !showWidget);
+    if (showWidget) {
+      const headEl = el.hudChamberWidget.querySelector('.chamber-widget-head');
+      if (isDice) {
+        const drunk = me.poisonDrunk || 0;
+        if (headEl) headEl.textContent = 'FIALE VELENO';
+        el.hudChamberWidget.classList.toggle('high-risk', drunk >= 1 || !me.alive);
+        const sig = `DICE:${drunk}:${me.alive}`;
+        if (el.chamberSvgWrap.dataset.sig !== sig) {
+          el.chamberSvgWrap.dataset.sig = sig;
+          el.chamberSvgWrap.innerHTML = `
+            <svg viewBox="0 0 88 46" class="chamber-svg" aria-hidden="true">
+              ${[0, 1].map((idx) => {
+                const spent = idx < drunk;
+                const cx = idx === 0 ? 28 : 60;
+                return `<g transform="translate(${cx}, 23)">
+                  <rect x="-4" y="-18" width="8" height="7" rx="1.5" fill="#9a7242" stroke="#d4a048" stroke-width="1"/>
+                  <circle cx="0" cy="4" r="13" fill="${spent ? '#1e1414' : '#0a2a14'}" stroke="${spent ? '#7f1d1d' : '#4ade80'}" stroke-width="1.8"/>
+                  ${spent ? '<line x1="-6" y1="-2" x2="6" y2="10" stroke="#ef4444" stroke-width="2"/><line x1="6" y1="-2" x2="-6" y2="10" stroke="#ef4444" stroke-width="2"/>' : '<circle cx="0" cy="4" r="7.5" fill="#22c55e" opacity="0.72"/>'}
+                </g>`;
+              }).join('')}
+            </svg>`;
+        }
+        el.chamberOddsText.textContent = !me.alive ? 'AVVELENATO' : drunk === 0 ? '0/2 • 2 VITE' : '1/2 • LETALE';
+      } else {
+        const fired = me.chambersFired || 0;
+        const left = Math.max(1, 6 - fired);
+        const pct = !me.alive ? 100 : Math.round(100 / left);
+        if (headEl) headEl.textContent = 'IL TUO TAMBURO';
+        el.hudChamberWidget.classList.toggle('high-risk', fired >= 3 || !me.alive);
+        const sig = `DECK:${fired}:${me.alive}`;
+        if (el.chamberSvgWrap.dataset.sig !== sig) {
+          el.chamberSvgWrap.dataset.sig = sig;
+          const chambers = Array.from({ length: 6 }, (_, i) => {
+            const ang = (i * 60 - 90) * (Math.PI / 180);
+            const cx = (34 + Math.cos(ang) * 16.5).toFixed(1);
+            const cy = (34 + Math.sin(ang) * 16.5).toFixed(1);
+            const isSpent = i < fired;
+            return `<circle cx="${cx}" cy="${cy}" r="6.2" fill="${isSpent ? '#4c1111' : '#12100f'}" stroke="${isSpent ? '#ef4444' : '#d4a048'}" stroke-width="1.6"/>${isSpent ? `<circle cx="${cx}" cy="${cy}" r="2.2" fill="#f87171"/>` : ''}`;
+          }).join('');
+          el.chamberSvgWrap.innerHTML = `
+            <svg viewBox="0 0 68 68" class="chamber-svg" style="transform: rotate(${fired * 60}deg)" aria-hidden="true">
+              <circle cx="34" cy="34" r="30" fill="#1d1612" stroke="#c9953e" stroke-width="2.2"/>
+              <circle cx="34" cy="34" r="26.5" fill="none" stroke="rgba(220,169,85,0.28)" stroke-width="1"/>
+              ${chambers}
+              <circle cx="34" cy="34" r="5.2" fill="#c9953e" stroke="#452b10" stroke-width="1.4"/>
+            </svg>`;
+        }
+        el.chamberOddsText.textContent = !me.alive ? 'ELIMINATO' : `${fired}/6 • ${pct}% RISCHIO`;
+      }
+    }
   }
 
   // Turn indicator
@@ -1854,6 +1930,9 @@ socket.on('game:roundStart', (payload) => {
   pubScene.clearPile();
   pubScene.clearRevealedDice();
   peekingDice = false;
+  if (gameMode !== GAME_MODES.DICE) {
+    sound.playCardDealRiffle(5);
+  }
   el.btnPeekDice.textContent = 'Sbircia Bicchiere';
   selectedCardIds = [];
 

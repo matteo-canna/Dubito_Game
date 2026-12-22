@@ -932,6 +932,7 @@ export class CharacterAvatar {
     // Action timers
     this.cardThrowAnim = 0;
     this.accuseAnim = 0;
+    this.suspicionAnim = 0;
     this.emoteAnim = null;
     this.rouletteAnim = null;
     this.poisonAnim = null;
@@ -1467,6 +1468,7 @@ export class CharacterAvatar {
   resetActions() {
     this.cardThrowAnim = 0;
     this.accuseAnim = 0;
+    this.suspicionAnim = 0;
     this.emoteAnim = null;
     this.rouletteAnim = null;
     this.poisonAnim = null;
@@ -1481,6 +1483,11 @@ export class CharacterAvatar {
 
   triggerAccuse() {
     this.accuseAnim = 1.0;
+  }
+
+  triggerSuspiciousGlance() {
+    if (!this.alive || this.rouletteAnim || this.poisonAnim) return;
+    this.suspicionAnim = 1.25;
   }
 
   triggerEmote(type) {
@@ -1819,6 +1826,14 @@ export class CharacterAvatar {
     if (this.recoilImpulse > 0) {
       this.recoilImpulse = Math.max(0, this.recoilImpulse - safeDt * 3.2);
       targetHeadRoll -= this.recoilImpulse * 0.14;
+    }
+
+    if (this.suspicionAnim > 0) {
+      this.suspicionAnim = Math.max(0, this.suspicionAnim - safeDt);
+      const sq = Math.sin((this.suspicionAnim / 1.25) * Math.PI);
+      targetHeadPitch += sq * 0.22;
+      targetHeadRoll += sq * (this.idlePhase > 3.14 ? 0.10 : -0.10);
+      targetLid = Math.max(targetLid, -0.24 * sq - 0.18); // Narrow eyes suspiciously at the played pile!
     }
 
     // 7. NATURAL ASYMMETRIC BLINKING (fast close, smooth open, occasional double-blink!)
