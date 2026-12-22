@@ -577,7 +577,7 @@ def build_anatomical_torso(style, cloth_mat, fur_mat, trim_mat, metal_mat, accen
         ], "ChestFur", trim_mat, voxel_size=0.011, smooth_iters=6, decimate_ratio=0.24)
         extras.append(chest_fur)
 
-        # Gothic black velvet choker around neck
+        # Gothic black velvet choker + small crimson gem clasp around neck
         bpy.ops.mesh.primitive_torus_add(
             major_segments=20, minor_segments=7,
             major_radius=0.064, minor_radius=0.011, location=(0, -0.008, 0.64)
@@ -585,6 +585,10 @@ def build_anatomical_torso(style, cloth_mat, fur_mat, trim_mat, metal_mat, accen
         choker = bpy.context.active_object
         choker.data.materials.append(cloth_mat)
         extras.append(choker)
+
+        gem = add_ellipsoid((0, -0.072, 0.64), (0.011, 0.008, 0.014), segs=10)
+        gem.data.materials.append(accent_mat)
+        extras.append(gem)
 
         # Iconic silver cross necklace clearly in front of the chest (no clipping!)
         c_v = add_box((0, -0.152, 0.525), (0.014, 0.010, 0.078), subsurf=0)
@@ -619,7 +623,7 @@ def build_anatomical_torso(style, cloth_mat, fur_mat, trim_mat, metal_mat, accen
         ], "ButcherApron", accent_mat, voxel_size=0.013, smooth_iters=6, decimate_ratio=0.22)
         extras.append(apron_front)
 
-        # Apron straps looping over shoulders & neck
+        # Apron straps looping over shoulders & neck + metallic apron chest pocket buckles!
         for side in (-1, 1):
             strap = add_tube_curve([
                 (side * 0.11, -0.215, 0.48, 0.016),
@@ -628,6 +632,14 @@ def build_anatomical_torso(style, cloth_mat, fur_mat, trim_mat, metal_mat, accen
                 (side * 0.11, 0.12, 0.58, 0.016),
             ], f"ApronStrap_{side}", trim_mat, res_u=8, bevel_res=4)
             extras.append(strap)
+
+            bkl = add_box((side * 0.11, -0.228, 0.48), (0.026, 0.012, 0.026), subsurf=0)
+            bkl.data.materials.append(metal_mat)
+            extras.append(bkl)
+
+        pocket = add_box((0, -0.242, 0.28), (0.14, 0.022, 0.11), subsurf=1)
+        pocket.data.materials.append(trim_mat)
+        extras.append(pocket)
 
         # Heavy dark belt cinching the butcher apron at waist
         bpy.ops.mesh.primitive_torus_add(
@@ -674,6 +686,11 @@ def build_anatomical_torso(style, cloth_mat, fur_mat, trim_mat, metal_mat, accen
                 (side * 0.11, 0.195, 0.10, 0.018),
             ], f"Suspender_{side}", trim_mat, res_u=12, bevel_res=4)
             extras.append(susp)
+
+            # Brass suspender clip clasps on chest
+            clasp = add_box((side * 0.146, -0.248, 0.36), (0.030, 0.014, 0.032), subsurf=0)
+            clasp.data.materials.append(metal_mat)
+            extras.append(clasp)
 
         # Heavy leather belt + gleaming brass buckle
         bpy.ops.mesh.primitive_torus_add(
@@ -825,10 +842,12 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
             inner_ear.data.materials.append(snout_mat)
             extras.append(inner_ear)
 
-        # Sleek dark gothic hair bang swept across forehead
+        # Sleek dark gothic hair bang + side locks framing Foxy's face!
         fringe = voxel_sculpt_fuse([
             add_ellipsoid((-0.045, -0.082, 0.115), (0.092, 0.062, 0.044), rot=(0.3, 0.25, -0.35)),
             add_ellipsoid((0.055, -0.06, 0.122), (0.082, 0.072, 0.040), rot=(0.2, -0.2, 0.25)),
+            add_ellipsoid((-0.115, -0.03, 0.055), (0.032, 0.045, 0.085), rot=(0.15, 0.22, 0)),
+            add_ellipsoid((0.115, -0.03, 0.055), (0.032, 0.045, 0.085), rot=(0.15, -0.22, 0)),
         ], "GothFringe", hair_mat, voxel_size=0.010, smooth_iters=5, decimate_ratio=0.25)
         extras.append(fringe)
 
@@ -942,7 +961,14 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
         ring.data.materials.append(brass_mat)
         extras.append(ring)
 
-        # Massive 100% CONTINUOUS sweeping water buffalo horns via NURBS curve (ZERO floating tips!)
+        # Shaggy dark brow fur tuft between Toar's horns
+        tuft = voxel_sculpt_fuse([
+            add_ellipsoid((0, -0.06, 0.155), (0.115, 0.068, 0.048)),
+            add_ellipsoid((0, -0.09, 0.135), (0.085, 0.055, 0.035)),
+        ], "BullTuft", hair_mat, voxel_size=0.010, smooth_iters=5, decimate_ratio=0.28)
+        extras.append(tuft)
+
+        # Massive 100% CONTINUOUS sweeping water buffalo horns via NURBS curve + dark base rings!
         for side in (-1, 1):
             horn = add_tube_curve([
                 (side * 0.095, 0.02, 0.118, 0.056),
@@ -952,6 +978,16 @@ def build_sculpted_head_and_jaw(style, fur_mat, snout_mat, dark_mat, horn_mat, b
                 (side * 0.295, -0.145, 0.365, 0.004),
             ], f"BuffaloHorn_{side}", horn_mat, res_u=12, bevel_res=6, fill_caps=True)
             extras.append(horn)
+
+            for r_off in (0.14, 0.185):
+                bpy.ops.mesh.primitive_torus_add(
+                    major_segments=14, minor_segments=6,
+                    major_radius=0.052 if r_off < 0.16 else 0.048, minor_radius=0.008,
+                    location=(side * r_off, 0.015, 0.123), rotation=(0, math.pi / 2, 0)
+                )
+                hring = bpy.context.active_object
+                hring.data.materials.append(hair_mat)
+                extras.append(hring)
 
         head_final = join_objects(extras, "HeadMesh", origin=(0, 0, 0))
 
@@ -1002,7 +1038,7 @@ def build_sculpted_arms(style, sleeve_mat, arm_fur_mat, glove_mat, tattoo_mat):
 
         parts = [upper_curve, fore_curve, *hand_parts]
 
-        # Scubby's iconic dark tattoo bands around his bare forearms!
+        # Scubby's iconic dark tattoo bands around his bare forearms & Toar's studded leather wristband!
         if style == "scubby":
             for ty in (-0.23, -0.29):
                 bpy.ops.mesh.primitive_torus_add(
@@ -1013,6 +1049,15 @@ def build_sculpted_arms(style, sleeve_mat, arm_fur_mat, glove_mat, tattoo_mat):
                 band = bpy.context.active_object
                 band.data.materials.append(tattoo_mat)
                 parts.append(band)
+        elif style == "toar":
+            bpy.ops.mesh.primitive_torus_add(
+                major_segments=14, minor_segments=6,
+                major_radius=0.040 * thick, minor_radius=0.011,
+                location=(-side * 0.016, -0.355, -0.234), rotation=(math.pi / 2, 0, side * 0.14)
+            )
+            cuff = bpy.context.active_object
+            cuff.data.materials.append(tattoo_mat)
+            parts.append(cuff)
 
         arm = join_objects(parts, name, origin=(0, 0, 0))
         arms.append(arm)

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Liar's Bar — 3D Multiplayer Demo</title>
+  <title>Dubito! — Tavolo Clandestino 3D</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
@@ -19,12 +19,36 @@
 
   <!-- START / LOBBY OVERLAY -->
   <div id="lobby-overlay" class="overlay visible">
-    <div class="lobby-card">
-      <div class="brand">
-        <div class="brand-badge">3D MULTIPLAYER • LIAR'S DECK &amp; DICE</div>
-        <h1>LIAR'S <span>BAR</span></h1>
-        <p class="subtitle">Bluffa con carte o dadi, guarda negli occhi i tuoi amici e sopravvivi.</p>
+    <!-- Top floating quick bar in pre-match screen -->
+    <div class="prematch-topbar">
+      <div class="club-pill">
+        <span class="club-dot"></span>
+        <span>SPEAKEASY SOTTERRANEO • 1924</span>
       </div>
+      <button id="btn-lobby-settings" class="noir-tool-btn" title="Apri Impostazioni (ESC)">
+        <span class="tool-ico">⚙️</span>
+        <span>Impostazioni</span>
+      </button>
+    </div>
+
+    <!-- Animated "Dubito!" marquee sign at the top of the pre-match screen -->
+    <header class="dubito-hero" aria-label="Dubito!">
+      <div class="hero-ornament">
+        <span class="orn-line"></span>
+        <span class="orn-suits">♠ &nbsp; ♦ &nbsp; ♣ &nbsp; ♥</span>
+        <span class="orn-line"></span>
+      </div>
+      <h1 class="dubito-title">
+        <span class="lit" style="--i:0">D</span><span class="lit" style="--i:1">u</span><span class="lit" style="--i:2">b</span><span class="lit" style="--i:3">i</span><span class="lit" style="--i:4">t</span><span class="lit" style="--i:5">o</span><span class="lit excl" style="--i:6">!</span>
+      </h1>
+      <p class="hero-tagline">Bluffa a sangue freddo, guarda negli occhi i tuoi rivali… e sopravvivi al tavolo.</p>
+    </header>
+
+    <div class="lobby-card">
+      <div class="card-corner tl"></div>
+      <div class="card-corner tr"></div>
+      <div class="card-corner bl"></div>
+      <div class="card-corner br"></div>
 
       <!-- View 1: Entry (Create or Join) -->
       <div id="entry-panel">
@@ -41,37 +65,52 @@
         </div>
 
         <div id="entry-standard-wrap">
-          <div class="field-group">
-            <label for="player-name-input">IL TUO NOME AL TAVOLO</label>
-            <input id="player-name-input" type="text" maxlength="18" placeholder="Es. Matteo" autocomplete="off" />
-          </div>
+          <div class="entry-top-grid">
+            <div class="field-group">
+              <label for="player-name-input">IL TUO NOME AL TAVOLO</label>
+              <input id="player-name-input" type="text" maxlength="18" placeholder="Es. Matteo" autocomplete="off" />
+            </div>
 
-          <div class="mode-picker-row">
-            <button id="btn-entry-mode-deck" class="mode-pill active">🃏 Liar's Deck (Carte &amp; Revolver)</button>
-            <button id="btn-entry-mode-dice" class="mode-pill">🎲 Liar's Dice (Dadi &amp; Veleno)</button>
+            <div class="field-group">
+              <label>MODALITÀ DI GIOCO</label>
+              <div class="mode-picker-row">
+                <button id="btn-entry-mode-deck" class="mode-pill active">
+                  <span class="mode-ico">🃏</span>
+                  <span class="mode-meta"><strong>Carte &amp; Revolver</strong><small>Bluff &amp; Roulette Russa</small></span>
+                </button>
+                <button id="btn-entry-mode-dice" class="mode-pill">
+                  <span class="mode-ico">🎲</span>
+                  <span class="mode-meta"><strong>Dadi &amp; Veleno</strong><small>Rilanci, Jolly ★1 &amp; Fiale</small></span>
+                </button>
+              </div>
+            </div>
           </div>
 
           <div class="entry-actions">
-            <div class="action-box">
-              <h3>Crea Tavolo Multiplayer</h3>
+            <div class="action-box featured-box">
+              <div class="box-kicker">MULTIPLAYER AMICI</div>
+              <h3>Apri un Tavolo Privato</h3>
               <label id="entry-devil-wrap" class="toggle-row">
                 <input id="create-devil-toggle" type="checkbox" />
-                <span>Attiva <strong>Devil's Deck</strong> (Carta del Diavolo)</span>
+                <span>Includi <strong>Carta del Diavolo</strong> (trappola letale)</span>
               </label>
               <p id="entry-dice-note" class="box-desc hidden">5 dadi a testa, l'<strong>1 ★</strong> è jolly, 2 fiale di veleno = eliminato!</p>
               <button id="btn-create-room" class="btn btn-primary">CREA STANZA AMICI</button>
             </div>
 
             <div class="action-box solo-box">
-              <h3>Giocatore Singolo (Bot IA)</h3>
-              <p class="box-desc">Sfida subito 3 Bot intelligenti in locale al tavolo.</p>
+              <div class="box-kicker kicker-red">PARTITA RAPIDA</div>
+              <h3>Sfida 3 Bot IA</h3>
+              <p class="box-desc">Siediti subito al tavolo clandestino contro 3 avversari furbi in locale.</p>
               <button id="btn-play-solo" class="btn btn-danger">GIOCA VS 3 BOT</button>
             </div>
 
             <div class="action-box">
-              <h3>Unisciti a un Amico</h3>
+              <div class="box-kicker">UNISCITI</div>
+              <h3>Entra con Codice</h3>
+              <p class="box-desc">Inserisci il codice di 4 lettere ricevuto da un amico.</p>
               <div class="join-row">
-                <input id="room-code-input" type="text" maxlength="4" placeholder="CODICE" autocomplete="off" />
+                <input id="room-code-input" type="text" maxlength="4" placeholder="ABCD" autocomplete="off" />
                 <button id="btn-join-room" class="btn btn-secondary">ENTRA</button>
               </div>
             </div>
@@ -115,15 +154,15 @@
             <div class="section-head">
               <span>GIOCATORI SEDUTI</span>
               <div class="bot-controls-wrap">
-                <button id="btn-lobby-mode-toggle" class="btn-chip hidden">Modalità: 🃏 Deck</button>
-                <span id="lobby-mode-badge" class="badge-host hidden">🃏 DECK</span>
+                <button id="btn-lobby-mode-toggle" class="btn-chip hidden">Modalità: 🃏 Carte</button>
+                <span id="lobby-mode-badge" class="badge-host hidden">🃏 CARTE</span>
                 <button id="btn-add-bot" class="btn-chip hidden">+ Aggiungi Bot</button>
                 <button id="btn-remove-bot" class="btn-chip hidden">− Rimuovi Bot</button>
                 <label id="lobby-devil-wrap" class="toggle-row compact hidden">
                   <input id="lobby-devil-toggle" type="checkbox" />
-                  <span>Devil's Deck</span>
+                  <span>Carta del Diavolo</span>
                 </label>
-                <span id="lobby-devil-badge" class="badge-devil hidden">DEVIL'S DECK ATTIVO</span>
+                <span id="lobby-devil-badge" class="badge-devil hidden">DIAVOLO ATTIVO</span>
               </div>
             </div>
             <div id="lobby-players" class="lobby-players"></div>
@@ -179,37 +218,47 @@
     </div>
   </div>
 
-  <!-- IN-GAME HUD -->
+  <!-- IN-GAME HUD (Custom Noir Speakeasy Style) -->
   <div id="game-hud" class="hidden">
     <!-- Top Bar -->
     <div class="hud-top">
-      <div class="hud-pill room-pill">
-        <span class="muted">STANZA</span>
-        <strong id="hud-room-code">----</strong>
-        <span class="sep">•</span>
-        <span id="hud-round">ROUND 1</span>
+      <div class="hud-brand-cluster">
+        <div class="hud-club-tag">
+          <span class="hud-brand-mark">DUBITO!</span>
+          <span class="hud-divider"></span>
+          <span class="hud-room-meta">
+            <span class="muted">TAVOLO</span>
+            <strong id="hud-room-code">----</strong>
+          </span>
+          <span class="hud-divider"></span>
+          <span id="hud-round" class="hud-round-chip">ROUND 1</span>
+        </div>
       </div>
 
       <div id="table-card-banner" class="table-card-banner">
-        <span class="table-label">TAVOLO ATTUALE</span>
+        <div class="plaque-rivet left"></div>
+        <div class="plaque-rivet right"></div>
+        <span class="table-label">♦ TAVOLO IN CORSO ♦</span>
         <strong id="hud-table-card">TAVOLO DEI RE</strong>
         <span id="hud-devil-pill" class="devil-mini hidden">Ψ DIAVOLO IN GIOCO</span>
       </div>
 
       <div class="hud-controls">
-        <button id="btn-hud-qr" class="icon-btn" title="Mostra QR Code Invito">📱 QR</button>
         <button id="btn-fps-badge" class="icon-btn fps-badge" title="Mostra/Nascondi FPS (F)">60 FPS</button>
-        <button id="btn-quality-toggle" class="icon-btn" title="Cambia qualità grafica (60 FPS / Alta Bloom / Turbo)">✨ 60 FPS</button>
-        <button id="btn-mic-toggle" class="icon-btn" title="Attiva/Disattiva Microfono (V)">🎙️ <span id="mic-status-text">Voce OFF</span></button>
-        <button id="btn-music-toggle" class="icon-btn music-on" title="Attiva/Disattiva Musica Jazz Noir (M)">🎵</button>
-        <button id="btn-sfx-toggle" class="icon-btn" title="Attiva/Disattiva Effetti Sonori">🔊</button>
+        <button id="btn-hud-qr" class="icon-btn" title="Mostra QR Code Invito">📱 QR</button>
+        <button id="btn-mic-toggle" class="icon-btn" title="Attiva/Disattiva Microfono (V)">🎙️ <span id="mic-status-text">OFF</span></button>
         <button id="btn-chat-toggle" class="icon-btn" title="Apri Chat del Tavolo">💬</button>
+        <button id="btn-hud-settings" class="icon-btn icon-btn-gold" title="Impostazioni (ESC)">⚙️ <span>Impostazioni</span></button>
+        <button id="btn-quality-toggle" class="icon-btn hidden" title="Cambia qualità grafica">✨ 60 FPS</button>
+        <button id="btn-music-toggle" class="icon-btn music-on hidden" title="Musica Jazz Noir (M)">🎵</button>
+        <button id="btn-sfx-toggle" class="icon-btn hidden" title="Effetti Sonori">🔊</button>
         <button id="btn-hud-leave" class="icon-btn danger-ghost" title="Esci dal tavolo">✕</button>
       </div>
     </div>
 
     <!-- Turn & Last Play Status -->
     <div id="turn-indicator" class="turn-indicator">
+      <span class="turn-gem"></span>
       <span id="turn-text">In attesa…</span>
       <span id="last-play-text" class="last-play-sub"></span>
     </div>
@@ -220,13 +269,13 @@
       <div id="center-banner-sub" class="banner-sub"></div>
     </div>
 
-    <!-- Roster sidebar (compact) -->
+    <!-- Roster sidebar (bespoke noir player plaques) -->
     <div id="hud-roster" class="hud-roster"></div>
 
     <!-- Quick Chat Drawer -->
     <div id="chat-drawer" class="chat-drawer hidden">
       <div class="chat-header">
-        <span>CHAT DEL TAVOLO</span>
+        <span>♦ CHAT DEL TAVOLO</span>
         <button id="btn-chat-close" class="btn-chip">✕</button>
       </div>
       <div id="chat-messages" class="chat-messages"></div>
@@ -234,7 +283,7 @@
         <button class="taunt-btn" data-text="Giuro che sono tutte vere.">Giuro!</button>
         <button class="taunt-btn" data-text="Stai bluffando alla grande…">Bluffi!</button>
         <button class="taunt-btn" data-text="Guarda che ti conviene non chiamare.">Attento…</button>
-        <button class="taunt-btn" data-text="Tira quel grilletto!">Grilletto!</button>
+        <button class="taunt-btn" data-text="Dubito! Scopri quelle carte!">Dubito!</button>
       </div>
       <form id="chat-form" class="chat-form">
         <input id="chat-input" type="text" maxlength="140" placeholder="Scrivi un bluff…" autocomplete="off" />
@@ -247,6 +296,7 @@
 
     <!-- 3D Emote Strip (bottom-left) -->
     <div id="emote-bar" class="emote-bar">
+      <div class="emote-title">EMOTE</div>
       <button class="emote-btn" data-emote="SLAM" title="Sbatti pugno (1)">✊ <span>1</span></button>
       <button class="emote-btn" data-emote="POINT" title="Indica sospettoso (2)">🫵 <span>2</span></button>
       <button class="emote-btn" data-emote="LAUGH" title="Risata beffarda (3)">😈 <span>3</span></button>
@@ -255,23 +305,23 @@
 
     <!-- Bottom Action Bar -->
     <div class="hud-bottom">
-      <!-- Liar's Deck Controls -->
+      <!-- Deck Mode Controls -->
       <div id="deck-controls-wrap" class="mode-controls-wrap">
         <div id="hud-hand-tray" class="hud-hand-tray"></div>
         <div id="action-hint" class="action-hint">Clicca sulle tue carte (in 3D o qui sotto) per selezionarle (1–3)</div>
         <div id="action-buttons" class="action-buttons">
           <button id="btn-play-cards" class="btn btn-primary" disabled>GIOCA CARTE (0)</button>
-          <button id="btn-call-liar" class="btn btn-danger" disabled>CHIAMA LIAR!</button>
+          <button id="btn-call-liar" class="btn btn-danger" disabled>CHIAMA DUBITO!</button>
         </div>
       </div>
 
-      <!-- Liar's Dice Controls -->
+      <!-- Dice Mode Controls -->
       <div id="dice-controls-wrap" class="mode-controls-wrap hidden">
         <div class="dice-top-row">
           <div id="hud-dice-tray" class="hud-dice-tray"></div>
           <button id="btn-peek-dice" class="btn-chip btn-chip-gold">👀 Sbircia Bicchiere</button>
         </div>
-        <div id="dice-action-hint" class="action-hint">Scegli quantità e faccia per rilanciare, oppure chiama LIAR / SPOT ON!</div>
+        <div id="dice-action-hint" class="action-hint">Scegli quantità e faccia per rilanciare, oppure chiama DUBITO o ESATTO!</div>
         <div class="dice-bid-bar">
           <div class="bid-stepper">
             <button id="btn-qty-minus" class="step-btn">−</button>
@@ -290,19 +340,149 @@
         </div>
         <div class="action-buttons dice-buttons">
           <button id="btn-place-bid" class="btn btn-primary" disabled>RILANCIA (2 × 4)</button>
-          <button id="btn-dice-liar" class="btn btn-danger" disabled>CHIAMA LIAR!</button>
-          <button id="btn-dice-spoton" class="btn btn-spoton" disabled>🎯 SPOT ON!</button>
+          <button id="btn-dice-liar" class="btn btn-danger" disabled>CHIAMA DUBITO!</button>
+          <button id="btn-dice-spoton" class="btn btn-spoton" disabled>🎯 ESATTO!</button>
         </div>
       </div>
 
       <div class="controls-legend">
-        <span>Mouse: guarda intorno</span>
+        <span>Mouse / Tasto Dx: guarda intorno</span>
         <span>•</span>
-        <span>Tasto Destro: gira testa</span>
+        <span>1–4: Emote 3D</span>
         <span>•</span>
-        <span>1-4: Emote 3D</span>
+        <span>V: Voce</span>
         <span>•</span>
-        <span>V: Mic • M: Jazz</span>
+        <span>ESC: Impostazioni</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- BESPOKE SPEAKEASY SETTINGS MODAL (accessible from pre-match & in-game) -->
+  <div id="settings-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="settings-card">
+      <div class="card-corner tl"></div>
+      <div class="card-corner tr"></div>
+      <div class="card-corner bl"></div>
+      <div class="card-corner br"></div>
+
+      <div class="settings-header">
+        <div>
+          <span class="label-small">♦ CONFIGURAZIONE DEL CLUB ♦</span>
+          <h2 id="settings-title">Impostazioni</h2>
+        </div>
+        <button id="btn-settings-close" class="icon-btn" title="Chiudi (ESC)">✕</button>
+      </div>
+
+      <div class="settings-tabs" role="tablist">
+        <button class="settings-tab active" data-stab="graphics" role="tab">🎨 Grafica</button>
+        <button class="settings-tab" data-stab="audio" role="tab">🔊 Audio</button>
+        <button class="settings-tab" data-stab="controls" role="tab">⌨️ Comandi</button>
+      </div>
+
+      <!-- Tab: Graphics -->
+      <div class="settings-pane" data-spane="graphics">
+        <div class="setting-block">
+          <div class="setting-head">
+            <label>QUALITÀ GRAFICA &amp; PRESTAZIONI</label>
+            <span id="settings-quality-hint" class="setting-val">60 FPS (Noir)</span>
+          </div>
+          <div class="quality-cards">
+            <button class="quality-opt active" data-quality="balanced">
+              <strong>60 FPS Noir</strong>
+              <small>Consigliata • Grading cinema + massima fluidità</small>
+            </button>
+            <button class="quality-opt" data-quality="high">
+              <strong>Cinema + Bloom</strong>
+              <small>Luci neon potenziate + risoluzione alta</small>
+            </button>
+            <button class="quality-opt" data-quality="turbo">
+              <strong>Turbo FPS</strong>
+              <small>Zero post-processing • massima reattività</small>
+            </button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <strong>Contatore FPS in schermo</strong>
+            <small>Mostra gli FPS in tempo reale nella barra in alto (tasto F)</small>
+          </div>
+          <label class="noir-switch">
+            <input id="set-show-fps" type="checkbox" checked />
+            <span class="noir-slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-head">
+            <label for="set-sensitivity">SENSIBILITÀ VISUALE</label>
+            <span id="set-sensitivity-val" class="setting-val">1.0×</span>
+          </div>
+          <input id="set-sensitivity" class="noir-range" type="range" min="0.4" max="2.0" step="0.1" value="1.0" />
+        </div>
+      </div>
+
+      <!-- Tab: Audio -->
+      <div class="settings-pane hidden" data-spane="audio">
+        <div class="setting-row">
+          <div>
+            <strong>Effetti Sonori (SFX)</strong>
+            <small>Carte, tamburo del revolver, bicchieri, colpi sul tavolo</small>
+          </div>
+          <label class="noir-switch">
+            <input id="set-sfx-enabled" type="checkbox" checked />
+            <span class="noir-slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-head">
+            <label for="set-sfx-vol">VOLUME EFFETTI</label>
+            <span id="set-sfx-vol-val" class="setting-val">85%</span>
+          </div>
+          <input id="set-sfx-vol" class="noir-range" type="range" min="0" max="100" step="5" value="85" />
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <strong>Musica Lounge Jazz Noir</strong>
+            <small>Sottofondo jazz fumoso dal vivo del locale (tasto M)</small>
+          </div>
+          <label class="noir-switch">
+            <input id="set-music-enabled" type="checkbox" checked />
+            <span class="noir-slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-block">
+          <div class="setting-head">
+            <label for="set-music-vol">VOLUME MUSICA</label>
+            <span id="set-music-vol-val" class="setting-val">70%</span>
+          </div>
+          <input id="set-music-vol" class="noir-range" type="range" min="0" max="100" step="5" value="70" />
+        </div>
+      </div>
+
+      <!-- Tab: Controls -->
+      <div class="settings-pane hidden" data-spane="controls">
+        <div class="controls-grid">
+          <div class="ctrl-item"><kbd>Mouse</kbd><span>Guardati intorno / seleziona carte 3D</span></div>
+          <div class="ctrl-item"><kbd>Tasto Dx</kbd><span>Ruota liberamente la testa al tavolo</span></div>
+          <div class="ctrl-item"><kbd>Doppio Click</kbd><span>Ricentra lo sguardo davanti a te</span></div>
+          <div class="ctrl-item"><kbd>Invio</kbd><span>Gioca carte selezionate / Conferma rilancio</span></div>
+          <div class="ctrl-item"><kbd>Spazio / L</kbd><span>Chiama «Dubito!»</span></div>
+          <div class="ctrl-item"><kbd>1 – 4</kbd><span>Emote 3D (Pugno, Indica, Risata, Panico)</span></div>
+          <div class="ctrl-item"><kbd>V</kbd><span>Attiva/Disattiva Voce 3D spaziale</span></div>
+          <div class="ctrl-item"><kbd>M / F / ESC</kbd><span>Musica / Contatore FPS / Impostazioni</span></div>
+        </div>
+      </div>
+
+      <div class="settings-footer">
+        <button id="btn-settings-reset" class="btn btn-ghost">Ripristina Predefiniti</button>
+        <div class="settings-footer-right">
+          <button id="btn-settings-leave" class="btn btn-danger hidden">Abbandona Tavolo</button>
+          <button id="btn-settings-done" class="btn btn-primary">SALVA &amp; CHIUDI</button>
+        </div>
       </div>
     </div>
   </div>

@@ -290,22 +290,41 @@ export function createFeltMaps() {
   ctx.fillStyle = burn;
   ctx.fillRect(306, 200, 24, 24);
 
-  // Ornate faded gold betting rings
-  ctx.strokeStyle = 'rgba(218, 168, 92, 0.34)';
+  // Ornate faded gold betting rings + subtle vintage "DUBITO!" center crest
+  ctx.strokeStyle = 'rgba(218, 168, 92, 0.38)';
   ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.arc(256, 256, 178, 0, Math.PI * 2);
+  ctx.arc(256, 256, 186, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(218, 168, 92, 0.22)';
+  ctx.strokeStyle = 'rgba(218, 168, 92, 0.24)';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(256, 256, 170, 0, Math.PI * 2);
+  ctx.arc(256, 256, 176, 0, Math.PI * 2);
   ctx.stroke();
 
+  // Art Deco corner tick marks on outer ring
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(256 + Math.cos(a) * 170, 256 + Math.sin(a) * 170);
+    ctx.lineTo(256 + Math.cos(a) * 192, 256 + Math.sin(a) * 192);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = 'rgba(218, 168, 92, 0.28)';
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.arc(256, 256, 82, 0, Math.PI * 2);
+  ctx.arc(256, 256, 86, 0, Math.PI * 2);
   ctx.stroke();
+
+  ctx.fillStyle = 'rgba(224, 178, 102, 0.16)';
+  ctx.font = 'bold 34px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('DUBITO!', 256, 252);
+  ctx.font = 'bold 14px Georgia, serif';
+  ctx.fillText('♠  ♦  ♣  ♥', 256, 282);
 
   const map = new THREE.CanvasTexture(albedoCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -439,10 +458,10 @@ export function createContactShadowTexture() {
 export function createNoirPosterTexture(variant = 0) {
   const { canvas, ctx } = makeCanvas(384, 512);
   const themes = [
-    { bg: '#261a12', accent: '#d97706', title: 'OLD BOURBON', sub: 'DISTILLED 1924', icon: '🥃' },
-    { bg: '#241214', accent: '#dc2626', title: 'NO CHEATING', sub: 'HOUSE RULES', icon: '☠' },
-    { bg: '#161b24', accent: '#e0a958', title: 'LAST CALL', sub: 'MIDNIGHT BLUES', icon: '♠' },
-    { bg: '#1f1610', accent: '#b45309', title: "DEVIL'S DECK", sub: 'TRUST NO ONE', icon: 'Ψ' }
+    { bg: '#261a12', accent: '#d97706', title: 'OLD BOURBON', sub: 'DISTILLERIA 1924', icon: '🥃' },
+    { bg: '#241214', accent: '#dc2626', title: 'DUBITO!', sub: 'NON FIDARTI DI NESSUNO', icon: '☠' },
+    { bg: '#161b24', accent: '#e0a958', title: 'ULTIMO GIRO', sub: 'JAZZ CLUB SOTTERRANEO', icon: '♠' },
+    { bg: '#1f1610', accent: '#b45309', title: 'CARTA DIAVOLO', sub: 'TRAPPOLA MORTALE', icon: 'Ψ' }
   ];
   const th = themes[variant % themes.length];
 
@@ -843,5 +862,145 @@ export function getCharacterPaintedTexture(characterId) {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   charTexCache.set(characterId, tex);
+  return tex;
+}
+
+// Ornate Worn Speakeasy Persian Rug under the main table (0.0ms runtime cost, huge warmth!)
+export function createRugTexture() {
+  const { canvas, ctx } = makeCanvas(512, 512);
+  ctx.fillStyle = '#321010';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Outer ornate borders
+  const borders = [
+    [12, '#7c5324', 10],
+    [28, '#1a1210', 18],
+    [46, '#b07b38', 5],
+    [62, '#4a1515', 14],
+    [82, '#c8964b', 4]
+  ];
+  for (const [inset, col, lw] of borders) {
+    ctx.strokeStyle = col;
+    ctx.lineWidth = lw;
+    ctx.strokeRect(inset, inset, 512 - inset * 2, 512 - inset * 2);
+  }
+
+  // Geometric diamond motifs along border
+  ctx.fillStyle = 'rgba(214, 165, 92, 0.55)';
+  for (let i = 36; i <= 476; i += 32) {
+    for (const [x, y] of [[i, 28], [i, 484], [28, i], [484, i]]) {
+      ctx.beginPath();
+      ctx.moveTo(x, y - 6);
+      ctx.lineTo(x + 6, y);
+      ctx.lineTo(x, y + 6);
+      ctx.lineTo(x - 6, y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  // Center medallion
+  const med = ctx.createRadialGradient(256, 256, 18, 256, 256, 155);
+  med.addColorStop(0, '#4f1818');
+  med.addColorStop(0.65, '#2b0f10');
+  med.addColorStop(1, '#321010');
+  ctx.fillStyle = med;
+  ctx.beginPath();
+  ctx.arc(256, 256, 148, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(208, 158, 86, 0.55)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(256, 256, 134, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(208, 158, 86, 0.25)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(256 + Math.cos(a) * 35, 256 + Math.sin(a) * 35);
+    ctx.lineTo(256 + Math.cos(a) * 130, 256 + Math.sin(a) * 130);
+    ctx.stroke();
+  }
+
+  // Subtle dust/wear grain
+  addParchmentNoise(ctx, 512, 512, 0.14);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+// Vintage Chalkboard Bar Menu & House Rules
+export function createChalkboardTexture() {
+  const { canvas, ctx } = makeCanvas(512, 384);
+  ctx.fillStyle = '#121514';
+  ctx.fillRect(0, 0, 512, 384);
+
+  // Subtle chalk dust smudge
+  for (let i = 0; i < 24; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 384;
+    const g = ctx.createRadialGradient(x, y, 4, x, y, 48);
+    g.addColorStop(0, 'rgba(220,230,225,0.045)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - 48, y - 48, 96, 96);
+  }
+
+  ctx.strokeStyle = 'rgba(235, 226, 204, 0.45)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(16, 16, 480, 352);
+
+  ctx.fillStyle = '#f2d388';
+  ctx.font = 'bold 34px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('— REGOLE DI DUBITO! —', 256, 62);
+
+  ctx.fillStyle = '#e6e2d8';
+  ctx.font = '22px Georgia, serif';
+  ctx.textAlign = 'left';
+  const lines = [
+    '• BOURBON RISERVA 1924 .......... 4$',
+    '• VELENO DELLA CASA ............. GRATIS',
+    '• 1) GIOCA DA 1 A 3 CARTE COPERTE',
+    '• 2) MENTI CON FACCIA DI BRONZO',
+    '• 3) SE CHIAMI "DUBITO!" E SBAGLI...',
+    '     ...TOCCA AL TUO REVOLVER.'
+  ];
+  lines.forEach((line, i) => {
+    ctx.fillStyle = i < 2 ? '#e8c488' : '#dcd8ce';
+    ctx.fillText(line, 38, 122 + i * 40);
+  });
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Fine procedural organic micro-bump map for character fur / wool cloth (clean, zero weird stripes!)
+let sharedOrganicBump = null;
+export function getOrganicMicroBumpMap() {
+  if (sharedOrganicBump) return sharedOrganicBump;
+  const size = 256;
+  const { canvas: hCanvas, ctx: hCtx } = makeCanvas(size, size);
+  hCtx.fillStyle = '#808080';
+  hCtx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 6000; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const v = 90 + Math.floor(Math.random() * 80);
+    hCtx.fillStyle = `rgb(${v},${v},${v})`;
+    hCtx.fillRect(x, y, 2, 4);
+  }
+  const tex = heightCanvasToNormalTexture(hCanvas, 1.35, 4);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 4);
+  sharedOrganicBump = tex;
   return tex;
 }

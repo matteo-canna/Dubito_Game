@@ -25,7 +25,7 @@ function createWindow(url) {
     height: 900,
     minWidth: 1024,
     minHeight: 680,
-    title: "Liar's Bar",
+    title: 'Dubito!',
     backgroundColor: '#0b0807',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 14, y: 14 },
@@ -52,15 +52,15 @@ function createWindow(url) {
 function setupAppMenu() {
   const template = [
     {
-      label: "Liar's Bar",
+      label: 'Dubito!',
       submenu: [
-        { role: 'about', label: "Informazioni su Liar's Bar" },
+        { role: 'about', label: 'Informazioni su Dubito!' },
         { type: 'separator' },
         { role: 'hide' },
         { role: 'hideOthers' },
         { role: 'unhide' },
         { type: 'separator' },
-        { role: 'quit', label: "Esci da Liar's Bar" }
+        { role: 'quit', label: 'Esci da Dubito!' }
       ]
     },
     {

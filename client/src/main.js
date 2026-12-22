@@ -97,6 +97,23 @@ const el = {
   hudDevilPill: document.getElementById('hud-devil-pill'),
   btnHudQr: document.getElementById('btn-hud-qr'),
   btnFpsBadge: document.getElementById('btn-fps-badge'),
+  btnLobbySettings: document.getElementById('btn-lobby-settings'),
+  btnHudSettings: document.getElementById('btn-hud-settings'),
+  settingsModal: document.getElementById('settings-modal'),
+  btnSettingsClose: document.getElementById('btn-settings-close'),
+  btnSettingsDone: document.getElementById('btn-settings-done'),
+  btnSettingsReset: document.getElementById('btn-settings-reset'),
+  btnSettingsLeave: document.getElementById('btn-settings-leave'),
+  settingsQualityHint: document.getElementById('settings-quality-hint'),
+  setShowFps: document.getElementById('set-show-fps'),
+  setSensitivity: document.getElementById('set-sensitivity'),
+  setSensitivityVal: document.getElementById('set-sensitivity-val'),
+  setSfxEnabled: document.getElementById('set-sfx-enabled'),
+  setSfxVol: document.getElementById('set-sfx-vol'),
+  setSfxVolVal: document.getElementById('set-sfx-vol-val'),
+  setMusicEnabled: document.getElementById('set-music-enabled'),
+  setMusicVol: document.getElementById('set-music-vol'),
+  setMusicVolVal: document.getElementById('set-music-vol-val'),
   qrModal: document.getElementById('qr-modal'),
   modalRoomCode: document.getElementById('modal-room-code'),
   modalQrCanvas: document.getElementById('modal-qr-canvas'),
@@ -156,6 +173,28 @@ const el = {
 const QUALITY_ORDER = ['balanced', 'high', 'turbo'];
 let qualityIdx = 0;
 
+const DEFAULT_SETTINGS = {
+  quality: 'balanced',
+  showFps: true,
+  sensitivity: 1.0,
+  sfxEnabled: true,
+  sfxVolume: 85,
+  musicEnabled: true,
+  musicVolume: 70
+};
+
+let userSettings = { ...DEFAULT_SETTINGS };
+try {
+  const raw = localStorage.getItem('dubito_settings_v1');
+  if (raw) userSettings = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+} catch {}
+
+function saveSettings() {
+  try {
+    localStorage.setItem('dubito_settings_v1', JSON.stringify(userSettings));
+  } catch {}
+}
+
 const pubScene = new PubScene(el.canvas, {
   onSelectionChange: (ids) => {
     selectedCardIds = ids;
@@ -174,16 +213,131 @@ const pubScene = new PubScene(el.canvas, {
   }
 });
 
+function applySettingsToEngine(persist = true) {
+  const qKey = QUALITY_PRESETS[userSettings.quality] ? userSettings.quality : 'balanced';
+  qualityIdx = Math.max(0, QUALITY_ORDER.indexOf(qKey));
+  pubScene.setQuality(qKey);
+  pubScene.setLookSensitivity(userSettings.sensitivity);
+
+  sound.setEnabled(userSettings.sfxEnabled);
+  sound.setSfxVolume((userSettings.sfxVolume || 0) / 100);
+  sound.setMusicEnabled(userSettings.musicEnabled);
+  sound.setMusicVolume((userSettings.musicVolume || 0) / 100);
+
+  // Sync HUD & Modal controls
+  el.btnQualityToggle.textContent = `✨ ${QUALITY_PRESETS[qKey].label}`;
+  el.btnFpsBadge.classList.toggle('hidden', !userSettings.showFps);
+  el.btnMusicToggle.classList.toggle('music-on', userSettings.musicEnabled);
+  el.btnMusicToggle.textContent = userSettings.musicEnabled ? '🎵' : '🔇🎵';
+  el.btnSfxToggle.textContent = userSettings.sfxEnabled ? '🔊' : '🔇';
+
+  if (el.settingsQualityHint) el.settingsQualityHint.textContent = QUALITY_PRESETS[qKey].label;
+  document.querySelectorAll('.quality-opt').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.quality === qKey);
+  });
+  if (el.setShowFps) el.setShowFps.checked = Boolean(userSettings.showFps);
+  if (el.setSensitivity) el.setSensitivity.value = String(userSettings.sensitivity);
+  if (el.setSensitivityVal) el.setSensitivityVal.textContent = `${Number(userSettings.sensitivity).toFixed(1)}×`;
+  if (el.setSfxEnabled) el.setSfxEnabled.checked = Boolean(userSettings.sfxEnabled);
+  if (el.setSfxVol) el.setSfxVol.value = String(userSettings.sfxVolume);
+  if (el.setSfxVolVal) el.setSfxVolVal.textContent = `${userSettings.sfxVolume}%`;
+  if (el.setMusicEnabled) el.setMusicEnabled.checked = Boolean(userSettings.musicEnabled);
+  if (el.setMusicVol) el.setMusicVol.value = String(userSettings.musicVolume);
+  if (el.setMusicVolVal) el.setMusicVolVal.textContent = `${userSettings.musicVolume}%`;
+
+  if (persist) saveSettings();
+}
+
+function openSettingsModal() {
+  applySettingsToEngine(false);
+  const inMatch = Boolean(currentState && currentState.phase !== GAME_PHASES.LOBBY);
+  el.btnSettingsLeave?.classList.toggle('hidden', !inMatch);
+  el.settingsModal.classList.remove('hidden');
+}
+
+function closeSettingsModal() {
+  el.settingsModal.classList.add('hidden');
+}
+
+el.btnLobbySettings?.addEventListener('click', openSettingsModal);
+el.btnHudSettings?.addEventListener('click', openSettingsModal);
+el.btnSettingsClose?.addEventListener('click', closeSettingsModal);
+el.btnSettingsDone?.addEventListener('click', closeSettingsModal);
+el.settingsModal?.addEventListener('click', (e) => {
+  if (e.target === el.settingsModal) closeSettingsModal();
+});
+
+document.querySelectorAll('.settings-tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    const target = tab.dataset.stab;
+    document.querySelectorAll('.settings-tab').forEach((t) => t.classList.toggle('active', t === tab));
+    document.querySelectorAll('.settings-pane').forEach((p) => p.classList.toggle('hidden', p.dataset.spane !== target));
+  });
+});
+
+document.querySelectorAll('.quality-opt').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    userSettings.quality = btn.dataset.quality;
+    applySettingsToEngine(true);
+    showToast(`Qualità grafica: ${QUALITY_PRESETS[userSettings.quality].label}`);
+  });
+});
+
+el.setShowFps?.addEventListener('change', () => {
+  userSettings.showFps = el.setShowFps.checked;
+  applySettingsToEngine(true);
+});
+
+el.setSensitivity?.addEventListener('input', () => {
+  userSettings.sensitivity = Number(el.setSensitivity.value);
+  applySettingsToEngine(true);
+});
+
+el.setSfxEnabled?.addEventListener('change', () => {
+  userSettings.sfxEnabled = el.setSfxEnabled.checked;
+  applySettingsToEngine(true);
+});
+
+el.setSfxVol?.addEventListener('input', () => {
+  userSettings.sfxVolume = Number(el.setSfxVol.value);
+  applySettingsToEngine(true);
+});
+
+el.setMusicEnabled?.addEventListener('change', () => {
+  sound.startAmbience();
+  userSettings.musicEnabled = el.setMusicEnabled.checked;
+  applySettingsToEngine(true);
+});
+
+el.setMusicVol?.addEventListener('input', () => {
+  sound.startAmbience();
+  userSettings.musicVolume = Number(el.setMusicVol.value);
+  applySettingsToEngine(true);
+});
+
+el.btnSettingsReset?.addEventListener('click', () => {
+  userSettings = { ...DEFAULT_SETTINGS };
+  applySettingsToEngine(true);
+  showToast('Impostazioni ripristinate ai valori predefiniti.');
+});
+
+el.btnSettingsLeave?.addEventListener('click', () => {
+  closeSettingsModal();
+  leaveRoom();
+});
+
+applySettingsToEngine(false);
+
 el.btnQualityToggle.addEventListener('click', () => {
   qualityIdx = (qualityIdx + 1) % QUALITY_ORDER.length;
-  const key = QUALITY_ORDER[qualityIdx];
-  pubScene.setQuality(key);
-  el.btnQualityToggle.textContent = `✨ ${QUALITY_PRESETS[key].label}`;
-  showToast(`Qualità grafica: ${QUALITY_PRESETS[key].label}`);
+  userSettings.quality = QUALITY_ORDER[qualityIdx];
+  applySettingsToEngine(true);
+  showToast(`Qualità grafica: ${QUALITY_PRESETS[userSettings.quality].label}`);
 });
 
 el.btnFpsBadge.addEventListener('click', () => {
-  el.btnFpsBadge.classList.toggle('hidden');
+  userSettings.showFps = !userSettings.showFps;
+  applySettingsToEngine(true);
 });
 
 // Pre-fill saved player name & URL ?room=XXXX (QR code direct invite experience!)
@@ -549,14 +703,13 @@ el.btnMicToggle.addEventListener('click', handleToggleMic);
 
 el.btnMusicToggle.addEventListener('click', () => {
   sound.startAmbience();
-  sound.setMusicEnabled(!sound.musicEnabled);
-  el.btnMusicToggle.classList.toggle('music-on', sound.musicEnabled);
-  el.btnMusicToggle.textContent = sound.musicEnabled ? '🎵' : '🔇🎵';
+  userSettings.musicEnabled = !userSettings.musicEnabled;
+  applySettingsToEngine(true);
 });
 
 el.btnSfxToggle.addEventListener('click', () => {
-  sound.setEnabled(!sound.enabled);
-  el.btnSfxToggle.textContent = sound.enabled ? '🔊' : '🔇';
+  userSettings.sfxEnabled = !userSettings.sfxEnabled;
+  applySettingsToEngine(true);
 });
 
 // Emotes (click or keys 1-4)
@@ -660,7 +813,7 @@ function submitPlayCards() {
 function submitCallLiar() {
   if (!currentState) return;
   socket.emit('game:callLiar', {}, (res) => {
-    if (!res?.ok) showToast(res?.error || 'Non puoi chiamare LIAR ora.');
+    if (!res?.ok) showToast(res?.error || 'Non puoi chiamare DUBITO ora.');
   });
 }
 
@@ -681,6 +834,16 @@ el.btnBackLobby.addEventListener('click', () => {
 
 // Keyboard shortcuts
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (!el.settingsModal.classList.contains('hidden')) {
+      closeSettingsModal();
+    } else if (!el.qrModal.classList.contains('hidden')) {
+      el.qrModal.classList.add('hidden');
+    } else {
+      openSettingsModal();
+    }
+    return;
+  }
   if (document.activeElement?.tagName === 'INPUT') return;
   const k = e.key.toLowerCase();
   if (k === 'v') {
@@ -688,7 +851,8 @@ window.addEventListener('keydown', (e) => {
   } else if (k === 'm') {
     el.btnMusicToggle.click();
   } else if (k === 'f') {
-    el.btnFpsBadge.classList.toggle('hidden');
+    userSettings.showFps = !userSettings.showFps;
+    applySettingsToEngine(true);
   } else if (k === '1') {
     sendEmote('SLAM');
   } else if (k === '2') {
@@ -728,9 +892,9 @@ function renderLobby(state) {
   const isDiceMode = state.gameMode === GAME_MODES.DICE;
   const hasBots = state.players.some((p) => p.isBot);
   el.btnLobbyModeToggle.classList.toggle('hidden', !isHost);
-  el.btnLobbyModeToggle.textContent = isDiceMode ? 'Modalità: 🎲 Liar’s Dice' : 'Modalità: 🃏 Liar’s Deck';
+  el.btnLobbyModeToggle.textContent = isDiceMode ? 'Modalità: 🎲 Dadi & Veleno' : 'Modalità: 🃏 Carte & Revolver';
   el.lobbyModeBadge.classList.toggle('hidden', isHost);
-  el.lobbyModeBadge.textContent = isDiceMode ? '🎲 LIAR’S DICE' : '🃏 LIAR’S DECK';
+  el.lobbyModeBadge.textContent = isDiceMode ? '🎲 DADI & VELENO' : '🃏 CARTE & REVOLVER';
   el.btnAddBot.classList.toggle('hidden', !isHost || state.players.length >= 4);
   el.btnRemoveBot.classList.toggle('hidden', !isHost || !hasBots);
   el.lobbyDevilWrap.classList.toggle('hidden', !isHost || isDiceMode);
@@ -850,11 +1014,11 @@ function updateActionButtons() {
   } else if (currentState.phase === GAME_PHASES.ROULETTE) {
     el.actionHint.textContent = 'Momento della verità: Roulette Russa!';
   } else if (mustCall) {
-    el.actionHint.textContent = '⚠️ Tutti gli altri hanno finito le carte: DEVI chiamare LIAR!';
+    el.actionHint.textContent = '⚠️ Tutti gli altri hanno finito le carte: DEVI chiamare DUBITO!';
   } else if (isMyTurn) {
     el.actionHint.textContent = selectedCardIds.length > 0
       ? `Hai selezionato ${selectedCardIds.length} carta/e. Premi GIOCA CARTE o Invio.`
-      : 'È il TUO turno! Clicca 1–3 carte (in 3D o qui sotto) per bluffare, oppure chiama LIAR!';
+      : 'È il TUO turno! Clicca 1–3 carte (in 3D o qui sotto) per bluffare, oppure chiama DUBITO!';
   } else {
     const cur = currentState.players.find((p) => p.id === currentState.currentTurnId);
     el.actionHint.textContent = cur ? `In attesa della mossa di ${cur.name}…` : 'In attesa…';
@@ -904,7 +1068,7 @@ function renderInGame(state) {
   if (isDice) {
     el.hudTableCard.textContent = state.currentBid
       ? `SCOMMESSA: ${state.currentBid.quantity} × ${state.currentBid.face === 1 ? '★1' : state.currentBid.face}`
-      : 'LIAR’S DICE (1 ★ = JOLLY)';
+      : 'TAVOLO DADI (1 ★ = JOLLY)';
     el.hudDevilPill.classList.add('hidden');
   } else {
     el.hudTableCard.textContent = TABLE_TITLES[state.tableCard] || 'PREPARAZIONE…';
@@ -964,7 +1128,7 @@ function renderInGame(state) {
       el.diceActionHint.textContent = 'Sei stato avvelenato — modalità spettatore al tavolo.';
     } else if (isMyTurn) {
       el.diceActionHint.textContent = state.currentBid
-        ? 'Rilancia la scommessa, oppure chiama LIAR! o 🎯 SPOT ON!'
+        ? 'Rilancia la scommessa, oppure chiama DUBITO! o 🎯 ESATTO!'
         : 'Sei il primo: fai la scommessa iniziale sui dadi del tavolo!';
     } else {
       el.diceActionHint.textContent = curPlayer ? `In attesa della puntata di ${curPlayer.name}…` : 'In attesa…';
@@ -977,12 +1141,16 @@ function renderInGame(state) {
   for (const p of state.players) {
     const div = document.createElement('div');
     div.className = `roster-item ${p.id === state.currentTurnId && state.phase === GAME_PHASES.PLAYING ? 'turn' : ''} ${!p.alive ? 'dead' : ''}`;
-    const lifeStat = isDice ? `🧪 ${p.poisonDrunk || 0}/2` : `🔫 ${p.chambersFired}/6`;
+    const pipsHtml = !p.alive
+      ? '<span>💀</span>'
+      : isDice
+        ? `<span class="chamber-pips" title="Fiale bevute">${Array.from({ length: 2 }, (_, idx) => `<span class="chamber-pip poison ${idx < (p.poisonDrunk || 0) ? 'drunk' : ''}"></span>`).join('')}</span>`
+        : `<span class="chamber-pips" title="Colpi tirati (${p.chambersFired}/6)">${Array.from({ length: 6 }, (_, idx) => `<span class="chamber-pip ${idx < p.chambersFired ? 'fired' : ''}"></span>`).join('')}</span>`;
     const itemStat = isDice ? `🎲 ${p.diceCount || 0} dadi` : `🃏 ${p.cardCount} carte`;
     div.innerHTML = `
       <div class="roster-top">
-        <span>${CHAR_ICONS[p.characterId] || ''} ${p.name}${p.id === state.yourId ? ' (Tu)' : ''}</span>
-        <span>${p.alive ? lifeStat : '💀'}</span>
+        <span class="roster-name">${CHAR_ICONS[p.characterId] || ''} ${p.name}${p.id === state.yourId ? ' (Tu)' : ''}</span>
+        ${pipsHtml}
       </div>
       <div class="roster-sub">
         <span>${p.alive ? itemStat : 'Eliminato'}</span>
@@ -998,7 +1166,7 @@ function renderInGame(state) {
     const isHost = state.hostId === state.yourId;
     el.winnerTitle.textContent = winner ? `🏆 ${winner.name.toUpperCase()} VINCE!` : 'PARTITA TERMINATA';
     el.winnerSubtitle.textContent = winner?.id === state.yourId
-      ? 'Sei l’ultimo sopravvissuto del Liar’s Bar!'
+      ? 'Sei l’ultimo sopravvissuto del tavolo di Dubito!'
       : `${winner?.name || 'Un giocatore'} ha dominato il tavolo.`;
     el.btnRematch.classList.toggle('hidden', !isHost);
     el.btnBackLobby.classList.toggle('hidden', !isHost);
@@ -1035,7 +1203,7 @@ socket.on('game:roundStart', ({ gameMode, roundNumber, tableCard, devilMode }) =
     selectedBidFace = 4;
     sound.playDiceShake();
     showCenterBanner(
-      `ROUND ${roundNumber} — LIAR'S DICE`,
+      `ROUND ${roundNumber} — DADI & VELENO`,
       'Agita i bicchieri! L’1 ★ vale come Jolly. 2 fiale di veleno = morte.',
       false,
       2300
@@ -1143,7 +1311,7 @@ socket.on('game:liarCalled', ({ challengerId, accusedId, cards, outcome }) => {
   const accused = currentState?.players.find((p) => p.id === accusedId);
 
   showCenterBanner(
-    `${challenger?.name?.toUpperCase() || 'QUALCUNO'} CHIAMA LIAR!`,
+    `${challenger?.name?.toUpperCase() || 'QUALCUNO'} CHIAMA DUBITO!`,
     `Si scoprono le carte di ${accused?.name || ''}…`,
     true,
     1800

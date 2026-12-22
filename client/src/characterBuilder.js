@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CHARACTERS } from '../../shared/constants.js';
-import { getCardBackTexture, createSmokeCloudTexture, getDieFaceTexture } from './cardTextures.js';
+import { getCardBackTexture, createSmokeCloudTexture, getDieFaceTexture, getOrganicMicroBumpMap } from './cardTextures.js';
 
 const gltfLoader = new GLTFLoader();
 const loadedTemplates = new Map();
@@ -108,6 +108,17 @@ export async function preloadBlenderProps() {
                   if (child.name.includes('PoisonLiquid') && child.material) {
                     child.material.emissive = new THREE.Color(0x22ff55);
                     child.material.emissiveIntensity = 2.4;
+                  }
+                  if (['scubby', 'foxy', 'bristle', 'toar'].includes(name) && child.material) {
+                    const mats = Array.isArray(child.material) ? child.material : [child.material];
+                    const microNormal = getOrganicMicroBumpMap();
+                    for (const m of mats) {
+                      if (m && m.isMeshStandardMaterial && (m.metalness || 0) < 0.45 && m.roughness > 0.35) {
+                        m.normalMap = microNormal;
+                        m.normalScale = new THREE.Vector2(0.32, 0.32);
+                        m.needsUpdate = true;
+                      }
+                    }
                   }
                 }
               });
@@ -270,36 +281,55 @@ export function createFirstPersonHands(characterId) {
 
 export function createBackgroundPatron(seed = 0) {
   const group = new THREE.Group();
-  const coatColors = [0x1c191b, 0x261a18, 0x161d24];
+  const coatColors = [0x1c191b, 0x2a1a18, 0x161d24];
   const skinColors = [0x5a4434, 0x4e3932, 0x42362f];
-  const coatMat = mat(coatColors[seed % coatColors.length], 0.85, 0.05);
-  const headMat = mat(skinColors[seed % skinColors.length], 0.88, 0.02);
+  const coatMat = mat(coatColors[seed % coatColors.length], 0.84, 0.06);
+  const lapelMat = mat(0x110e0e, 0.72, 0.08);
+  const shirtMat = mat(0xcbc0ae, 0.82);
+  const headMat = mat(skinColors[seed % skinColors.length], 0.86, 0.02);
 
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.16, 0.56, 8), coatMat);
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.16, 0.56, 10), coatMat);
   torso.position.y = 0.78;
   group.add(torso);
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 10, 8), headMat);
-  head.position.set(0, 1.18, 0.02);
+  const shoulders = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), coatMat);
+  shoulders.scale.set(1.15, 0.52, 0.75);
+  shoulders.position.set(0, 1.02, 0);
+  group.add(shoulders);
+
+  const collar = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.18, 0.04), shirtMat);
+  collar.position.set(0, 0.96, 0.155);
+  group.add(collar);
+
+  const tie = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.16, 0.045), lapelMat);
+  tie.position.set(0, 0.95, 0.16);
+  group.add(tie);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.132, 12, 10), headMat);
+  head.scale.set(0.92, 1.08, 1.0);
+  head.position.set(0, 1.20, 0.02);
   group.add(head);
 
-  if (seed % 2 === 0) {
-    const hatMat = mat(0x141212, 0.8);
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.02, 12), hatMat);
-    brim.position.set(0, 1.27, 0.02);
-    group.add(brim);
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.11, 10), hatMat);
-    crown.position.set(0, 1.33, 0.02);
-    group.add(crown);
-  }
+  const hatMat = mat(0x141212, 0.78);
+  const bandMat = mat(0x7c2d12, 0.6);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.018, 14), hatMat);
+  brim.position.set(0, 1.29, 0.02);
+  brim.rotation.x = 0.08;
+  group.add(brim);
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.135, 0.11, 12), hatMat);
+  crown.position.set(0, 1.35, 0.02);
+  group.add(crown);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.132, 0.135, 0.022, 12), bandMat);
+  band.position.set(0, 1.305, 0.02);
+  group.add(band);
 
   const armPivot = new THREE.Group();
-  armPivot.position.set(0.18, 0.96, 0.06);
-  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.38, 7), coatMat);
+  armPivot.position.set(0.20, 0.98, 0.06);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.038, 0.38, 8), coatMat);
   arm.rotation.x = -1.0;
   arm.position.set(0, -0.1, 0.16);
   armPivot.add(arm);
-  const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.032, 0.085, 8), mat(0xd99038, 0.25, 0.1));
+  const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.032, 0.088, 8), mat(0xd99038, 0.22, 0.12));
   mug.position.set(0, -0.14, 0.34);
   armPivot.add(mug);
   group.add(armPivot);
@@ -309,32 +339,52 @@ export function createBackgroundPatron(seed = 0) {
 
 export function createBartender() {
   const group = new THREE.Group();
-  const vestMat = mat(0x281414, 0.78, 0.08);
-  const shirtMat = mat(0xb8aa98, 0.85);
-  const headMat = mat(0x524034, 0.85);
+  const vestMat = mat(0x2d1114, 0.74, 0.1);
+  const shirtMat = mat(0xd8cebc, 0.82);
+  const tieMat = mat(0x110c0c, 0.6);
+  const headMat = mat(0x5a4436, 0.84);
 
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.18, 0.65, 10), vestMat);
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.18, 0.65, 12), vestMat);
   torso.position.y = 1.15;
   group.add(torso);
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), headMat);
-  head.position.set(0, 1.62, 0);
+  const shoulders = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 8), shirtMat);
+  shoulders.scale.set(1.15, 0.45, 0.72);
+  shoulders.position.set(0, 1.44, 0);
+  group.add(shoulders);
+
+  const bowtie = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.032, 0.03), tieMat);
+  bowtie.position.set(0, 1.46, 0.16);
+  group.add(bowtie);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 14, 10), headMat);
+  head.scale.set(0.92, 1.06, 1.0);
+  head.position.set(0, 1.63, 0);
   group.add(head);
 
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+  // Classic speakeasy mustache & dark hair
+  const hairMat = mat(0x1a1412, 0.85);
+  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.148, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.48), hairMat);
+  hairCap.position.set(0, 1.66, -0.01);
+  group.add(hairCap);
+  const stache = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.025, 0.03), hairMat);
+  stache.position.set(0, 1.58, 0.135);
+  group.add(stache);
+
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xe6a64c });
   for (const s of [-1, 1]) {
-    const e = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), eyeMat);
-    e.position.set(s * 0.052, 1.63, 0.135);
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.013, 6, 6), eyeMat);
+    e.position.set(s * 0.052, 1.64, 0.132);
     group.add(e);
   }
 
   const wipeArm = new THREE.Group();
-  wipeArm.position.set(0.22, 1.35, 0.08);
-  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.045, 0.42, 8), shirtMat);
+  wipeArm.position.set(0.22, 1.36, 0.08);
+  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.42, 8), shirtMat);
   sleeve.rotation.x = -0.9;
   sleeve.position.set(0, -0.12, 0.18);
   wipeArm.add(sleeve);
-  const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.08), shirtMat);
+  const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.08), mat(0xefe6d4, 0.9));
   cloth.position.set(-0.08, -0.18, 0.35);
   wipeArm.add(cloth);
   group.add(wipeArm);
