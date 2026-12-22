@@ -200,6 +200,12 @@ function enhanceBlenderMaterial(mesh, modelName) {
       if (modelName === 'poker_table' && mName.includes('mahogany')) {
         m.color.multiplyScalar(0.76);
       }
+    } else if (/shade/i.test(mName) && modelName === 'floor_lamp_noir') {
+      m.color.setHex(0xe8c488);
+      m.emissive = new THREE.Color(0xd98a32);
+      m.emissiveIntensity = 0.42;
+      m.roughness = 0.78;
+      m.envMapIntensity = 0.75;
     } else if (/pillow|velvet/i.test(mName) && !/lamp|bulb|glass/i.test(mName)) {
       if (isPbr) {
         m.map = fabricPbr.map;
@@ -401,6 +407,7 @@ export async function preloadBlenderProps(onProgress = null) {
   ]);
 
   const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './';
+  const assetVersion = '20261222d';
   const total = files.length;
   let loadedCount = 0;
   onProgress?.(0, total, '');
@@ -410,7 +417,7 @@ export async function preloadBlenderProps(onProgress = null) {
       (name) =>
         new Promise((resolve) => {
           gltfLoader.load(
-            `${baseUrl}models/${name}.glb`,
+            `${baseUrl}models/${name}.glb?v=${assetVersion}`,
             (gltf) => {
               gltf.scene.traverse((child) => {
                 if (child.isMesh) {
