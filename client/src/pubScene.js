@@ -1374,18 +1374,16 @@ export class PubScene {
       new THREE.Vector2(0.020, 0.308),
       new THREE.Vector2(0.016, 0.312)
     ];
-    const bottleGeo = new THREE.LatheGeometry(bottleProfile, 12);
+    const bottleGeo = new THREE.LatheGeometry(bottleProfile, 8);
     const bottleMat = new THREE.MeshStandardMaterial({
-      roughness: 0.07,
-      metalness: 0.14,
-      transparent: true,
-      opacity: 0.88,
-      envMapIntensity: 2.4
+      roughness: 0.06,
+      metalness: 0.22,
+      envMapIntensity: 2.6
     });
     const bottleInst = new THREE.InstancedMesh(bottleGeo, bottleMat, 54);
 
     // Vintage parchment labels wrapped around bottle bellies (1 draw call!)
-    const labelGeo = new THREE.CylinderGeometry(0.0472, 0.0472, 0.082, 12, 1, true);
+    const labelGeo = new THREE.CylinderGeometry(0.0472, 0.0472, 0.082, 8, 1, true);
     const labelMat = new THREE.MeshStandardMaterial({
       color: 0xd9c6a0,
       roughness: 0.78,
@@ -1394,7 +1392,7 @@ export class PubScene {
     const labelInst = new THREE.InstancedMesh(labelGeo, labelMat, 54);
 
     // Foil/cork bottle caps (1 draw call!)
-    const capGeo = new THREE.CylinderGeometry(0.0185, 0.0185, 0.036, 10);
+    const capGeo = new THREE.CylinderGeometry(0.0185, 0.0185, 0.036, 7);
     const capMat = new THREE.MeshStandardMaterial({
       color: 0xc2923c,
       roughness: 0.28,
@@ -1449,16 +1447,12 @@ export class PubScene {
     this.scene.add(labelInst);
     this.scene.add(capInst);
 
-    // Soft additive warm atmospheric glow sprites around wall sconces, floor lamps & back-bar neon (0 dynamic lights!)
+    // Soft additive warm atmospheric glow sprites around key focal lamps & neon (4 sprites = ultra-light!)
     const glowTex = createSoftGlowTexture();
     const glowSpots = [
       { pos: [-6.12, 3.44, -2.75], scale: 1.55, color: 0xffb357, opacity: 0.34 },
-      { pos: [-6.12, 3.44, 2.75], scale: 1.55, color: 0xffb357, opacity: 0.34 },
       { pos: [6.12, 3.44, -2.75], scale: 1.55, color: 0xffb357, opacity: 0.34 },
-      { pos: [-4.35, 3.38, -6.10], scale: 1.45, color: 0xffb357, opacity: 0.30 },
-      { pos: [-5.55, 1.58, -2.05], scale: 1.65, color: 0xffaa44, opacity: 0.32 },
-      { pos: [5.55, 1.58, -4.45], scale: 1.65, color: 0xffaa44, opacity: 0.32 },
-      { pos: [0, 3.82, -6.12], scale: 2.8, color: 0xef4444, opacity: 0.24 },
+      { pos: [0, 3.82, -6.12], scale: 2.6, color: 0xef4444, opacity: 0.24 },
       { pos: [4.95, 1.42, -5.20], scale: 1.85, color: 0xf59e0b, opacity: 0.28 }
     ];
     for (const gs of glowSpots) {

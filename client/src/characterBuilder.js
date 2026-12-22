@@ -38,15 +38,33 @@ function ensureBoxProjectedUVs(geometry, scale = 0.75) {
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
 }
 
+const HERO_PBR_MODELS = new Set([
+  'poker_table',
+  'speakeasy_bar_counter',
+  'pub_chair',
+  'bar_stool',
+  'oak_barrel',
+  'revolver',
+  'whiskey_bottle',
+  'whiskey_glass',
+  'ashtray',
+  'dice_cup',
+  'side_table',
+  'speakeasy_booth'
+]);
+
 function enhanceBlenderMaterial(mesh, modelName) {
   const isChar = ['scubby', 'foxy', 'bristle', 'toar'].includes(modelName);
+  const isHero = HERO_PBR_MODELS.has(modelName);
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   const woodPbr = getRichWoodPbrMaps();
   const leatherPbr = getWornLeatherPbrMaps();
   const metalPbr = getBrushedMetalPbrMaps();
   const microNormal = getOrganicMicroBumpMap();
 
-  ensureBoxProjectedUVs(mesh.geometry, modelName === 'poker_table' ? 0.65 : 0.9);
+  if (isHero) {
+    ensureBoxProjectedUVs(mesh.geometry, modelName === 'poker_table' ? 0.65 : 0.9);
+  }
 
   for (const m of mats) {
     if (!m || !m.isMeshStandardMaterial) continue;
@@ -55,45 +73,45 @@ function enhanceBlenderMaterial(mesh, modelName) {
     if (isChar) {
       if ((m.metalness || 0) < 0.45 && m.roughness > 0.35) {
         m.normalMap = microNormal;
-        m.normalScale = new THREE.Vector2(0.32, 0.32);
+        m.normalScale = new THREE.Vector2(0.30, 0.30);
         m.envMapIntensity = 0.85;
       } else if ((m.metalness || 0) >= 0.65) {
-        m.normalMap = metalPbr.normalMap;
-        m.normalScale = new THREE.Vector2(0.35, 0.35);
-        m.roughnessMap = metalPbr.roughnessMap;
         m.envMapIntensity = 1.65;
       }
       m.needsUpdate = true;
       continue;
     }
 
-    // Photorealistic PBR material enrichment across all 34 Blender environment & table props!
+    // Hero foreground & mid-ground models get full wood/leather/metal PBR maps; distant props stay ultra-fast!
     if (/mahogany|walnut|oak|wood|bar|table|chair|stool|door|frame|shelf|cue|cabinet|plaque|chest|clock/i.test(mName) && (m.metalness || 0) < 0.45 && !/leather|cushion|padded|felt|glass|brass|iron|metal|chrome|gold|bulb|shade|enamel|green/i.test(mName)) {
-      m.map = woodPbr.map;
-      m.normalMap = woodPbr.normalMap;
-      m.normalScale = new THREE.Vector2(0.85, 0.85);
-      m.roughnessMap = woodPbr.roughnessMap;
-      m.roughness = Math.min(0.68, Math.max(0.32, m.roughness));
+      if (isHero) {
+        m.map = woodPbr.map;
+        m.normalMap = woodPbr.normalMap;
+        m.normalScale = new THREE.Vector2(0.85, 0.85);
+        m.roughnessMap = woodPbr.roughnessMap;
+      }
+      m.roughness = Math.min(0.64, Math.max(0.32, m.roughness));
       m.envMapIntensity = 1.15;
       if (modelName === 'poker_table' && mName.includes('mahogany')) {
-        m.color.multiplyScalar(0.72); // Deep rich waxed speakeasy mahogany instead of pale tan!
+        m.color.multiplyScalar(0.72);
       }
     } else if (/leather|cushion|padded|booth|velvet|apron|coat/i.test(mName)) {
-      m.map = leatherPbr.map;
-      m.normalMap = leatherPbr.normalMap;
-      m.normalScale = new THREE.Vector2(0.78, 0.78);
-      m.roughnessMap = leatherPbr.roughnessMap;
+      if (isHero) {
+        m.map = leatherPbr.map;
+        m.normalMap = leatherPbr.normalMap;
+        m.normalScale = new THREE.Vector2(0.75, 0.75);
+      }
       m.envMapIntensity = 0.95;
     } else if ((m.metalness || 0) >= 0.6 || /brass|gold|iron|chrome|steel|metal|spigot|ring|foil|register/i.test(mName)) {
-      m.normalMap = metalPbr.normalMap;
-      m.normalScale = new THREE.Vector2(0.42, 0.42);
-      m.roughnessMap = metalPbr.roughnessMap;
+      if (isHero) {
+        m.roughnessMap = metalPbr.roughnessMap;
+      }
       m.envMapIntensity = 1.85;
     } else if (/glass|bottle|decanter|liquid/i.test(mName)) {
-      m.roughness = Math.min(0.14, m.roughness);
+      m.roughness = Math.min(0.12, m.roughness);
       m.envMapIntensity = 2.1;
     } else {
-      m.envMapIntensity = 0.9;
+      m.envMapIntensity = 0.88;
     }
     m.needsUpdate = true;
   }
