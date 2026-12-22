@@ -382,10 +382,10 @@ async function runBootSequence() {
   const isDesktop = Boolean(window.dubitoDesktop?.isDesktop);
   if (el.envModePill) {
     el.envModePill.textContent = isDesktop
-      ? '🖥️ App macOS • Metal 60 FPS'
+      ? 'APP MACOS • METAL 60 FPS'
       : socket.isLocalEngine
-        ? '🌐 GitHub Pages • 60 FPS'
-        : '🔌 Server Multiplayer';
+        ? 'GITHUB LIVE • 60 FPS'
+        : 'SERVER MULTIPLAYER';
   }
   if (el.bootVersionBadge) el.bootVersionBadge.textContent = APP_VERSION_LABEL;
   if (el.lobbyVersionText) el.lobbyVersionText.textContent = APP_VERSION_LABEL;
@@ -436,12 +436,11 @@ function applySettingsToEngine(persist = true) {
   sound.setMusicVolume((userSettings.musicVolume || 0) / 100);
 
   // Sync HUD & Modal controls
-  el.btnQualityToggle.textContent = `✨ ${QUALITY_PRESETS[qKey].label}`;
+  el.btnQualityToggle.textContent = QUALITY_PRESETS[qKey].label;
   el.btnFpsBadge.classList.toggle('hidden', !userSettings.showFps);
   el.btnMusicToggle.classList.toggle('music-on', userSettings.musicEnabled);
-  el.btnMusicToggle.textContent = userSettings.musicEnabled ? '🎵' : '🔇🎵';
-  if (el.lobbyAudioIco) el.lobbyAudioIco.textContent = userSettings.musicEnabled ? '🎵' : '🔇';
-  el.btnSfxToggle.textContent = userSettings.sfxEnabled ? '🔊' : '🔇';
+  el.btnLobbyAudio?.classList.toggle('is-muted', !userSettings.musicEnabled);
+  el.btnSfxToggle.textContent = userSettings.sfxEnabled ? 'SFX ON' : 'SFX OFF';
 
   if (el.settingsQualityHint) el.settingsQualityHint.textContent = QUALITY_PRESETS[qKey].label;
   document.querySelectorAll('.quality-opt').forEach((btn) => {
@@ -813,7 +812,7 @@ function updateMicUI() {
   const active = voice.enabled && !voice.muted;
   el.btnMicToggle.classList.toggle('mic-on', active);
   el.micStatusText.textContent = !voice.enabled ? 'Voce OFF' : voice.muted ? 'Muto' : 'Voce ON';
-  el.btnEnableMicLobby.textContent = active ? '🎙️ VOCE 3D ATTIVA' : voice.enabled ? '🔇 VOCE IN MUTO' : '🎙️ ATTIVA VOCE 3D';
+  el.btnEnableMicLobby.textContent = active ? 'VOCE 3D ATTIVA' : voice.enabled ? 'VOCE IN MUTO' : 'ATTIVA VOCE 3D';
 }
 
 async function handleToggleMic() {
@@ -854,8 +853,8 @@ function setEntryMode(mode) {
   el.entryDiceNote.classList.toggle('hidden', selectedEntryMode !== GAME_MODES.DICE);
   if (el.selectedModeTag) {
     el.selectedModeTag.textContent = selectedEntryMode === GAME_MODES.DICE
-      ? '🎲 DADI & VELENO'
-      : '🃏 CARTE & REVOLVER';
+      ? 'DADI & VELENO'
+      : 'CARTE & REVOLVER';
   }
 }
 
@@ -1038,7 +1037,7 @@ el.bidFacePicker.querySelectorAll('.face-btn').forEach((btn) => {
 el.btnPeekDice.addEventListener('click', () => {
   peekingDice = !peekingDice;
   pubScene.setPeekingDice(peekingDice);
-  el.btnPeekDice.textContent = peekingDice ? '🙈 Copri Bicchiere' : '👀 Sbircia Bicchiere';
+  el.btnPeekDice.textContent = peekingDice ? 'Copri Bicchiere' : 'Sbircia Bicchiere';
 });
 
 el.btnPlaceBid.addEventListener('click', () => {
@@ -1170,9 +1169,9 @@ function renderLobby(state) {
   const isDiceMode = state.gameMode === GAME_MODES.DICE;
   const hasBots = state.players.some((p) => p.isBot);
   el.btnLobbyModeToggle.classList.toggle('hidden', !isHost);
-  el.btnLobbyModeToggle.textContent = isDiceMode ? 'Modalità: 🎲 Dadi & Veleno' : 'Modalità: 🃏 Carte & Revolver';
+  el.btnLobbyModeToggle.textContent = isDiceMode ? 'Modalità: Dadi & Veleno' : 'Modalità: Carte & Revolver';
   el.lobbyModeBadge.classList.toggle('hidden', isHost);
-  el.lobbyModeBadge.textContent = isDiceMode ? '🎲 DADI & VELENO' : '🃏 CARTE & REVOLVER';
+  el.lobbyModeBadge.textContent = isDiceMode ? 'DADI & VELENO' : 'CARTE & REVOLVER';
   el.btnAddBot.classList.toggle('hidden', !isHost || state.players.length >= 4);
   el.btnRemoveBot.classList.toggle('hidden', !isHost || !hasBots);
   el.lobbyDevilWrap.classList.toggle('hidden', !isHost || isDiceMode);
@@ -1473,7 +1472,7 @@ socket.on('game:roundStart', ({ gameMode, roundNumber, tableCard, devilMode }) =
   pubScene.clearPile();
   pubScene.clearRevealedDice();
   peekingDice = false;
-  el.btnPeekDice.textContent = '👀 Sbircia Bicchiere';
+  el.btnPeekDice.textContent = 'Sbircia Bicchiere';
   selectedCardIds = [];
 
   if (gameMode === GAME_MODES.DICE) {
