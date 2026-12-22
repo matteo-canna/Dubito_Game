@@ -19,7 +19,43 @@ function addParchmentNoise(ctx, w, h, alpha = 0.08) {
   }
 }
 
-// Convert a grayscale height canvas into a tangent-space Normal Map (zero external files!)
+// Deterministic fast 2D hash & smooth value noise for authentic organic wood grain, brick pitting & patina
+function hash2(ix, iy, seed = 1337) {
+  let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+function smoothNoise2D(x, y, seed = 1337) {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = hash2(ix, iy, seed);
+  const b = hash2(ix + 1, iy, seed);
+  const c = hash2(ix, iy + 1, seed);
+  const d = hash2(ix + 1, iy + 1, seed);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+function fbm2D(x, y, seed = 1337, octaves = 3) {
+  let val = 0;
+  let amp = 0.5;
+  let freq = 1;
+  let norm = 0;
+  for (let o = 0; o < octaves; o++) {
+    val += smoothNoise2D(x * freq, y * freq, seed + o * 97) * amp;
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2.02;
+  }
+  return val / norm;
+}
+
+// Convert a grayscale height canvas into a crisp 3x3 Sobel tangent-space Normal Map (zero external files!)
 function heightCanvasToNormalTexture(heightCanvas, strength = 2.0, repeat = 1) {
   const w = heightCanvas.width;
   const h = heightCanvas.height;
@@ -38,8 +74,18 @@ function heightCanvasToNormalTexture(heightCanvas, strength = 2.0, repeat = 1) {
 
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      const dx = (sample(x + 1, y) - sample(x - 1, y)) * strength;
-      const dy = (sample(x, y + 1) - sample(x, y - 1)) * strength;
+      // 3x3 Sobel gradient for crisp bevels & smooth organic relief
+      const tl = sample(x - 1, y - 1);
+      const t  = sample(x,     y - 1);
+      const tr = sample(x + 1, y - 1);
+      const l  = sample(x - 1, y);
+      const r  = sample(x + 1, y);
+      const bl = sample(x - 1, y + 1);
+      const b  = sample(x,     y + 1);
+      const br = sample(x + 1, y + 1);
+
+      const dx = ((tr + 2 * r + br) - (tl + 2 * l + bl)) * 0.25 * strength;
+      const dy = ((bl + 2 * b + br) - (tl + 2 * t + tr)) * 0.25 * strength;
       const dz = 1.0;
       const invLen = 1 / Math.sqrt(dx * dx + dy * dy + dz * dz);
       const idx = (y * w + x) * 4;
@@ -52,6 +98,7 @@ function heightCanvasToNormalTexture(heightCanvas, strength = 2.0, repeat = 1) {
   dstCtx.putImageData(dstImg, 0, 0);
 
   const tex = new THREE.CanvasTexture(dstCanvas);
+  tex.anisotropy = 4;
   if (repeat > 1) {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
@@ -337,82 +384,171 @@ export function createFeltMaps() {
   return { map, normalMap, roughnessMap };
 }
 
-// Rich PBR Aged Hardwood Floor Planks with board tone variation, knots, scratches, Normal + Roughness maps
+// Photorealistic 1024x1024 Aged Oak/Walnut Hardwood Floor Planks (2D Cathedral Grain, Knots, Bevel Seams, Nails, Waxed Patina)
 export function createWoodMaps(repeat = 5) {
-  const size = 512;
+  const size = 1024;
   const { canvas: albedoCanvas, ctx } = makeCanvas(size, size);
   const { canvas: heightCanvas, ctx: hCtx } = makeCanvas(size, size);
   const { canvas: roughCanvas, ctx: rCtx } = makeCanvas(size, size);
 
-  ctx.fillStyle = '#1d100a';
-  ctx.fillRect(0, 0, size, size);
-  hCtx.fillStyle = '#808080';
-  hCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#888888';
-  rCtx.fillRect(0, 0, size, size);
+  const aImg = ctx.createImageData(size, size);
+  const hImg = hCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+  const aData = aImg.data;
+  const hData = hImg.data;
+  const rData = rImg.data;
 
-  const plankH = 64;
-  for (let row = 0; row < size / plankH; row++) {
-    const py = row * plankH;
-    const plankShift = (row % 2) * 240 + (row % 3) * 85;
-    const toneOffset = ((row * 37) % 18) - 9;
-    const roughBase = 108 + ((row * 29) % 44);
+  const numPlanks = 10;
+  const plankH = size / numPlanks;
 
-    for (let y = py; y < py + plankH; y += 2) {
-      const ly = y - py;
-      const wave =
-        Math.sin((y + plankShift) * 0.09) * 8 +
-        Math.sin(y * 0.31 + row) * 4 +
-        (Math.random() - 0.5) * 6;
-      const base = Math.max(12, 24 + toneOffset + wave * 0.72);
-      ctx.fillStyle = `rgb(${Math.round(base + 22)}, ${Math.round(base + 7)}, ${Math.round(Math.max(4, base - 4))})`;
-      ctx.fillRect(0, y, size, 2);
+  // Precompute deterministic board definitions (2 staggered joints per row, unique wood species/age tone, knots)
+  const rowDefs = [];
+  for (let row = 0; row < numPlanks; row++) {
+    const j1 = Math.floor(((row * 347 + 131) % 720) + 90);
+    const j2 = (j1 + Math.floor(380 + ((row * 173) % 240))) % size;
+    const joints = [j1, j2].sort((a, b) => a - b);
+    const knotX = ((row * 293 + 170) % (size - 120)) + 60;
+    const knotY = row * plankH + plankH * (0.28 + hash2(row, 9, 41) * 0.44);
+    const knotR = 12 + hash2(row, 17, 41) * 14;
+    rowDefs.push({ joints, knotX, knotY, knotR });
+  }
 
-      const hv = Math.max(0, Math.min(255, Math.round(128 + wave * 3.8)));
-      hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
-      hCtx.fillRect(0, y, size, 2);
+  for (let y = 0; y < size; y++) {
+    const row = Math.min(numPlanks - 1, Math.floor(y / plankH));
+    const ly = y - row * plankH;
+    const edgeDistY = Math.min(ly, plankH - 1 - ly);
+    const rd = rowDefs[row];
 
-      // Subtle glossy wear along plank center, rougher at seams
-      const edgeWear = Math.abs(ly - plankH * 0.5) / (plankH * 0.5);
-      const rv = Math.max(58, Math.min(230, Math.round(roughBase + edgeWear * 42 - wave * 2.1)));
-      rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
-      rCtx.fillRect(0, y, size, 2);
-    }
+    for (let x = 0; x < size; x++) {
+      // Determine which staggered board segment this pixel belongs to
+      let seg = 0;
+      if (x >= rd.joints[1]) seg = 2;
+      else if (x >= rd.joints[0]) seg = 1;
+      const boardSeed = row * 19 + seg * 7 + 5;
 
-    // Horizontal plank groove
-    ctx.fillStyle = 'rgba(4, 2, 1, 0.86)';
-    ctx.fillRect(0, py, size, 3);
-    hCtx.fillStyle = 'rgb(14, 14, 14)';
-    hCtx.fillRect(0, py, size, 3);
-    rCtx.fillStyle = 'rgb(245, 245, 245)';
-    rCtx.fillRect(0, py, size, 3);
+      // Distance to closest vertical end-butt seam
+      const dJ0 = Math.min(Math.abs(x - rd.joints[0]), size - Math.abs(x - rd.joints[0]));
+      const dJ1 = Math.min(Math.abs(x - rd.joints[1]), size - Math.abs(x - rd.joints[1]));
+      const edgeDistX = Math.min(dJ0, dJ1);
 
-    // Vertical end-butt joint + aged iron nail heads
-    const jx = (plankShift + 110) % size;
-    ctx.fillStyle = 'rgba(5, 2, 1, 0.82)';
-    ctx.fillRect(jx, py, 3, plankH);
-    hCtx.fillStyle = 'rgb(18, 18, 18)';
-    hCtx.fillRect(jx, py, 3, plankH);
-    for (const ny of [py + 14, py + plankH - 14]) {
-      ctx.fillStyle = 'rgba(10, 8, 7, 0.85)';
-      ctx.beginPath();
-      ctx.arc((jx + 10) % size, ny, 2.2, 0, Math.PI * 2);
-      ctx.fill();
+      // Unique per-board warm walnut/chestnut color tone & base glossiness
+      const toneShift = (hash2(row, seg, 101) - 0.5) * 26;
+      const redShift = (hash2(row, seg, 202) - 0.5) * 14;
+      const boardRough = 105 + hash2(row, seg, 303) * 58;
+
+      // Knot distortion around board's organic wood knot
+      const kx = x - rd.knotX;
+      const ky = (y - rd.knotY) * 2.2;
+      const kDist = Math.sqrt(kx * kx + ky * ky);
+      const knotWarp = kDist < rd.knotR * 3.2 ? Math.exp(-kDist / (rd.knotR * 1.15)) * 4.8 : 0;
+
+      // Flowing 2D cathedral wood grain rings + fine wood fibers
+      const nLow = fbm2D(x * 0.008 + boardSeed * 1.7, y * 0.032 + boardSeed * 0.9, 51, 3);
+      const ringCoord = (ly * 0.145 + nLow * 10.5 + knotWarp);
+      const ringWave = Math.sin(ringCoord * 2.4);
+      const sharpRing = Math.pow(Math.max(0, 0.5 + 0.5 * ringWave), 1.65);
+      const fineFiber = (smoothNoise2D(x * 0.065 + boardSeed, y * 0.55, 89) - 0.5) * 16;
+      const poreGrain = (hash2(x, y, 77) - 0.5) * 7;
+      const patinaWear = fbm2D(x * 0.011, y * 0.011, 411, 2); // larger waxed sheen/wear patches
+
+      // Base aged speakeasy dark oak/walnut RGB
+      let r = 56 + toneShift + redShift + sharpRing * 24 + fineFiber * 0.65 + poreGrain;
+      let g = 33 + toneShift * 0.72 + sharpRing * 15 + fineFiber * 0.45 + poreGrain * 0.7;
+      let b = 20 + toneShift * 0.48 + sharpRing * 8 + fineFiber * 0.3 + poreGrain * 0.5;
+
+      // Darken inside the knot core
+      if (kDist < rd.knotR * 1.1) {
+        const kFactor = Math.max(0, 1 - kDist / (rd.knotR * 1.1));
+        r *= 1 - kFactor * 0.58;
+        g *= 1 - kFactor * 0.62;
+        b *= 1 - kFactor * 0.64;
+      }
+
+      // Height & roughness from grain & varnish wear
+      let height = 136 + sharpRing * 28 + fineFiber * 1.4 + poreGrain;
+      let rough = boardRough - sharpRing * 26 + (patinaWear - 0.5) * 65;
+
+      // Subtle bevel chamfer & dark recessed tongue-and-groove gaps along plank seams
+      const seamFactorY = edgeDistY < 4 ? edgeDistY / 4 : 1;
+      const seamFactorX = edgeDistX < 3 ? edgeDistX / 3 : 1;
+      const seamFactor = Math.min(seamFactorY, seamFactorX);
+      if (seamFactor < 1) {
+        const dark = 0.14 + 0.86 * seamFactor;
+        r *= dark;
+        g *= dark;
+        b *= dark;
+        height = 18 + seamFactor * (height - 18);
+        rough = 242 - seamFactor * (242 - rough);
+      } else if (edgeDistY < 9) {
+        // Subtle worn darker edge patina near seams
+        const ao = 0.84 + 0.16 * ((edgeDistY - 4) / 5);
+        r *= ao;
+        g *= ao;
+        b *= ao;
+      }
+
+      const idx = (y * size + x) * 4;
+      aData[idx] = Math.max(6, Math.min(255, Math.round(r)));
+      aData[idx + 1] = Math.max(4, Math.min(255, Math.round(g)));
+      aData[idx + 2] = Math.max(3, Math.min(255, Math.round(b)));
+      aData[idx + 3] = 255;
+
+      const hv = Math.max(0, Math.min(255, Math.round(height)));
+      hData[idx] = hv;
+      hData[idx + 1] = hv;
+      hData[idx + 2] = hv;
+      hData[idx + 3] = 255;
+
+      const rv = Math.max(42, Math.min(246, Math.round(rough)));
+      rData[idx] = rv;
+      rData[idx + 1] = rv;
+      rData[idx + 2] = rv;
+      rData[idx + 3] = 255;
     }
   }
 
-  // Subtle boot scuffs & floor scratches
-  for (let i = 0; i < 48; i++) {
-    const sx = Math.random() * size;
-    const sy = Math.random() * size;
-    const len = 14 + Math.random() * 44;
-    const ang = (Math.random() - 0.5) * 0.35;
-    ctx.strokeStyle = Math.random() > 0.5 ? 'rgba(0,0,0,0.22)' : 'rgba(145,102,68,0.10)';
-    ctx.lineWidth = 1.2;
+  ctx.putImageData(aImg, 0, 0);
+  hCtx.putImageData(hImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+
+  // Hand-forged recessed iron floor nails beside every butt-joint + subtle boot scuff scratches
+  for (let row = 0; row < numPlanks; row++) {
+    const py = row * plankH;
+    for (const jx of rowDefs[row].joints) {
+      for (const nxOff of [-11, 11]) {
+        const nx = (jx + nxOff + size) % size;
+        for (const ny of [py + plankH * 0.24, py + plankH * 0.76]) {
+          ctx.fillStyle = 'rgba(12, 9, 8, 0.86)';
+          ctx.beginPath();
+          ctx.arc(nx, ny, 3.0, 0, Math.PI * 2);
+          ctx.fill();
+          hCtx.fillStyle = 'rgb(28, 28, 28)';
+          hCtx.beginPath();
+          hCtx.arc(nx, ny, 3.0, 0, Math.PI * 2);
+          hCtx.fill();
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < 85; i++) {
+    const sx = hash2(i, 1, 901) * size;
+    const sy = hash2(i, 2, 901) * size;
+    const len = 18 + hash2(i, 3, 901) * 58;
+    const ang = (hash2(i, 4, 901) - 0.5) * 0.28;
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(125, 86, 52, 0.14)' : 'rgba(6, 3, 2, 0.26)';
+    ctx.lineWidth = 1.2 + hash2(i, 5, 901) * 1.1;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
     ctx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
     ctx.stroke();
+
+    rCtx.strokeStyle = 'rgba(210, 210, 210, 0.35)';
+    rCtx.lineWidth = 2;
+    rCtx.beginPath();
+    rCtx.moveTo(sx, sy);
+    rCtx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+    rCtx.stroke();
   }
 
   const map = new THREE.CanvasTexture(albedoCanvas);
@@ -422,11 +558,12 @@ export function createWoodMaps(repeat = 5) {
   map.repeat.set(repeat, repeat);
   map.anisotropy = 4;
 
-  const normalMap = heightCanvasToNormalTexture(heightCanvas, 2.6, repeat);
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, 3.1, repeat);
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
   roughnessMap.wrapS = THREE.RepeatWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
   roughnessMap.repeat.set(repeat, repeat);
+  roughnessMap.anisotropy = 4;
 
   return { map, normalMap, roughnessMap };
 }
@@ -494,103 +631,285 @@ export function createContactShadowTexture() {
   return new THREE.CanvasTexture(canvas);
 }
 
-// Vintage framed noir pub posters for the background walls
+// Authentic 1924 Art Deco Illustrated Speakeasy Wall Posters (zero emojis — pure geometric vector art!)
 export function createNoirPosterTexture(variant = 0) {
-  const { canvas, ctx } = makeCanvas(384, 512);
+  const { canvas, ctx } = makeCanvas(512, 680);
   const themes = [
-    { bg: '#261a12', accent: '#d97706', title: 'OLD BOURBON', sub: 'DISTILLERIA 1924', icon: '🥃' },
-    { bg: '#241214', accent: '#dc2626', title: 'DUBITO!', sub: 'NON FIDARTI DI NESSUNO', icon: '☠' },
-    { bg: '#161b24', accent: '#e0a958', title: 'ULTIMO GIRO', sub: 'JAZZ CLUB SOTTERRANEO', icon: '♠' },
-    { bg: '#1f1610', accent: '#b45309', title: 'CARTA DIAVOLO', sub: 'TRAPPOLA MORTALE', icon: 'Ψ' }
+    { bg1: '#2a1a10', bg2: '#120a06', accent: '#d89b3c', accent2: '#9a3412', title: 'OLD BOURBON', sub: 'KENTUCKY RESERVE • 1924', art: 'bottle' },
+    { bg1: '#280f12', bg2: '#0f0506', accent: '#dc2626', accent2: '#e2b25c', title: 'DUBITO!', sub: 'TAVOLO CLANDESTINO', art: 'revolver' },
+    { bg1: '#141b26', bg2: '#090d14', accent: '#e0a958', accent2: '#38bdf8', title: 'MIDNIGHT JAZZ', sub: 'CLUB SOTTERRANEO • 1924', art: 'vinyl' },
+    { bg1: '#22140d', bg2: '#0d0705', accent: '#c98d34', accent2: '#b91c1c', title: 'ASSO DI PICCHE', sub: 'BLUFFA O PERDI TUTTO', art: 'spade' }
   ];
   const th = themes[variant % themes.length];
 
-  ctx.fillStyle = th.bg;
-  ctx.fillRect(0, 0, 384, 512);
-  addParchmentNoise(ctx, 384, 512, 0.11);
+  const bg = ctx.createRadialGradient(256, 290, 28, 256, 340, 420);
+  bg.addColorStop(0, th.bg1);
+  bg.addColorStop(1, th.bg2);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 680);
 
+  // Subtle Art Deco sunburst rays behind hero emblem
+  ctx.save();
+  ctx.translate(256, 285);
   ctx.strokeStyle = th.accent;
-  ctx.lineWidth = 8;
-  ctx.strokeRect(20, 20, 344, 472);
-  ctx.lineWidth = 2;
-  ctx.strokeRect(34, 34, 316, 444);
+  ctx.globalAlpha = 0.14;
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * 38, Math.sin(a) * 38);
+    ctx.lineTo(Math.cos(a) * 230, Math.sin(a) * 230);
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
 
+  // Double stepped Art Deco corner border
+  ctx.strokeStyle = th.accent;
+  ctx.lineWidth = 7;
+  ctx.strokeRect(24, 24, 464, 632);
+  ctx.lineWidth = 2;
+  ctx.strokeRect(38, 38, 436, 604);
+  for (const [cx, cy] of [[42, 42], [470, 42], [42, 638], [470, 638]]) {
+    ctx.fillStyle = th.accent;
+    ctx.fillRect(cx - 10, cy - 10, 20, 20);
+    ctx.fillStyle = th.bg2;
+    ctx.fillRect(cx - 5, cy - 5, 10, 10);
+  }
+
+  // Bespoke Art Deco Vector Illustration
+  ctx.save();
+  ctx.translate(256, 285);
+  if (th.art === 'bottle') {
+    // Classic Bourbon Decanter + Rocks Glass silhouette
+    ctx.fillStyle = th.accent2;
+    ctx.beginPath();
+    ctx.moveTo(-48, 115);
+    ctx.lineTo(-48, -22);
+    ctx.quadraticCurveTo(-48, -62, -16, -80);
+    ctx.lineTo(-16, -135);
+    ctx.lineTo(16, -135);
+    ctx.lineTo(16, -80);
+    ctx.quadraticCurveTo(48, -62, 48, -22);
+    ctx.lineTo(48, 115);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = th.accent;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = '#e7d5b2';
+    ctx.fillRect(-36, -16, 72, 74);
+    ctx.strokeStyle = '#3d1f0d';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-30, -10, 60, 62);
+    ctx.fillStyle = '#3d1f0d';
+    ctx.font = 'bold 20px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('1924', 0, 22);
+    ctx.font = 'bold 12px Georgia, serif';
+    ctx.fillText('PROOF 90', 0, 42);
+  } else if (th.art === 'revolver') {
+    // Engraved 6-chamber revolver cylinder emblem
+    ctx.strokeStyle = th.accent2;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 114, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#1b1011';
+    ctx.fill();
+    for (let c = 0; c < 6; c++) {
+      const a = (c / 6) * Math.PI * 2 - Math.PI / 2;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 66, Math.sin(a) * 66, 24, 0, Math.PI * 2);
+      ctx.fillStyle = c === 0 ? th.accent : '#090606';
+      ctx.fill();
+      ctx.strokeStyle = th.accent2;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 18, 0, Math.PI * 2);
+    ctx.fillStyle = th.accent2;
+    ctx.fill();
+  } else if (th.art === 'vinyl') {
+    // Speakeasy Vinyl Record + Golden Grooves
+    ctx.beginPath();
+    ctx.arc(0, 0, 118, 0, Math.PI * 2);
+    ctx.fillStyle = '#0c0d10';
+    ctx.fill();
+    ctx.strokeStyle = th.accent;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    for (const r of [98, 82, 66]) {
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(224,169,88,0.28)';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 42, 0, Math.PI * 2);
+    ctx.fillStyle = th.accent;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.fillStyle = '#090d14';
+    ctx.fill();
+  } else {
+    // Ornate Engraved Ace of Spades Diamond Medallion
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = '#190f0a';
+    ctx.fillRect(-82, -82, 164, 164);
+    ctx.strokeStyle = th.accent;
+    ctx.lineWidth = 5;
+    ctx.strokeRect(-82, -82, 164, 164);
+    ctx.rotate(-Math.PI / 4);
+    ctx.fillStyle = th.accent;
+    ctx.font = 'bold 148px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('♠', 0, 6);
+  }
+  ctx.restore();
+
+  // Vintage typography header & footer
   ctx.fillStyle = th.accent;
-  ctx.font = '128px Georgia, serif';
+  ctx.font = 'bold 18px Georgia, serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(th.icon, 192, 225);
+  ctx.fillText('♦  SPEAKEASY NEW YORK  ♦', 256, 84);
 
-  ctx.fillStyle = '#efe2c8';
-  ctx.font = 'bold 34px Georgia, serif';
-  ctx.fillText(th.title, 192, 365);
+  ctx.fillStyle = '#f2e3c6';
+  ctx.font = 'bold 42px Georgia, serif';
+  ctx.fillText(th.title, 256, 496);
+
+  ctx.strokeStyle = th.accent;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(96, 530);
+  ctx.lineTo(416, 530);
+  ctx.stroke();
 
   ctx.fillStyle = th.accent;
-  ctx.font = 'bold 18px sans-serif';
-  ctx.fillText(th.sub, 192, 412);
+  ctx.font = 'bold 18px Georgia, serif';
+  ctx.fillText(th.sub, 256, 562);
+
+  addParchmentNoise(ctx, 512, 680, 0.12);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
-// Weathered Underground Pub Exposed Brick Wall (Albedo + Normal + Roughness)
+// Photorealistic 1024x1024 Weathered 1924 Cellar Exposed Brick Wall (Running Bond, Kiln Gradients, Chipped Edges, Soot & Mortar Relief)
 export function createBrickMaps(repeatX = 4, repeatY = 2) {
-  const size = 512;
+  const size = 1024;
   const { canvas: albedoCanvas, ctx } = makeCanvas(size, size);
   const { canvas: heightCanvas, ctx: hCtx } = makeCanvas(size, size);
   const { canvas: roughCanvas, ctx: rCtx } = makeCanvas(size, size);
 
-  // Dark aged mortar base
-  ctx.fillStyle = '#1b1411';
-  ctx.fillRect(0, 0, size, size);
-  hCtx.fillStyle = 'rgb(40,40,40)';
-  hCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = 'rgb(235,235,235)';
-  rCtx.fillRect(0, 0, size, size);
+  const aImg = ctx.createImageData(size, size);
+  const hImg = hCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+  const aData = aImg.data;
+  const hData = hImg.data;
+  const rData = rImg.data;
 
-  const rows = 8;
-  const cols = 4;
-  const bh = size / rows;
-  const bw = size / cols;
-  const mortar = 5;
+  const rows = 16;
+  const cols = 8;
+  const bh = size / rows; // 64px per brick course
+  const bw = size / cols; // 128px per brick length
+  const mortarHalf = 4.2;
 
-  for (let r = 0; r < rows; r++) {
-    const offset = (r % 2) * (bw * 0.5);
-    for (let c = -1; c <= cols; c++) {
-      const x = c * bw + offset + mortar * 0.5;
-      const y = r * bh + mortar * 0.5;
-      const w = bw - mortar;
-      const h = bh - mortar;
+  for (let y = 0; y < size; y++) {
+    const row = Math.floor(y / bh);
+    const ly = y - row * bh;
+    const rowShift = (row % 2) * (bw * 0.5);
 
-      const tone = 30 + Math.floor(Math.random() * 24);
-      const red = tone + 22 + Math.floor(Math.random() * 14);
-      const green = tone + 1;
-      const blue = Math.max(10, tone - 8);
-      ctx.fillStyle = `rgb(${red},${green},${blue})`;
-      ctx.fillRect(x, y, w, h);
+    for (let x = 0; x < size; x++) {
+      const sx = (x + rowShift) % size;
+      const col = Math.floor(sx / bw);
+      const lx = sx - col * bw;
 
-      // Damp cellar soot/grime variation inside each brick
-      ctx.fillStyle = Math.random() > 0.42 ? 'rgba(0,0,0,0.32)' : 'rgba(210,155,110,0.08)';
-      ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+      // Slight organic waviness on brick edges for hand-laid 1920s masonry realism
+      const edgeJitter = (smoothNoise2D(x * 0.08, y * 0.08, 333) - 0.5) * 3.4;
+      const dxEdge = Math.min(lx, bw - lx) + edgeJitter;
+      const dyEdge = Math.min(ly, bh - ly) + edgeJitter;
+      const minEdge = Math.min(dxEdge, dyEdge);
 
-      const hv = 175 + Math.floor(Math.random() * 45);
-      hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
-      hCtx.fillRect(x + 2, y + 2, w - 4, h - 4);
+      // Large-scale cellar damp & smoke soot stains across wall
+      const soot = fbm2D(x * 0.0085, y * 0.0085, 707, 3);
+      const fineClay = fbm2D(x * 0.09, y * 0.09, 809, 2);
+      const grit = (hash2(x, y, 911) - 0.5) * 14;
 
-      const rv = 170 + Math.floor(Math.random() * 55);
-      rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
-      rCtx.fillRect(x, y, w, h);
+      let r, g, b, height, rough;
+
+      if (minEdge < mortarHalf) {
+        // Recessed sandy lime mortar joint
+        const mortarNoise = smoothNoise2D(x * 0.14, y * 0.14, 613);
+        const mVal = 36 + mortarNoise * 22 + grit * 0.55 - soot * 14;
+        r = mVal * 1.04;
+        g = mVal * 0.96;
+        b = mVal * 0.86;
+        height = 24 + mortarNoise * 24 + grit * 0.4;
+        rough = 236 + grit * 0.5;
+      } else {
+        // Kiln-fired aged red/umber/charcoal clay brick
+        const h1 = hash2(col, row, 107);
+        const h2 = hash2(col, row, 211);
+        const h3 = hash2(col, row, 317);
+
+        // Occasional over-fired dark clinker brick or warm ochre terracotta brick
+        const clinker = h3 > 0.84 ? 0.58 : 1.0;
+        const baseR = (76 + h1 * 48) * clinker;
+        const baseG = (34 + h1 * 22 + h2 * 10) * clinker;
+        const baseB = (24 + h2 * 14) * clinker;
+
+        // Subtle dark firing ring around brick perimeter + mottled clay pits
+        const edgeBevel = Math.min(1, (minEdge - mortarHalf) / 6.5);
+        const shade = (0.76 + 0.24 * edgeBevel) * (1.08 - soot * 0.44);
+
+        r = baseR * shade + (fineClay - 0.5) * 24 + grit * 0.75;
+        g = baseG * shade + (fineClay - 0.5) * 14 + grit * 0.55;
+        b = baseB * shade + (fineClay - 0.5) * 10 + grit * 0.45;
+
+        // Subtle lime efflorescence dust on rare damp bricks
+        if (h2 > 0.78 && soot > 0.55) {
+          const chalk = (soot - 0.55) * 65;
+          r += chalk * 0.7;
+          g += chalk * 0.66;
+          b += chalk * 0.60;
+        }
+
+        const brickRelief = 155 + h2 * 38 + (fineClay - 0.5) * 44 + grit * 0.8;
+        height = 46 + edgeBevel * (brickRelief - 46);
+        rough = 176 + h1 * 42 - (fineClay - 0.5) * 28 + grit * 0.4;
+      }
+
+      const idx = (y * size + x) * 4;
+      aData[idx] = Math.max(8, Math.min(255, Math.round(r)));
+      aData[idx + 1] = Math.max(6, Math.min(255, Math.round(g)));
+      aData[idx + 2] = Math.max(5, Math.min(255, Math.round(b)));
+      aData[idx + 3] = 255;
+
+      const hv = Math.max(0, Math.min(255, Math.round(height)));
+      hData[idx] = hv;
+      hData[idx + 1] = hv;
+      hData[idx + 2] = hv;
+      hData[idx + 3] = 255;
+
+      const rv = Math.max(95, Math.min(250, Math.round(rough)));
+      rData[idx] = rv;
+      rData[idx + 1] = rv;
+      rData[idx + 2] = rv;
+      rData[idx + 3] = 255;
     }
   }
 
-  // Fine brick grit
-  for (let i = 0; i < 4500; i++) {
-    const x = Math.random() * size;
-    const y = Math.random() * size;
-    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(0,0,0,0.12)' : 'rgba(255,215,180,0.05)';
-    ctx.fillRect(x, y, 2, 2);
-  }
+  ctx.putImageData(aImg, 0, 0);
+  hCtx.putImageData(hImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
 
   const map = new THREE.CanvasTexture(albedoCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -599,7 +918,7 @@ export function createBrickMaps(repeatX = 4, repeatY = 2) {
   map.repeat.set(repeatX, repeatY);
   map.anisotropy = 4;
 
-  const normalMap = heightCanvasToNormalTexture(heightCanvas, 2.8, 1);
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, 3.4, 1);
   normalMap.wrapS = THREE.RepeatWrapping;
   normalMap.wrapT = THREE.RepeatWrapping;
   normalMap.repeat.set(repeatX, repeatY);
@@ -608,8 +927,160 @@ export function createBrickMaps(repeatX = 4, repeatY = 2) {
   roughnessMap.wrapS = THREE.RepeatWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
   roughnessMap.repeat.set(repeatX, repeatY);
+  roughnessMap.anisotropy = 4;
 
   return { map, normalMap, roughnessMap };
+}
+
+// Photorealistic Midnight Rain-Streaked Speakeasy Alley Window Texture
+export function createRainyWindowTexture() {
+  const { canvas, ctx } = makeCanvas(512, 640);
+  const sky = ctx.createLinearGradient(0, 0, 0, 640);
+  sky.addColorStop(0, '#070c18');
+  sky.addColorStop(0.55, '#0f1c30');
+  sky.addColorStop(1, '#1a1514');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 512, 640);
+
+  // Distant moody city buildings silhouette
+  ctx.fillStyle = '#050810';
+  const bldgs = [[0, 260, 110], [105, 190, 95], [195, 295, 115], [305, 210, 105], [405, 250, 110]];
+  for (const [bx, by, bw] of bldgs) {
+    ctx.fillRect(bx, by, bw, 640 - by);
+  }
+
+  // Soft out-of-focus streetlamp amber & neon cyan bokeh reflections through frosted wet glass
+  const bokehs = [
+    [95, 430, 88, 'rgba(245, 165, 66, 0.34)'],
+    [385, 410, 98, 'rgba(235, 145, 55, 0.30)'],
+    [255, 250, 120, 'rgba(72, 148, 224, 0.24)'],
+    [160, 325, 56, 'rgba(220, 75, 65, 0.22)'],
+    [340, 285, 64, 'rgba(110, 175, 240, 0.20)']
+  ];
+  for (const [x, y, r, col] of bokehs) {
+    const g = ctx.createRadialGradient(x, y, 4, x, y, r);
+    g.addColorStop(0, col);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Vertical raindrop condensation streaks on glass
+  for (let i = 0; i < 140; i++) {
+    const rx = hash2(i, 1, 521) * 512;
+    const ry = hash2(i, 2, 521) * 640;
+    const rLen = 18 + hash2(i, 3, 521) * 64;
+    ctx.strokeStyle = `rgba(190, 220, 255, ${0.06 + hash2(i, 4, 521) * 0.14})`;
+    ctx.lineWidth = 1 + hash2(i, 5, 521) * 1.4;
+    ctx.beginPath();
+    ctx.moveTo(rx, ry);
+    ctx.lineTo(rx + (hash2(i, 6, 521) - 0.5) * 3, ry + rLen);
+    ctx.stroke();
+  }
+
+  // Dark wooden window muntins / crossbars
+  ctx.fillStyle = 'rgba(10, 7, 5, 0.85)';
+  ctx.fillRect(250, 0, 12, 640);
+  ctx.fillRect(0, 210, 512, 12);
+  ctx.fillRect(0, 425, 512, 12);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Vintage 1924 Kentucky Straight Bourbon Parchment Label for the Hero Tabletop Bottle!
+export function createWhiskeyLabelTexture() {
+  const { canvas, ctx } = makeCanvas(512, 256);
+  const g = ctx.createLinearGradient(0, 0, 512, 256);
+  g.addColorStop(0, '#dec9a0');
+  g.addColorStop(0.5, '#ebdab7');
+  g.addColorStop(1, '#c9ae7e');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 256);
+  addParchmentNoise(ctx, 512, 256, 0.14);
+
+  ctx.strokeStyle = '#3b1e0e';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(14, 14, 484, 228);
+  ctx.strokeStyle = '#9c6c28';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(24, 24, 464, 208);
+
+  ctx.fillStyle = '#7c1d18';
+  ctx.font = 'bold 20px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('♦  OLD SPEAKEASY RESERVE  ♦', 256, 58);
+
+  ctx.fillStyle = '#1b110b';
+  ctx.font = 'bold 48px Georgia, serif';
+  ctx.fillText('DUBITO 1924', 256, 118);
+
+  ctx.fillStyle = '#4a2b16';
+  ctx.font = 'bold 22px Georgia, serif';
+  ctx.fillText('KENTUCKY STRAIGHT BOURBON', 256, 168);
+
+  ctx.fillStyle = '#7c1d18';
+  ctx.font = 'bold 17px Georgia, serif';
+  ctx.fillText('AGED 12 YEARS IN CHARRED OAK  •  90 PROOF', 256, 204);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+// Weathered Aged Cellar Tin/Plaster Ceiling PBR Maps
+export function createCeilingMaps(repeat = 4) {
+  const size = 512;
+  const { canvas: aC, ctx } = makeCanvas(size, size);
+  const { canvas: hC, ctx: hCtx } = makeCanvas(size, size);
+
+  ctx.fillStyle = '#160f0c';
+  ctx.fillRect(0, 0, size, size);
+  hCtx.fillStyle = '#707070';
+  hCtx.fillRect(0, 0, size, size);
+
+  // Embossed 1920s pressed-tin ceiling tiles (4x4 grid per repeat)
+  const step = size / 4;
+  for (let gy = 0; gy < 4; gy++) {
+    for (let gx = 0; gx < 4; gx++) {
+      const x = gx * step;
+      const y = gy * step;
+      const shade = 20 + Math.floor(hash2(gx, gy, 443) * 10);
+      ctx.fillStyle = `rgb(${shade + 8}, ${shade + 2}, ${shade})`;
+      ctx.fillRect(x + 4, y + 4, step - 8, step - 8);
+      ctx.strokeStyle = 'rgba(8, 5, 4, 0.85)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(x + 2, y + 2, step - 4, step - 4);
+      ctx.strokeStyle = 'rgba(130, 92, 54, 0.16)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 14, y + 14, step - 28, step - 28);
+
+      hCtx.strokeStyle = 'rgb(30,30,30)';
+      hCtx.lineWidth = 5;
+      hCtx.strokeRect(x + 2, y + 2, step - 4, step - 4);
+      hCtx.strokeStyle = 'rgb(205,205,205)';
+      hCtx.lineWidth = 4;
+      hCtx.strokeRect(x + 14, y + 14, step - 28, step - 28);
+      hCtx.beginPath();
+      hCtx.arc(x + step / 2, y + step / 2, step * 0.22, 0, Math.PI * 2);
+      hCtx.stroke();
+    }
+  }
+  addParchmentNoise(ctx, size, size, 0.12);
+
+  const map = new THREE.CanvasTexture(aC);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(repeat, repeat);
+
+  const normalMap = heightCanvasToNormalTexture(hC, 2.4, repeat);
+  return { map, normalMap };
 }
 
 // Dark Worn Padded Leather (Albedo + Normal + Roughness) for poker table armrest
@@ -905,73 +1376,122 @@ export function getCharacterPaintedTexture(characterId) {
   return tex;
 }
 
-// Ornate Worn Speakeasy Persian Rug under the main table (0.0ms runtime cost, huge warmth!)
-export function createRugTexture() {
-  const { canvas, ctx } = makeCanvas(512, 512);
-  ctx.fillStyle = '#321010';
-  ctx.fillRect(0, 0, 512, 512);
+// Photorealistic Woven Vintage Persian Speakeasy Rug (Albedo + Woven Thread Normal Map + Worn Pile Roughness!)
+export function createRugMaps() {
+  const size = 512;
+  const { canvas, ctx } = makeCanvas(size, size);
+  const { canvas: hCanvas, ctx: hCtx } = makeCanvas(size, size);
+  const { canvas: rCanvas, ctx: rCtx } = makeCanvas(size, size);
 
-  // Outer ornate borders
+  ctx.fillStyle = '#361112';
+  ctx.fillRect(0, 0, size, size);
+  hCtx.fillStyle = '#808080';
+  hCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#e6e6e6';
+  rCtx.fillRect(0, 0, size, size);
+
+  // Outer ornate Persian & Art Deco borders
   const borders = [
-    [12, '#7c5324', 10],
-    [28, '#1a1210', 18],
-    [46, '#b07b38', 5],
-    [62, '#4a1515', 14],
-    [82, '#c8964b', 4]
+    [8, '#8a5d28', 8],
+    [22, '#17100e', 16],
+    [40, '#c28b42', 4],
+    [54, '#4c1415', 14],
+    [72, '#1d2733', 10],
+    [86, '#d4a152', 3]
   ];
   for (const [inset, col, lw] of borders) {
     ctx.strokeStyle = col;
     ctx.lineWidth = lw;
-    ctx.strokeRect(inset, inset, 512 - inset * 2, 512 - inset * 2);
+    ctx.strokeRect(inset, inset, size - inset * 2, size - inset * 2);
+    hCtx.strokeStyle = 'rgb(168,168,168)';
+    hCtx.lineWidth = lw * 0.7;
+    hCtx.strokeRect(inset, inset, size - inset * 2, size - inset * 2);
   }
 
-  // Geometric diamond motifs along border
-  ctx.fillStyle = 'rgba(214, 165, 92, 0.55)';
-  for (let i = 36; i <= 476; i += 32) {
-    for (const [x, y] of [[i, 28], [i, 484], [28, i], [484, i]]) {
+  // Geometric diamond & rosette motifs along border
+  ctx.fillStyle = 'rgba(218, 168, 94, 0.62)';
+  for (let i = 34; i <= 478; i += 28) {
+    for (const [x, y] of [[i, 22], [i, 490], [22, i], [490, i]]) {
       ctx.beginPath();
-      ctx.moveTo(x, y - 6);
-      ctx.lineTo(x + 6, y);
-      ctx.lineTo(x, y + 6);
-      ctx.lineTo(x - 6, y);
+      ctx.moveTo(x, y - 5.5);
+      ctx.lineTo(x + 5.5, y);
+      ctx.lineTo(x, y + 5.5);
+      ctx.lineTo(x - 5.5, y);
       ctx.closePath();
       ctx.fill();
     }
   }
 
-  // Center medallion
-  const med = ctx.createRadialGradient(256, 256, 18, 256, 256, 155);
-  med.addColorStop(0, '#4f1818');
-  med.addColorStop(0.65, '#2b0f10');
-  med.addColorStop(1, '#321010');
+  // Corner floral filigree spandrels
+  ctx.strokeStyle = 'rgba(214, 162, 86, 0.36)';
+  ctx.lineWidth = 2.5;
+  for (const [cx, cy] of [[98, 98], [414, 98], [98, 414], [414, 414]]) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Center layered Persian medallion
+  const med = ctx.createRadialGradient(256, 256, 16, 256, 256, 152);
+  med.addColorStop(0, '#5a1a1b');
+  med.addColorStop(0.45, '#19222e');
+  med.addColorStop(0.76, '#361112');
+  med.addColorStop(1, '#2a0d0e');
   ctx.fillStyle = med;
   ctx.beginPath();
   ctx.arc(256, 256, 148, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(208, 158, 86, 0.55)';
+  ctx.strokeStyle = 'rgba(218, 168, 94, 0.62)';
   ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.arc(256, 256, 134, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(208, 158, 86, 0.25)';
+  ctx.strokeStyle = 'rgba(218, 168, 94, 0.28)';
   ctx.lineWidth = 2;
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
     ctx.beginPath();
-    ctx.moveTo(256 + Math.cos(a) * 35, 256 + Math.sin(a) * 35);
+    ctx.moveTo(256 + Math.cos(a) * 32, 256 + Math.sin(a) * 32);
     ctx.lineTo(256 + Math.cos(a) * 130, 256 + Math.sin(a) * 130);
     ctx.stroke();
   }
 
-  // Subtle dust/wear grain
-  addParchmentNoise(ctx, 512, 512, 0.14);
+  // Woven carpet pile micro-grid (gives real woven wool tactile relief under oblique light!)
+  for (let y = 0; y < size; y += 3) {
+    const odd = (y / 3) % 2 === 0;
+    ctx.fillStyle = odd ? 'rgba(255,235,205,0.032)' : 'rgba(0,0,0,0.065)';
+    ctx.fillRect(0, y, size, 1.5);
+    hCtx.fillStyle = odd ? 'rgb(156,156,156)' : 'rgb(104,104,104)';
+    hCtx.fillRect(0, y, size, 1.5);
+  }
+  for (let x = 0; x < size; x += 3) {
+    const odd = (x / 3) % 2 === 0;
+    hCtx.fillStyle = odd ? 'rgba(180,180,180,0.45)' : 'rgba(80,80,80,0.45)';
+    hCtx.fillRect(x, 0, 1.5, size);
+  }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
+  // Aged foot-traffic fade ring around table perimeter
+  const wear = ctx.createRadialGradient(256, 256, 120, 256, 256, 225);
+  wear.addColorStop(0, 'rgba(0,0,0,0)');
+  wear.addColorStop(0.55, 'rgba(220, 195, 160, 0.08)');
+  wear.addColorStop(1, 'rgba(0,0,0,0.28)');
+  ctx.fillStyle = wear;
+  ctx.fillRect(0, 0, size, size);
+
+  addParchmentNoise(ctx, size, size, 0.12);
+
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  const normalMap = heightCanvasToNormalTexture(hCanvas, 1.9, 1);
+  const roughnessMap = new THREE.CanvasTexture(rCanvas);
+  return { map, normalMap, roughnessMap };
+}
+
+export function createRugTexture() {
+  return createRugMaps().map;
 }
 
 // Vintage Chalkboard Bar Menu & House Rules
@@ -1057,44 +1577,58 @@ export function getRichWoodPbrMaps() {
   const { canvas: hC, ctx: hCtx } = makeCanvas(size, size);
   const { canvas: rC, ctx: rCtx } = makeCanvas(size, size);
 
-  // Neutral-warm multiply albedo so each GLB material keeps its own mahogany/walnut/oak tint while gaining deep grain!
-  aCtx.fillStyle = '#d4c4b4';
-  aCtx.fillRect(0, 0, size, size);
-  hCtx.fillStyle = '#808080';
-  hCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = '#909090';
-  rCtx.fillRect(0, 0, size, size);
+  const aImg = aCtx.createImageData(size, size);
+  const hImg = hCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+  const ad = aImg.data;
+  const hd = hImg.data;
+  const rd = rImg.data;
 
-  for (let y = 0; y < size; y += 2) {
-    const grain =
-      Math.sin(y * 0.085) * 18 +
-      Math.sin(y * 0.24 + Math.cos(y * 0.025) * 3.5) * 11 +
-      (Math.random() - 0.5) * 9;
-    const v = Math.max(125, Math.min(248, Math.round(205 + grain)));
-    aCtx.fillStyle = `rgb(${v}, ${Math.round(v * 0.94)}, ${Math.round(v * 0.87)})`;
-    aCtx.fillRect(0, y, size, 2);
+  // Authentic 2D flowing mahogany/walnut cathedral wood grain (neutral-warm multiply albedo!)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const n = fbm2D(x * 0.012, y * 0.048, 223, 3);
+      const ring = Math.sin((y * 0.16 + n * 11.5) * 1.9);
+      const sharp = Math.pow(Math.max(0, 0.5 + 0.5 * ring), 1.55);
+      const fiber = (smoothNoise2D(x * 0.08, y * 0.65, 241) - 0.5) * 20;
+      const pore = (hash2(x, y, 257) - 0.5) * 9;
 
-    const hv = Math.max(15, Math.min(245, Math.round(128 + grain * 2.6)));
-    hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
-    hCtx.fillRect(0, y, size, 2);
+      const v = Math.max(115, Math.min(248, Math.round(176 + sharp * 48 + fiber * 0.7 + pore)));
+      const idx = (y * size + x) * 4;
+      ad[idx] = v;
+      ad[idx + 1] = Math.round(v * 0.94);
+      ad[idx + 2] = Math.round(v * 0.87);
+      ad[idx + 3] = 255;
 
-    const rv = Math.max(60, Math.min(220, Math.round(135 - grain * 1.9)));
-    rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
-    rCtx.fillRect(0, y, size, 2);
+      const hv = Math.max(12, Math.min(246, Math.round(115 + sharp * 56 + fiber * 1.6 + pore)));
+      hd[idx] = hv;
+      hd[idx + 1] = hv;
+      hd[idx + 2] = hv;
+      hd[idx + 3] = 255;
+
+      const rv = Math.max(52, Math.min(225, Math.round(152 - sharp * 48 + pore)));
+      rd[idx] = rv;
+      rd[idx + 1] = rv;
+      rd[idx + 2] = rv;
+      rd[idx + 3] = 255;
+    }
   }
+  aCtx.putImageData(aImg, 0, 0);
+  hCtx.putImageData(hImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
 
-  // Organic wood knots & subtle polish wear streaks
-  for (let k = 0; k < 5; k++) {
-    const kx = 60 + Math.random() * (size - 120);
-    const ky = 40 + Math.random() * (size - 80);
-    const kr = 12 + Math.random() * 18;
+  // Organic wood knots
+  for (let k = 0; k < 4; k++) {
+    const kx = 65 + hash2(k, 1, 311) * (size - 130);
+    const ky = 45 + hash2(k, 2, 311) * (size - 90);
+    const kr = 12 + hash2(k, 3, 311) * 14;
     const kg = aCtx.createRadialGradient(kx, ky, 2, kx, ky, kr);
-    kg.addColorStop(0, 'rgba(60, 35, 18, 0.55)');
-    kg.addColorStop(0.6, 'rgba(95, 62, 34, 0.25)');
+    kg.addColorStop(0, 'rgba(65, 38, 20, 0.55)');
+    kg.addColorStop(0.6, 'rgba(105, 68, 38, 0.22)');
     kg.addColorStop(1, 'rgba(0,0,0,0)');
     aCtx.fillStyle = kg;
     aCtx.beginPath();
-    aCtx.ellipse(kx, ky, kr * 2.1, kr * 0.85, 0, 0, Math.PI * 2);
+    aCtx.ellipse(kx, ky, kr * 2.2, kr * 0.85, 0, 0, Math.PI * 2);
     aCtx.fill();
   }
 
@@ -1105,7 +1639,7 @@ export function getRichWoodPbrMaps() {
   map.repeat.set(2, 2);
   map.anisotropy = 4;
 
-  const normalMap = heightCanvasToNormalTexture(hC, 2.2, 2);
+  const normalMap = heightCanvasToNormalTexture(hC, 2.5, 2);
   const roughnessMap = new THREE.CanvasTexture(rC);
   roughnessMap.wrapS = THREE.RepeatWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;

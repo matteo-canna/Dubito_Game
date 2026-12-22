@@ -38,7 +38,8 @@ function ensureBoxProjectedUVs(geometry, scale = 0.75) {
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
 }
 
-const HERO_PBR_MODELS = new Set([
+// Apply shared rich wood/leather/brushed-metal PBR maps across ALL pub furniture, tabletop & wall props!
+const PBR_ENHANCED_MODELS = new Set([
   'poker_table',
   'speakeasy_bar_counter',
   'pub_chair',
@@ -49,21 +50,41 @@ const HERO_PBR_MODELS = new Set([
   'whiskey_glass',
   'ashtray',
   'dice_cup',
+  'poison_vial',
   'side_table',
-  'speakeasy_booth'
+  'speakeasy_booth',
+  'wine_rack',
+  'floor_lamp_noir',
+  'wurlitzer_jukebox',
+  'vintage_gramophone',
+  'vintage_slot_machine',
+  'whiskey_cabinet',
+  'pool_table',
+  'poker_chest',
+  'speakeasy_door',
+  'wall_clock',
+  'coat_rack',
+  'wall_sconce',
+  'beer_tap_tower',
+  'cash_register',
+  'wall_shelf_decor',
+  'trophy_stag_head',
+  'billiard_lamp',
+  'ceiling_fan_noir',
+  'cage_lamp'
 ]);
 
 function enhanceBlenderMaterial(mesh, modelName) {
   const isChar = ['scubby', 'foxy', 'bristle', 'toar'].includes(modelName);
-  const isHero = HERO_PBR_MODELS.has(modelName);
+  const isPbr = PBR_ENHANCED_MODELS.has(modelName);
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   const woodPbr = getRichWoodPbrMaps();
   const leatherPbr = getWornLeatherPbrMaps();
   const metalPbr = getBrushedMetalPbrMaps();
   const microNormal = getOrganicMicroBumpMap();
 
-  if (isHero) {
-    ensureBoxProjectedUVs(mesh.geometry, modelName === 'poker_table' ? 0.65 : 0.9);
+  if (isPbr) {
+    ensureBoxProjectedUVs(mesh.geometry, modelName === 'poker_table' ? 0.65 : 0.92);
   }
 
   for (const m of mats) {
@@ -82,36 +103,50 @@ function enhanceBlenderMaterial(mesh, modelName) {
       continue;
     }
 
-    // Hero foreground & mid-ground models get full wood/leather/metal PBR maps; distant props stay ultra-fast!
-    if (/mahogany|walnut|oak|wood|bar|table|chair|stool|door|frame|shelf|cue|cabinet|plaque|chest|clock/i.test(mName) && (m.metalness || 0) < 0.45 && !/leather|cushion|padded|felt|glass|brass|iron|metal|chrome|gold|bulb|shade|enamel|green/i.test(mName)) {
-      if (isHero) {
+    // All pub & tabletop props receive shared photorealistic wood/leather/metal PBR maps (0 extra VRAM / 0 extra draw calls!)
+    if (
+      /mahogany|walnut|oak|wood|bar|table|chair|stool|door|frame|shelf|cue|cabinet|plaque|chest|clock|rack|barrel|juke|slot|gramo|fan|booth_wood/i.test(mName) &&
+      (m.metalness || 0) < 0.45 &&
+      !/leather|cushion|padded|felt|glass|brass|iron|metal|chrome|gold|bulb|shade|enamel|green|liquid|amber|label/i.test(mName)
+    ) {
+      if (isPbr) {
         m.map = woodPbr.map;
         m.normalMap = woodPbr.normalMap;
-        m.normalScale = new THREE.Vector2(0.85, 0.85);
+        m.normalScale = new THREE.Vector2(0.92, 0.92);
         m.roughnessMap = woodPbr.roughnessMap;
       }
-      m.roughness = Math.min(0.64, Math.max(0.32, m.roughness));
-      m.envMapIntensity = 1.15;
+      m.roughness = Math.min(0.58, Math.max(0.28, m.roughness));
+      m.envMapIntensity = 1.28;
       if (modelName === 'poker_table' && mName.includes('mahogany')) {
-        m.color.multiplyScalar(0.72);
+        m.color.multiplyScalar(0.76);
       }
-    } else if (/leather|cushion|padded|booth|velvet|apron|coat/i.test(mName)) {
-      if (isHero) {
+    } else if (/leather|cushion|padded|booth|velvet|apron|coat|fabric|shade/i.test(mName) && !/lamp|bulb|glass/i.test(mName)) {
+      if (isPbr) {
         m.map = leatherPbr.map;
         m.normalMap = leatherPbr.normalMap;
-        m.normalScale = new THREE.Vector2(0.75, 0.75);
+        m.normalScale = new THREE.Vector2(0.85, 0.85);
+        m.roughnessMap = leatherPbr.roughnessMap;
       }
-      m.envMapIntensity = 0.95;
-    } else if ((m.metalness || 0) >= 0.6 || /brass|gold|iron|chrome|steel|metal|spigot|ring|foil|register/i.test(mName)) {
-      if (isHero) {
+      m.envMapIntensity = 1.05;
+    } else if ((m.metalness || 0) >= 0.55 || /brass|gold|iron|chrome|steel|metal|spigot|ring|foil|register|hoop|hinge|knob|horn|tap|pipe|bronze|copper/i.test(mName)) {
+      if (isPbr) {
+        m.normalMap = metalPbr.normalMap;
+        m.normalScale = new THREE.Vector2(0.55, 0.55);
         m.roughnessMap = metalPbr.roughnessMap;
       }
-      m.envMapIntensity = 1.85;
-    } else if (/glass|bottle|decanter|liquid/i.test(mName)) {
-      m.roughness = Math.min(0.12, m.roughness);
-      m.envMapIntensity = 2.1;
+      m.roughness = Math.min(0.42, Math.max(0.16, m.roughness));
+      m.envMapIntensity = 2.05;
+    } else if (/glass|bottle|decanter|liquid|amber|crystal|whiskey|wine/i.test(mName)) {
+      m.roughness = Math.min(0.09, m.roughness);
+      m.metalness = Math.max(0.14, m.metalness || 0);
+      m.envMapIntensity = 2.45;
+    } else if (/felt|baize/i.test(mName)) {
+      m.normalMap = microNormal;
+      m.normalScale = new THREE.Vector2(0.45, 0.45);
+      m.roughness = 0.92;
+      m.envMapIntensity = 0.72;
     } else {
-      m.envMapIntensity = 0.88;
+      m.envMapIntensity = 0.95;
     }
     m.needsUpdate = true;
   }
@@ -216,8 +251,6 @@ export async function preloadBlenderProps(onProgress = null) {
     'speakeasy_booth',
     'wall_shelf_decor',
     'poker_chest',
-    'bartender_noir',
-    'patron_noir',
     'pool_table',
     'wine_rack',
     'vintage_slot_machine',
@@ -237,7 +270,7 @@ export async function preloadBlenderProps(onProgress = null) {
     'wall_sconce', 'beer_tap_tower', 'cash_register', 'side_table',
     'vintage_gramophone', 'wall_clock', 'coat_rack',
     'speakeasy_booth', 'wall_shelf_decor', 'poker_chest',
-    'bartender_noir', 'patron_noir', 'pool_table',
+    'pool_table',
     'wine_rack', 'vintage_slot_machine', 'floor_lamp_noir',
     'poker_table', 'speakeasy_bar_counter', 'ceiling_fan_noir', 'speakeasy_door',
     'billiard_lamp', 'whiskey_cabinet', 'trophy_stag_head'

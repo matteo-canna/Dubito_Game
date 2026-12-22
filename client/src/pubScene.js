@@ -20,16 +20,19 @@ import {
   createNoirPosterTexture,
   createDartboardTexture,
   createMirrorTexture,
-  createRugTexture,
+  createRugMaps,
   createChalkboardTexture,
-  createSoftGlowTexture
+  createSoftGlowTexture,
+  createRainyWindowTexture,
+  createWhiskeyLabelTexture,
+  createCeilingMaps,
+  getRichWoodPbrMaps,
+  getBrushedMetalPbrMaps
 } from './cardTextures.js';
 import {
   CharacterAvatar,
   createRevolverMesh,
   createFirstPersonHands,
-  createBackgroundPatron,
-  createBartender,
   createDiceCupMesh,
   createPoisonVialMesh,
   createDieMesh,
@@ -253,7 +256,7 @@ export class PubScene {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x070504);
-    this.scene.fog = new THREE.FogExp2(0x0a0705, 0.056);
+    this.scene.fog = new THREE.FogExp2(0x0a0705, 0.044);
     this.scene.environment = buildDarkPubEnvMap(this.renderer);
 
     this.baseFov = 58;
@@ -575,43 +578,116 @@ export class PubScene {
     }
     this.ashtraySmokeSprites = [];
 
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0x997333, roughness: 0.28, metalness: 0.92 });
+    const metalPbr = getBrushedMetalPbrMaps();
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: 0xb6893e,
+      roughness: 0.24,
+      metalness: 0.92,
+      normalMap: metalPbr.normalMap,
+      normalScale: new THREE.Vector2(0.4, 0.4),
+      roughnessMap: metalPbr.roughnessMap,
+      envMapIntensity: 2.1
+    });
+    const amberLiquidMat = new THREE.MeshStandardMaterial({
+      color: 0xb85812,
+      emissive: 0x3b1502,
+      emissiveIntensity: 0.45,
+      roughness: 0.08,
+      metalness: 0.08,
+      envMapIntensity: 2.2
+    });
+    const iceMat = new THREE.MeshStandardMaterial({
+      color: 0xe6f2ff,
+      roughness: 0.08,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.58,
+      envMapIntensity: 2.4
+    });
 
-    // 4 Recessed Brass Cup-Holder Rings + Blender Whiskey Glasses
+    // 4 Engraved Brass Coaster Rings + Blender Crystal Whiskey Glasses with Amber Bourbon & Ice Cubes!
     const glassAngles = [0.65, 2.2, 3.85, 5.4];
     for (const ang of glassAngles) {
       const gx = Math.cos(ang) * 0.96;
       const gz = Math.sin(ang) * 0.96;
-      this.addContactShadow(this.tablePropsGroup, gx, 0.762, gz, 0.088);
+      this.addContactShadow(this.tablePropsGroup, gx, 0.762, gz, 0.092);
 
-      const holder = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.007, 8, 20), brassMat);
+      // Coaster disc + beveled brass rim
+      const coasterBase = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.056, 0.058, 0.005, 20),
+        new THREE.MeshStandardMaterial({ color: 0x24130b, roughness: 0.65, metalness: 0.1 })
+      );
+      coasterBase.position.set(gx, 0.763, gz);
+      this.tablePropsGroup.add(coasterBase);
+
+      const holder = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.0065, 8, 22), brassMat);
       holder.rotation.x = Math.PI / 2;
-      holder.position.set(gx, 0.764, gz);
+      holder.position.set(gx, 0.766, gz);
       this.tablePropsGroup.add(holder);
 
       const glbGlass = cloneBlenderProp('whiskey_glass');
       if (glbGlass) {
-        glbGlass.position.set(gx, 0.762, gz);
+        glbGlass.position.set(gx, 0.765, gz);
         glbGlass.rotation.y = ang;
         this.tablePropsGroup.add(glbGlass);
       } else {
         const glass = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.044, 0.036, 0.095, 12),
-          new THREE.MeshStandardMaterial({ color: 0xe6ad63, roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.72 })
+          new THREE.CylinderGeometry(0.044, 0.036, 0.095, 16),
+          new THREE.MeshStandardMaterial({ color: 0xead8be, roughness: 0.08, metalness: 0.14, transparent: true, opacity: 0.42, envMapIntensity: 2.4 })
         );
-        glass.position.set(gx, 0.808, gz);
+        glass.position.set(gx, 0.812, gz);
         this.tablePropsGroup.add(glass);
       }
+      // Subtle amber bourbon & tilted ice cube gleaming inside each glass
+      const liq = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.029, 0.036, 12), amberLiquidMat);
+      liq.position.set(gx, 0.790, gz);
+      this.tablePropsGroup.add(liq);
+      const ice = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.020, 0.022), iceMat);
+      ice.position.set(gx + 0.006, 0.803, gz - 0.004);
+      ice.rotation.set(0.32, ang + 0.5, 0.24);
+      this.tablePropsGroup.add(ice);
     }
 
-    // Center Bourbon Bottle (Blender 4.5 whiskey_bottle.glb!)
-    this.addContactShadow(this.tablePropsGroup, -0.44, 0.762, -0.32, 0.11);
+    // Hero Center Bourbon Bottle (Blender 4.5 whiskey_bottle.glb + Custom 1924 Parchment Label + Gold Foil Neck Collar!)
+    this.addContactShadow(this.tablePropsGroup, -0.44, 0.762, -0.32, 0.12);
     const glbBottle = cloneBlenderProp('whiskey_bottle');
     if (glbBottle) {
       glbBottle.position.set(-0.44, 0.762, -0.32);
       glbBottle.rotation.y = 0.45;
       this.tablePropsGroup.add(glbBottle);
+
+      // Wrap authentic "DUBITO 1924 • KENTUCKY STRAIGHT BOURBON" parchment label & brass neck seal
+      const heroLabel = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0565, 0.0565, 0.115, 20, 1, true, -Math.PI * 0.65, Math.PI * 1.3),
+        new THREE.MeshStandardMaterial({
+          map: createWhiskeyLabelTexture(),
+          roughness: 0.72,
+          metalness: 0.04,
+          side: THREE.FrontSide
+        })
+      );
+      heroLabel.position.set(-0.44, 0.875, -0.32);
+      heroLabel.rotation.y = 0.75;
+      this.tablePropsGroup.add(heroLabel);
+
+      const foilCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.022, 0.042, 14), brassMat);
+      foilCollar.position.set(-0.44, 1.072, -0.32);
+      this.tablePropsGroup.add(foilCollar);
     }
+
+    // Vintage Brass Matchbox + Sealed Playing Card Tuck Box resting near the ashtray for authentic tabletop clutter
+    const tuckBox = new THREE.Mesh(
+      new THREE.BoxGeometry(0.068, 0.022, 0.094),
+      new THREE.MeshStandardMaterial({ map: getCardBackTexture(), roughness: 0.45, metalness: 0.1 })
+    );
+    tuckBox.position.set(-0.56, 0.773, -0.18);
+    tuckBox.rotation.y = 0.38;
+    this.tablePropsGroup.add(tuckBox);
+
+    const lighter = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.054, 0.014), brassMat);
+    lighter.position.set(0.35, 0.789, -0.44);
+    lighter.rotation.set(Math.PI / 2, 0.62, 0);
+    this.tablePropsGroup.add(lighter);
 
     // Aged Brass Ashtray + Rising Smoke Wisp (Blender 4.5 ashtray.glb!)
     this.addContactShadow(this.tablePropsGroup, 0.46, 0.762, -0.34, 0.13);
@@ -745,7 +821,7 @@ export class PubScene {
       }
     }
 
-    // 6. 4 Turned-Leg Bistro Side Tables with Brass Candelabrum, Flickering Flame & Bottle!
+    // 6. 4 Turned-Leg Bistro Side Tables with Brass Candelabrum, Whiskey Glasses & Bottles (lived-in speakeasy booths — zero dummy NPCs!)
     const sideCoords = [[-4.35, -3.35], [4.35, -3.25], [-4.35, 3.55], [4.35, 3.55]];
     sideCoords.forEach(([tx, tz], i) => {
       const tbl = cloneBlenderProp('side_table');
@@ -758,6 +834,20 @@ export class PubScene {
           }
         });
         this.envPropsGroup.add(tbl);
+
+        // Add atmospheric tabletop whiskey glasses & spare bourbon bottle on each bistro table
+        const sideGlass = cloneBlenderProp('whiskey_glass');
+        if (sideGlass) {
+          sideGlass.position.set(tx + (tx < 0 ? 0.18 : -0.18), 0.772, tz + 0.14);
+          this.envPropsGroup.add(sideGlass);
+        }
+        if (i % 2 === 0) {
+          const sideAsh = cloneBlenderProp('ashtray');
+          if (sideAsh) {
+            sideAsh.position.set(tx + (tx < 0 ? -0.16 : 0.16), 0.772, tz - 0.12);
+            this.envPropsGroup.add(sideAsh);
+          }
+        }
       }
     });
 
@@ -829,35 +919,24 @@ export class PubScene {
       this.envPropsGroup.add(chest2);
     }
 
-    // 13. Sculpted Blender Noir Bartender behind the bar (swaps out placeholder bartender cleanly!)
-    const glbBart = cloneBlenderProp('bartender_noir');
-    if (glbBart) {
-      if (this.bartender?.group) this.bartender.group.visible = false;
-      glbBart.position.set(0.75, 0, -5.65);
-      this.envPropsGroup.add(glbBart);
-      this.bartender = { group: glbBart, head: glbBart, wipeArm: null, isBlenderNpc: true };
+    // 13. Bar Counter Hero Glassware & Cocktail Setting (no stiff background dummy NPCs — pure photorealistic pub!)
+    const barBottle = cloneBlenderProp('whiskey_bottle');
+    if (barBottle) {
+      barBottle.position.set(-0.62, 1.145, -4.92);
+      barBottle.rotation.y = 0.25;
+      this.envPropsGroup.add(barBottle);
     }
-
-    // 14. 3 Sculpted Blender Noir Patrons in trench coats & tilted fedoras seated at side booths!
-    const patronSpots = [
-      { pos: [-5.48, 0.04, -3.35], rotY: Math.PI / 2 },
-      { pos: [5.48, 0.04, -3.25], rotY: -Math.PI / 2 },
-      { pos: [-5.48, 0.04, 3.55], rotY: Math.PI / 2 }
-    ];
-    let swappedPatrons = false;
-    patronSpots.forEach((ps, i) => {
-      const gp = cloneBlenderProp('patron_noir');
-      if (gp) {
-        swappedPatrons = true;
-        gp.position.set(...ps.pos);
-        gp.rotation.y = ps.rotY;
-        this.envPropsGroup.add(gp);
+    for (const bx of [-0.42, -0.26, 1.25]) {
+      const barGlass = cloneBlenderProp('whiskey_glass');
+      if (barGlass) {
+        barGlass.position.set(bx, 1.145, -4.88);
+        this.envPropsGroup.add(barGlass);
       }
-    });
-    if (swappedPatrons) {
-      for (const oldP of this.bgPatrons) {
-        if (oldP.group) oldP.group.visible = false;
-      }
+    }
+    const barAshtray = cloneBlenderProp('ashtray');
+    if (barAshtray) {
+      barAshtray.position.set(1.48, 1.145, -4.84);
+      this.envPropsGroup.add(barAshtray);
     }
 
     // 15. Vintage Speakeasy Pool Table (mahogany, green baize, colored billiard balls & cue) + green pendant shade!
@@ -958,22 +1037,25 @@ export class PubScene {
       this.envPropsGroup.add(stag2);
     }
 
-    // Freeze static scene-graph transforms (skip animated bartender & candle flames) to eliminate per-frame matrix CPU overhead
+    // Freeze static scene-graph transforms (skip animated candle flames) to eliminate per-frame matrix CPU overhead
     const animatedSkip = new Set();
-    if (this.bartender?.group) animatedSkip.add(this.bartender.group);
     for (const cf of this.candleFlames) animatedSkip.add(cf.mesh);
     this.freezeStaticMatrices(this.envPropsGroup, animatedSkip);
     this.freezeStaticMatrices(this.pokerTableSlot);
   }
 
   buildPubEnvironment() {
-    const woodMaps = createWoodMaps(5);
+    const woodMaps = createWoodMaps(6);
     const feltMaps = createFeltMaps();
     const brickMaps = createBrickMaps(4, 2);
-    const leatherMaps = createLeatherMaps();
+    const rugMaps = createRugMaps();
+    const ceilingMaps = createCeilingMaps(5);
+    const richWoodPbr = getRichWoodPbrMaps();
+    const metalPbr = getBrushedMetalPbrMaps();
+    const rainyWinTex = createRainyWindowTexture();
 
-    // 1. DRAMATIC CHIAROSCURO SPEAKEASY LIGHTING (1 shadow caster + 2 warm/noir point lights + high-contrast IBL!)
-    const hemi = new THREE.HemisphereLight(0x3a5275, 0x120a07, 0.44);
+    // 1. DRAMATIC CHIAROSCURO SPEAKEASY LIGHTING (1 shadow caster + 3 warm raking bounce lights so 1024px brick & hardwood normal maps pop!)
+    const hemi = new THREE.HemisphereLight(0x526480, 0x26160e, 0.58);
     this.scene.add(hemi);
 
     // Swaying Industrial Wire-Cage Pendant Lamp
@@ -1020,38 +1102,56 @@ export class PubScene {
     this.lampPivot.add(this.volumetricCone.mesh);
 
     // Warm amber-crimson back-bar glow illuminating the turned glass bottles & brass rail!
-    this.neonLight = new THREE.PointLight(0xea6a38, 8.8, 12.5, 1.45);
-    this.neonLight.position.set(0, 2.55, -5.05);
+    this.neonLight = new THREE.PointLight(0xea6a38, 9.6, 13.5, 1.42);
+    this.neonLight.position.set(0, 2.55, -4.85);
     this.scene.add(this.neonLight);
 
-    // 2. UNDERGROUND SPEAKEASY ARCHITECTURE: AGED HARDWOOD FLOOR, PERSIAN RUG, COFFERED CEILING & WAINSCOTING
+    // Raking warm amber sconce/floor-lamp fill so the 1024px exposed brick mortar & waxed hardwood floor planks gleam in 3D relief!
+    const wallRakeLight = new THREE.PointLight(0xffa44c, 7.2, 12.5, 1.5);
+    wallRakeLight.position.set(-4.15, 2.35, -1.15);
+    this.scene.add(wallRakeLight);
+
+    // 2. PHOTOREALISTIC SPEAKEASY ARCHITECTURE: 1024px AGED HARDWOOD FLOOR, WOVEN PERSIAN RUG, PRESSED-TIN CEILING & WAINSCOTING
     const floorMat = new THREE.MeshStandardMaterial({
       map: woodMaps.map,
       normalMap: woodMaps.normalMap,
-      normalScale: new THREE.Vector2(1.25, 1.25),
+      normalScale: new THREE.Vector2(1.55, 1.55),
       roughnessMap: woodMaps.roughnessMap,
-      roughness: 0.66,
-      metalness: 0.12,
-      envMapIntensity: 1.25
+      roughness: 0.72,
+      metalness: 0.08,
+      envMapIntensity: 1.48
     });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this.scene.add(floor);
 
-    // Ornate worn vintage Persian rug centered beneath the poker table
-    const rug = new THREE.Mesh(
-      new THREE.PlaneGeometry(4.6, 4.6),
-      new THREE.MeshStandardMaterial({ map: createRugTexture(), roughness: 0.94, metalness: 0.02 })
-    );
-    rug.rotation.x = -Math.PI / 2;
-    rug.position.y = 0.005;
+    // Ornate Woven Vintage Persian Rug (with real woven thread normal map & subtle braided fringe!)
+    const rugMat = new THREE.MeshStandardMaterial({
+      map: rugMaps.map,
+      normalMap: rugMaps.normalMap,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: rugMaps.roughnessMap,
+      roughness: 0.94,
+      metalness: 0.02,
+      envMapIntensity: 0.65
+    });
+    const rug = new THREE.Mesh(new THREE.BoxGeometry(4.65, 0.012, 4.65), rugMat);
+    rug.position.y = 0.006;
     rug.receiveShadow = true;
     this.scene.add(rug);
 
+    // Pressed-tin 1924 cellar ceiling (textured + embossed normal map!)
     const ceil = new THREE.Mesh(
       new THREE.PlaneGeometry(16, 16),
-      new THREE.MeshStandardMaterial({ color: 0x100a08, roughness: 0.95 })
+      new THREE.MeshStandardMaterial({
+        map: ceilingMaps.map,
+        normalMap: ceilingMaps.normalMap,
+        normalScale: new THREE.Vector2(1.35, 1.35),
+        roughness: 0.68,
+        metalness: 0.26,
+        envMapIntensity: 1.05
+      })
     );
     ceil.position.y = 5.25;
     ceil.rotation.x = Math.PI / 2;
@@ -1060,11 +1160,45 @@ export class PubScene {
     // Static architectural geometry container — merged by material at end of build for ~10 draw calls total!
     const staticArch = new THREE.Group();
 
-    // Coffered timber ceiling beams (cross-hatched heavy walnut rafters!)
-    const beamMat = new THREE.MeshStandardMaterial({ color: 0x1e110a, roughness: 0.72, metalness: 0.06 });
-    const darkWalnutMat = new THREE.MeshStandardMaterial({ color: 0x26140c, roughness: 0.56, metalness: 0.1 });
-    const brassDecorMat = new THREE.MeshStandardMaterial({ color: 0xb98a3c, roughness: 0.26, metalness: 0.92 });
-    const ironMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.45, metalness: 0.82 });
+    // Rich 2D PBR-textured Walnut/Mahogany architectural wood & Brushed Brass/Iron trims!
+    const beamMat = new THREE.MeshStandardMaterial({
+      color: 0x3b2214,
+      map: richWoodPbr.map,
+      normalMap: richWoodPbr.normalMap,
+      normalScale: new THREE.Vector2(1.05, 1.05),
+      roughnessMap: richWoodPbr.roughnessMap,
+      roughness: 0.68,
+      metalness: 0.06,
+      envMapIntensity: 1.15
+    });
+    const darkWalnutMat = new THREE.MeshStandardMaterial({
+      color: 0x4c2917,
+      map: richWoodPbr.map,
+      normalMap: richWoodPbr.normalMap,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: richWoodPbr.roughnessMap,
+      roughness: 0.50,
+      metalness: 0.08,
+      envMapIntensity: 1.32
+    });
+    const brassDecorMat = new THREE.MeshStandardMaterial({
+      color: 0xc29240,
+      normalMap: metalPbr.normalMap,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: metalPbr.roughnessMap,
+      roughness: 0.26,
+      metalness: 0.92,
+      envMapIntensity: 2.05
+    });
+    const ironMat = new THREE.MeshStandardMaterial({
+      color: 0x1d1d20,
+      normalMap: metalPbr.normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: metalPbr.roughnessMap,
+      roughness: 0.42,
+      metalness: 0.84,
+      envMapIntensity: 1.45
+    });
 
     for (const bz of [-4.4, -2.2, 0, 2.2, 4.4]) {
       const beam = new THREE.Mesh(new THREE.BoxGeometry(13.2, 0.28, 0.26), beamMat);
@@ -1089,16 +1223,26 @@ export class PubScene {
       staticArch.add(joist);
     }
 
-    // Exposed weathered brick walls + molded dark wood wainscoting + chair rail + crown molding!
+    // Photorealistic 1024px weathered brick walls + PBR oiled mahogany wainscoting, baseboard plinth, brass inlay & pilasters!
     const brickWallMat = new THREE.MeshStandardMaterial({
       map: brickMaps.map,
       normalMap: brickMaps.normalMap,
-      normalScale: new THREE.Vector2(1.45, 1.45),
+      normalScale: new THREE.Vector2(1.85, 1.85),
       roughnessMap: brickMaps.roughnessMap,
-      roughness: 0.88,
-      envMapIntensity: 0.75
+      roughness: 0.90,
+      metalness: 0.03,
+      envMapIntensity: 0.85
     });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x20120b, roughness: 0.62, metalness: 0.08 });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0x351c0f,
+      map: richWoodPbr.map,
+      normalMap: richWoodPbr.normalMap,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughnessMap: richWoodPbr.roughnessMap,
+      roughness: 0.58,
+      metalness: 0.07,
+      envMapIntensity: 1.22
+    });
     const walls = [
       { pos: [0, 2.65, -6.4], rot: 0 },
       { pos: [0, 2.65, 6.4], rot: Math.PI },
@@ -1115,35 +1259,52 @@ export class PubScene {
       wall.receiveShadow = true;
       wg.add(wall);
 
-      // Molded lower wainscoting
+      // Molded lower wainscoting backing
       const panel = new THREE.Mesh(new THREE.BoxGeometry(13.0, 1.42, 0.08), trimMat);
       panel.position.set(0, 0.71, 0.04);
       wg.add(panel);
 
-      // Chair rail ledge & baseboard trim
-      const chairRail = new THREE.Mesh(new THREE.BoxGeometry(13.0, 0.08, 0.14), darkWalnutMat);
-      chairRail.position.set(0, 1.44, 0.07);
-      wg.add(chairRail);
+      // Stepped baseboard plinth along the floor (grounds every wall realistically!)
+      const baseboard = new THREE.Mesh(new THREE.BoxGeometry(13.0, 0.16, 0.13), beamMat);
+      baseboard.position.set(0, 0.08, 0.065);
+      wg.add(baseboard);
 
-      const crown = new THREE.Mesh(new THREE.BoxGeometry(13.0, 0.18, 0.16), beamMat);
-      crown.position.set(0, 5.14, 0.08);
+      // Sculpted dado chair rail + thin brass inlay trim strip
+      const chairRail = new THREE.Mesh(new THREE.BoxGeometry(13.0, 0.09, 0.15), darkWalnutMat);
+      chairRail.position.set(0, 1.44, 0.075);
+      wg.add(chairRail);
+      const railBrass = new THREE.Mesh(new THREE.BoxGeometry(13.0, 0.016, 0.16), brassDecorMat);
+      railBrass.position.set(0, 1.38, 0.08);
+      wg.add(railBrass);
+
+      const crown = new THREE.Mesh(new THREE.BoxGeometry(13.0, 0.20, 0.18), beamMat);
+      crown.position.set(0, 5.14, 0.09);
       wg.add(crown);
 
-      // Raised wooden wainscoting panel frames (adds real architectural depth!)
+      // Recessed double-molded wainscoting bays with vertical stiles & brass corner studs
       for (let k = -5.4; k <= 5.4; k += 1.35) {
-        const inset = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.92, 0.03), darkWalnutMat);
-        inset.position.set(k, 0.72, 0.09);
-        wg.add(inset);
+        const outerMold = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.94, 0.03), darkWalnutMat);
+        outerMold.position.set(k, 0.76, 0.092);
+        wg.add(outerMold);
+        const innerField = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.80, 0.045), trimMat);
+        innerField.position.set(k, 0.76, 0.094);
+        wg.add(innerField);
       }
 
-      // Vertical brick/timber pilasters framing the room bays
+      // Fluted timber pilasters with molded bases, capitals & brass collar bands
       for (const px of [-3.9, 3.9]) {
         const pil = new THREE.Mesh(new THREE.BoxGeometry(0.32, 5.2, 0.24), beamMat);
         pil.position.set(px, 2.6, 0.12);
         wg.add(pil);
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.30), darkWalnutMat);
-        cap.position.set(px, 4.95, 0.14);
+        const base = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.30), darkWalnutMat);
+        base.position.set(px, 0.12, 0.14);
+        wg.add(base);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.18, 0.32), darkWalnutMat);
+        cap.position.set(px, 4.94, 0.14);
         wg.add(cap);
+        const collar = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.045, 0.28), brassDecorMat);
+        collar.position.set(px, 4.82, 0.13);
+        wg.add(collar);
       }
       staticArch.add(wg);
     }
@@ -1154,13 +1315,13 @@ export class PubScene {
       staticArch.add(pillar);
     }
 
-    // 3. TALL PUB WINDOWS WITH VENETIAN BLINDS, HEAVY VELVET DRAPES & COOL STREETLIGHT SHAFTS!
-    const winGlassMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.30, 0.54, 0.90) });
-    const drapeMat = new THREE.MeshStandardMaterial({ color: 0x3b0f14, roughness: 0.92, metalness: 0.02 });
+    // 3. TALL PUB WINDOWS WITH RAINY MIDNIGHT ALLEY BOKEH, WARM WOOD VENETIAN BLINDS & PLEATED VELVET DRAPES!
+    const winGlassMat = new THREE.MeshBasicMaterial({ map: rainyWinTex });
+    const drapeMat = new THREE.MeshStandardMaterial({ color: 0x3b0f14, roughness: 0.90, metalness: 0.02 });
     const shaftMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.055,
+      opacity: 0.045,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide
@@ -1170,30 +1331,38 @@ export class PubScene {
       winGroup.position.set(side * 6.32, 3.05, 0.0);
       winGroup.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
 
-      const winFrame = new THREE.Mesh(new THREE.BoxGeometry(1.82, 2.12, 0.10), beamMat);
+      const winFrame = new THREE.Mesh(new THREE.BoxGeometry(1.92, 2.22, 0.12), darkWalnutMat);
       winGroup.add(winFrame);
 
-      const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.56, 1.88), winGlassMat);
-      pane.position.z = 0.055;
+      // Molded projecting wooden windowsill
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.08, 0.22), darkWalnutMat);
+      sill.position.set(0, -1.12, 0.07);
+      winGroup.add(sill);
+
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.62, 1.94), winGlassMat);
+      pane.position.z = 0.064;
       winGroup.add(pane);
 
-      // Horizontal Venetian Blind Slats
-      for (let s = 0; s < 10; s++) {
-        const slat = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.045, 0.06), beamMat);
-        slat.position.set(0, -0.78 + s * 0.175, 0.075);
-        slat.rotation.x = 0.42;
+      // Refined thinner angled wood Venetian blind slats (lets the rainy city glow peek through naturally!)
+      for (let s = 0; s < 13; s++) {
+        const slat = new THREE.Mesh(new THREE.BoxGeometry(1.60, 0.028, 0.052), beamMat);
+        slat.position.set(0, -0.84 + s * 0.14, 0.082);
+        slat.rotation.x = 0.56;
         winGroup.add(slat);
       }
 
-      // Curtain rod + heavy crimson velvet drapes flanking each window
-      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 2.45, 8), brassDecorMat);
+      // Curtain rod + brass finials + pleated crimson velvet drapes flanking each window
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 2.52, 8), brassDecorMat);
       rod.rotation.z = Math.PI / 2;
-      rod.position.set(0, 1.14, 0.12);
+      rod.position.set(0, 1.18, 0.13);
       winGroup.add(rod);
       for (const ds of [-1, 1]) {
-        const drape = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, 2.45, 10), drapeMat);
+        const finial = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), brassDecorMat);
+        finial.position.set(ds * 1.28, 1.18, 0.13);
+        winGroup.add(finial);
+        const drape = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, 2.48, 12), drapeMat);
         drape.scale.set(1.0, 1.0, 0.55);
-        drape.position.set(ds * 0.96, -0.05, 0.12);
+        drape.position.set(ds * 0.99, -0.04, 0.13);
         winGroup.add(drape);
       }
 
@@ -1207,8 +1376,23 @@ export class PubScene {
     }
 
     // 4. WALL ART, CHALKBOARD MENU, DARTBOARD, NEON, COPPER PIPES & OVERHEAD GLASS RACK
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b2212, roughness: 0.46, metalness: 0.25 });
-    const copperMat = new THREE.MeshStandardMaterial({ color: 0x8f4e2a, roughness: 0.34, metalness: 0.88 });
+    const frameMat = new THREE.MeshStandardMaterial({
+      color: 0x4a2915,
+      map: richWoodPbr.map,
+      normalMap: richWoodPbr.normalMap,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      roughness: 0.42,
+      metalness: 0.15,
+      envMapIntensity: 1.35
+    });
+    const copperMat = new THREE.MeshStandardMaterial({
+      color: 0x9c552d,
+      normalMap: metalPbr.normalMap,
+      roughnessMap: metalPbr.roughnessMap,
+      roughness: 0.30,
+      metalness: 0.90,
+      envMapIntensity: 1.9
+    });
 
     // Industrial speakeasy copper pipes running along ceiling edges & down corner walls!
     for (const side of [-1, 1]) {
@@ -1262,7 +1446,12 @@ export class PubScene {
       pg.add(innerRim);
       const art = new THREE.Mesh(
         new THREE.PlaneGeometry(0.92, 1.22),
-        new THREE.MeshStandardMaterial({ map: createNoirPosterTexture(p.idx), roughness: 0.72 })
+        new THREE.MeshStandardMaterial({
+          map: createNoirPosterTexture(p.idx),
+          roughness: 0.22,
+          metalness: 0.10,
+          envMapIntensity: 1.35
+        })
       );
       art.position.z = 0.04;
       pg.add(art);
@@ -1524,20 +1713,7 @@ export class PubScene {
     this.legacyDoorGroup = doorGroup;
     this.scene.add(doorGroup);
 
-    // Living Bartender behind the bar!
-    this.bartender = createBartender();
-    this.bartender.group.position.set(0.85, 0, -5.68);
-    this.scene.add(this.bartender.group);
-
-    // 6. SHADOWY BACKGROUND PATRONS (Blender side_table, bar_stool, oak_barrel, wurlitzer_jukebox, wall_sconce, beer_tap_tower, cash_register mount via populateEnvironmentProps!)
-    const bgTableCoords = [[-4.35, -3.35], [4.35, -3.25], [-4.35, 3.55]];
-    bgTableCoords.forEach(([tx, tz], i) => {
-      const patron = createBackgroundPatron(i);
-      patron.group.position.set(tx + (tx < 0 ? -0.68 : 0.68), 0, tz - 0.32);
-      patron.group.rotation.y = tx < 0 ? 1.15 : -1.15;
-      this.scene.add(patron.group);
-      this.bgPatrons.push(patron);
-    });
+    // 6. ENVIRONMENT PROPS MOUNT (Blender side_table, bar_stool, oak_barrel, wurlitzer_jukebox, wall_sconce, beer_tap_tower, cash_register — zero background dummy NPCs!)
     this.populateEnvironmentProps();
 
     // 7. SLOWLY SPINNING CEILING FAN
@@ -2228,24 +2404,6 @@ export class PubScene {
       }
       if (this.ceilingFan) {
         this.ceilingFan.rotation.y += dt * 0.75;
-      }
-
-      // Living Pub animations: Bartender wiping glasses & shadowy patrons drinking/nodding
-      if (this.bartender) {
-        if (this.bartender.wipeArm) {
-          this.bartender.wipeArm.rotation.z = Math.sin(elapsed * 3.2) * 0.22;
-        }
-        if (this.bartender.isBlenderNpc) {
-          this.bartender.group.rotation.y = Math.sin(elapsed * 0.55) * 0.16;
-          this.bartender.group.position.y = Math.sin(elapsed * 2.1) * 0.012;
-        } else if (this.bartender.head) {
-          this.bartender.head.rotation.y = Math.sin(elapsed * 0.6) * 0.35;
-        }
-      }
-      for (const p of this.bgPatrons) {
-        p.head.rotation.y = Math.sin(elapsed * 0.75 + p.phase) * 0.25;
-        const sip = Math.max(0, Math.sin(elapsed * 0.55 + p.phase) - 0.72) * 2.4;
-        p.armPivot.rotation.x = -sip * 0.55;
       }
 
       // Soft smoke clouds & ashtray wisps
