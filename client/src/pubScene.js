@@ -334,6 +334,8 @@ export class PubScene {
 
     this.tablePropsGroup = new THREE.Group();
     this.scene.add(this.tablePropsGroup);
+    this.envPropsGroup = new THREE.Group();
+    this.scene.add(this.envPropsGroup);
     this.lampShadeSlot = new THREE.Group();
     this.contactShadowTex = createContactShadowTexture();
 
@@ -351,9 +353,10 @@ export class PubScene {
     this.buildPubEnvironment();
     this.bindInputEvents();
 
-    // Load all 9 Blender 4.5 .glb assets (props + 4 organic characters!) and swap seamlessly
+    // Load all 19 Blender 4.5 .glb assets (tabletop props + 4 sculpted characters + 8 speakeasy environment models!)
     preloadBlenderProps().then(() => {
       this.populateTableProps();
+      this.populateEnvironmentProps();
       this.mountBlenderCageLamp();
       for (const entry of this.avatars.values()) {
         entry.avatar.refreshBlenderAssets();
@@ -535,6 +538,94 @@ export class PubScene {
     chips.instanceMatrix.needsUpdate = true;
     chips.instanceColor.needsUpdate = true;
     this.tablePropsGroup.add(chips);
+  }
+
+  populateEnvironmentProps() {
+    while (this.envPropsGroup.children.length > 0) {
+      this.envPropsGroup.remove(this.envPropsGroup.children[0]);
+    }
+    this.candleFlames = [];
+
+    // 1. 6 Sculpted Blender Speakeasy Bar Stools along the back bar
+    for (let i = 0; i < 6; i++) {
+      const stool = cloneBlenderProp('bar_stool');
+      if (stool) {
+        stool.position.set(-2.25 + i * 0.90, 0, -4.16);
+        stool.rotation.y = i * 0.4;
+        this.envPropsGroup.add(stool);
+      }
+    }
+
+    // 2. 5 Bulging Staved Oak Whiskey Barrels with Brass Spigots in corners
+    const barrelPlacements = [
+      { pos: [-5.42, 0, -5.32], rotY: 0.45 },
+      { pos: [-4.62, 0, -5.48], rotY: 0.15 },
+      { pos: [-5.02, 0.90, -5.40], rotY: 0.32 },
+      { pos: [5.42, 0, 5.25], rotY: -2.4 },
+      { pos: [-5.35, 0, 5.35], rotY: 2.3 }
+    ];
+    for (const bp of barrelPlacements) {
+      const barrel = cloneBlenderProp('oak_barrel');
+      if (barrel) {
+        barrel.position.set(...bp.pos);
+        barrel.rotation.y = bp.rotY;
+        this.envPropsGroup.add(barrel);
+      }
+    }
+
+    // 3. Art Deco Wurlitzer 1015 Jukebox in back-right corner
+    const juke = cloneBlenderProp('wurlitzer_jukebox');
+    if (juke) {
+      juke.position.set(4.95, 0, -5.35);
+      juke.rotation.y = -0.52;
+      this.envPropsGroup.add(juke);
+    }
+
+    // 4. Polished Brass 3-Tap Beer Tower & Antique Brass Cash Register on the bar counter!
+    const tap = cloneBlenderProp('beer_tap_tower');
+    if (tap) {
+      tap.position.set(-1.45, 1.145, -4.92);
+      this.envPropsGroup.add(tap);
+    }
+    const reg = cloneBlenderProp('cash_register');
+    if (reg) {
+      reg.position.set(2.15, 1.145, -5.02);
+      reg.rotation.y = -0.35;
+      this.envPropsGroup.add(reg);
+    }
+
+    // 5. 5 Curved Brass Gooseneck Wall Sconces with glowing amber shades above artwork & chalkboard
+    const sconceSpots = [
+      { pos: [-6.30, 3.44, -2.75], rotY: Math.PI / 2 },
+      { pos: [-6.30, 3.44, 2.75], rotY: Math.PI / 2 },
+      { pos: [6.30, 3.44, -2.75], rotY: -Math.PI / 2 },
+      { pos: [0, 3.54, 6.30], rotY: Math.PI },
+      { pos: [-4.35, 3.38, -6.28], rotY: 0 }
+    ];
+    for (const sp of sconceSpots) {
+      const sc = cloneBlenderProp('wall_sconce');
+      if (sc) {
+        sc.position.set(...sp.pos);
+        sc.rotation.y = sp.rotY;
+        this.envPropsGroup.add(sc);
+      }
+    }
+
+    // 6. 4 Turned-Leg Bistro Side Tables with Brass Candelabrum, Flickering Flame & Bottle!
+    const sideCoords = [[-4.35, -3.35], [4.35, -3.25], [-4.35, 3.55], [4.35, 3.55]];
+    sideCoords.forEach(([tx, tz], i) => {
+      const tbl = cloneBlenderProp('side_table');
+      if (tbl) {
+        tbl.position.set(tx, 0, tz);
+        tbl.rotation.y = i * 1.1;
+        tbl.traverse((c) => {
+          if (c.isMesh && c.name.includes('CandleFlame')) {
+            this.candleFlames.push({ mesh: c, phase: i * 1.7 });
+          }
+        });
+        this.envPropsGroup.add(tbl);
+      }
+    });
   }
 
   buildPubEnvironment() {
@@ -771,28 +862,41 @@ export class PubScene {
       this.scene.add(winGroup);
     }
 
-    // 4. WALL ART, BRASS WALL SCONCES, CHALKBOARD MENU, DARTBOARD, NEON & WURLITZER JUKEBOX
+    // 4. WALL ART, CHALKBOARD MENU, DARTBOARD, NEON, COPPER PIPES & OVERHEAD GLASS RACK
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b2212, roughness: 0.46, metalness: 0.25 });
-    const bulbGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.55, 0.72) });
-    const sconceShadeMat = new THREE.MeshStandardMaterial({ color: 0x8f5d24, roughness: 0.35, metalness: 0.72 });
+    const copperMat = new THREE.MeshStandardMaterial({ color: 0x8f4e2a, roughness: 0.34, metalness: 0.88 });
 
-    const addWallSconce = (x, y, z, rotY) => {
-      const sg = new THREE.Group();
-      sg.position.set(x, y, z);
-      sg.rotation.y = rotY;
-      sg.add(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.04, 12), brassDecorMat));
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.18, 6), brassDecorMat);
-      arm.rotation.x = Math.PI / 2;
-      arm.position.set(0, 0, 0.09);
-      sg.add(arm);
-      const shade = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.12, 12, 1, true), sconceShadeMat);
-      shade.position.set(0, 0.09, 0.16);
-      sg.add(shade);
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), bulbGlowMat);
-      bulb.position.set(0, 0.05, 0.16);
-      sg.add(bulb);
-      this.scene.add(sg);
-    };
+    // Industrial speakeasy copper pipes running along ceiling edges & down corner walls!
+    for (const side of [-1, 1]) {
+      const pipeH = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 12.6, 10), copperMat);
+      pipeH.rotation.x = Math.PI / 2;
+      pipeH.position.set(side * 6.08, 4.78, 0);
+      this.scene.add(pipeH);
+      const pipeV = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 4.8, 10), copperMat);
+      pipeV.position.set(side * 6.08, 2.4, -5.85);
+      this.scene.add(pipeV);
+    }
+
+    // Overhead wrought-iron & mahogany stemware rack hanging above the back-bar counter!
+    const rackGroup = new THREE.Group();
+    rackGroup.position.set(0, 3.35, -5.02);
+    rackGroup.add(new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.06, 0.72), darkWalnutMat));
+    for (const rx of [-1.85, 1.85]) {
+      const hanger = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.85, 8), ironMat);
+      hanger.position.set(rx, 0.92, 0);
+      rackGroup.add(hanger);
+    }
+    const stemMat = new THREE.MeshStandardMaterial({ color: 0xe8e2d8, roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.55 });
+    for (let gi = 0; gi < 10; gi++) {
+      const gx = -1.62 + gi * 0.36;
+      const cup = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.11, 10, 1, true), stemMat);
+      cup.position.set(gx, -0.14, 0.08);
+      rackGroup.add(cup);
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.08, 6), stemMat);
+      stem.position.set(gx, -0.06, 0.08);
+      rackGroup.add(stem);
+    }
+    this.scene.add(rackGroup);
 
     [
       { pos: [-6.30, 2.55, -2.75], rotY: Math.PI / 2, idx: 0 },
@@ -813,7 +917,6 @@ export class PubScene {
       art.position.z = 0.04;
       pg.add(art);
       this.scene.add(pg);
-      addWallSconce(p.pos[0], p.pos[1] + 0.88, p.pos[2], p.rotY);
     });
 
     // Vintage Chalkboard Menu & House Rules near the bar!
@@ -827,7 +930,6 @@ export class PubScene {
     chalkFace.position.z = 0.036;
     chalkGroup.add(chalkFace);
     this.scene.add(chalkGroup);
-    addWallSconce(-4.35, 3.4, -6.28, 0);
 
     // Bristle Pub Dartboard + wooden cabinet + 3 Darts on Right Brick Wall!
     const dartGroup = new THREE.Group();
@@ -861,55 +963,7 @@ export class PubScene {
     openNeon.rotation.y = Math.PI / 2;
     this.scene.add(openNeon);
 
-    // Oak Whiskey Barrels stacked in room corners (iconic underground tavern atmosphere!)
-    const barrelWoodMat = new THREE.MeshStandardMaterial({ color: 0x3f2414, roughness: 0.78, metalness: 0.05 });
-    const addBarrel = (x, y, z, rotZ = 0) => {
-      const bg = new THREE.Group();
-      bg.position.set(x, y, z);
-      bg.rotation.z = rotZ;
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.30, 0.86, 14), barrelWoodMat);
-      bg.add(body);
-      for (const hy of [-0.30, -0.10, 0.10, 0.30]) {
-        const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.315, 0.014, 6, 16), ironMat);
-        hoop.rotation.x = Math.PI / 2;
-        hoop.position.y = hy;
-        bg.add(hoop);
-      }
-      this.scene.add(bg);
-    };
-    addBarrel(-5.45, 0.43, -5.35);
-    addBarrel(-4.68, 0.43, -5.45);
-    addBarrel(-5.05, 1.29, -5.40);
-    addBarrel(5.45, 0.43, 5.25);
-    addBarrel(-5.35, 0.43, 5.35);
-
-    // Retro Glowing Wurlitzer Jukebox tucked in the back-right corner
-    const jukeGroup = new THREE.Group();
-    jukeGroup.position.set(4.95, 0, -5.35);
-    jukeGroup.rotation.y = -0.52;
-    const jukeBody = new THREE.Mesh(new THREE.BoxGeometry(0.96, 1.65, 0.62), new THREE.MeshStandardMaterial({ color: 0x3b1a10, roughness: 0.42, metalness: 0.22 }));
-    jukeBody.position.y = 0.825;
-    jukeGroup.add(jukeBody);
-    const jukeArch = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.60, 18, 1, false, 0, Math.PI), new THREE.MeshStandardMaterial({ color: 0x2b120b, roughness: 0.38 }));
-    jukeArch.rotation.x = Math.PI / 2;
-    jukeArch.rotation.z = Math.PI / 2;
-    jukeArch.position.y = 1.65;
-    jukeGroup.add(jukeArch);
-    const jukeNeonArch = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.032, 8, 22, Math.PI), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.25, 0.35) }));
-    jukeNeonArch.position.set(0, 1.65, 0.31);
-    jukeGroup.add(jukeNeonArch);
-    const jukeGlowAmber = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.52, 0.04), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.15, 0.38) }));
-    jukeGlowAmber.position.set(0, 1.28, 0.31);
-    jukeGroup.add(jukeGlowAmber);
-    const jukeGrille = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.45, 0.05), brassDecorMat);
-    jukeGrille.position.set(0, 0.48, 0.31);
-    jukeGroup.add(jukeGrille);
-    const jukeGlowTeal = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.10, 0.04), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.5, 1.8) }));
-    jukeGlowTeal.position.set(0, 0.88, 0.31);
-    jukeGroup.add(jukeGlowTeal);
-    this.scene.add(jukeGroup);
-
-    // 5. SPEAKEASY BACK BAR COUNTER + BRASS FOOTRAIL + BEER TAPS + BACKLIT SHELVES + 54 BOTTLES + BARTENDER!
+    // 5. SPEAKEASY BACK BAR COUNTER + BRASS FOOTRAIL + BACKLIT SHELVES + 54 BOTTLES + BARTENDER!
     const barWood = new THREE.MeshStandardMaterial({ color: 0x361c10, roughness: 0.48, metalness: 0.1 });
     const barTopMat = new THREE.MeshStandardMaterial({ color: 0x221008, roughness: 0.24, metalness: 0.18 });
     const counter = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.08, 0.86), barWood);
@@ -930,22 +984,6 @@ export class PubScene {
     footRail.rotation.z = Math.PI / 2;
     footRail.position.set(0, 0.18, -4.45);
     this.scene.add(footRail);
-
-    // Vintage Brass Draft Beer Tap Tower on bar counter
-    const tapTower = new THREE.Group();
-    tapTower.position.set(-1.35, 1.15, -4.92);
-    tapTower.add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 0.34, 12), brassDecorMat));
-    const tapBar = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.34, 10), brassDecorMat);
-    tapBar.rotation.z = Math.PI / 2;
-    tapBar.position.y = 0.16;
-    tapTower.add(tapBar);
-    for (const tx of [-0.11, 0, 0.11]) {
-      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.008, 0.14, 8), darkWalnutMat);
-      handle.position.set(tx, 0.24, 0.05);
-      handle.rotation.x = 0.25;
-      tapTower.add(handle);
-    }
-    this.scene.add(tapTower);
 
     // Ornate Back-Bar Hutch + Framed Smudged Antique Mirror + Warm Backlit Bottle Strips
     const mirrorFrame = new THREE.Mesh(new THREE.BoxGeometry(5.5, 2.05, 0.10), darkWalnutMat);
@@ -1008,57 +1046,16 @@ export class PubScene {
     this.bartender.group.position.set(0.85, 0, -5.68);
     this.scene.add(this.bartender.group);
 
-    // 6. BACKGROUND TABLES WITH TURNED LEGS, FLICKERING CANDLES, REAL BAR STOOLS & SHADOWY PATRONS
-    const bgWoodMat = new THREE.MeshStandardMaterial({ color: 0x2b170d, roughness: 0.65 });
-    const candleFlameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.65, 0.55) });
-    const bgTableCoords = [[-4.35, -3.35], [4.35, -3.25], [-4.35, 3.55], [4.35, 3.55]];
+    // 6. SHADOWY BACKGROUND PATRONS (Blender side_table, bar_stool, oak_barrel, wurlitzer_jukebox, wall_sconce, beer_tap_tower, cash_register mount via populateEnvironmentProps!)
+    const bgTableCoords = [[-4.35, -3.35], [4.35, -3.25], [-4.35, 3.55]];
     bgTableCoords.forEach(([tx, tz], i) => {
-      const tg = new THREE.Group();
-      tg.position.set(tx, 0, tz);
-      const top = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.68, 0.055, 18), bgWoodMat);
-      top.position.y = 0.74;
-      tg.add(top);
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.22, 0.72, 10), beamMat);
-      leg.position.y = 0.36;
-      tg.add(leg);
-      // Warm flickering tabletop candle in amber jar!
-      const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.032, 0.075, 10), new THREE.MeshStandardMaterial({ color: 0x993311, roughness: 0.2, transparent: true, opacity: 0.72 }));
-      jar.position.set(0, 0.805, 0);
-      tg.add(jar);
-      const flame = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), candleFlameMat);
-      flame.scale.set(0.8, 1.5, 0.8);
-      flame.position.set(0, 0.855, 0);
-      tg.add(flame);
-      this.candleFlames.push({ mesh: flame, phase: i * 1.7 });
-      this.scene.add(tg);
-
-      // Seat shadowy patrons at the first 3 background tables
-      if (i < 3) {
-        const patron = createBackgroundPatron(i);
-        patron.group.position.set(tx + (tx < 0 ? -0.68 : 0.68), 0, tz - 0.32);
-        patron.group.rotation.y = tx < 0 ? 1.15 : -1.15;
-        this.scene.add(patron.group);
-        this.bgPatrons.push(patron);
-      }
+      const patron = createBackgroundPatron(i);
+      patron.group.position.set(tx + (tx < 0 ? -0.68 : 0.68), 0, tz - 0.32);
+      patron.group.rotation.y = tx < 0 ? 1.15 : -1.15;
+      this.scene.add(patron.group);
+      this.bgPatrons.push(patron);
     });
-
-    // Proper Speakeasy Bar Stools (padded burgundy cushion + pedestal + brass footrest ring)
-    const stoolSeatMat = new THREE.MeshStandardMaterial({ color: 0x4b1216, roughness: 0.55, metalness: 0.08 });
-    for (let i = 0; i < 6; i++) {
-      const sg = new THREE.Group();
-      sg.position.set(-2.25 + i * 0.90, 0, -4.16);
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.14, 0.68, 10), ironMat);
-      stem.position.y = 0.34;
-      sg.add(stem);
-      const footRing = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.012, 6, 14), brassDecorMat);
-      footRing.rotation.x = Math.PI / 2;
-      footRing.position.y = 0.24;
-      sg.add(footRing);
-      const cushion = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.175, 0.085, 14), stoolSeatMat);
-      cushion.position.y = 0.71;
-      sg.add(cushion);
-      this.scene.add(sg);
-    }
+    this.populateEnvironmentProps();
 
     // 7. SLOWLY SPINNING CEILING FAN
     this.ceilingFan = new THREE.Group();

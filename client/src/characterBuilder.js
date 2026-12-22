@@ -87,8 +87,22 @@ export async function preloadBlenderProps() {
     'scubby',
     'foxy',
     'bristle',
-    'toar'
+    'toar',
+    'pub_chair',
+    'bar_stool',
+    'oak_barrel',
+    'wurlitzer_jukebox',
+    'wall_sconce',
+    'beer_tap_tower',
+    'cash_register',
+    'side_table'
   ];
+
+  const noShadowModels = new Set([
+    'whiskey_glass', 'ashtray', 'poison_vial',
+    'bar_stool', 'oak_barrel', 'wurlitzer_jukebox',
+    'wall_sconce', 'beer_tap_tower', 'cash_register', 'side_table'
+  ]);
 
   await Promise.all(
     files.map(
@@ -99,7 +113,7 @@ export async function preloadBlenderProps() {
             (gltf) => {
               gltf.scene.traverse((child) => {
                 if (child.isMesh) {
-                  child.castShadow = !['whiskey_glass', 'ashtray', 'poison_vial'].includes(name);
+                  child.castShadow = !noShadowModels.has(name);
                   child.receiveShadow = true;
                   if (child.name.includes('Ember') && child.material) {
                     child.material.emissive = new THREE.Color(0xff3300);
@@ -108,6 +122,10 @@ export async function preloadBlenderProps() {
                   if (child.name.includes('PoisonLiquid') && child.material) {
                     child.material.emissive = new THREE.Color(0x22ff55);
                     child.material.emissiveIntensity = 2.4;
+                  }
+                  if (child.name.includes('CandleFlame') && child.material) {
+                    child.material.emissive = new THREE.Color(0xffaa22);
+                    child.material.emissiveIntensity = 3.2;
                   }
                   if (['scubby', 'foxy', 'bristle', 'toar'].includes(name) && child.material) {
                     const mats = Array.isArray(child.material) ? child.material : [child.material];
@@ -429,6 +447,7 @@ export class CharacterAvatar {
     this.opponentCardsGroup = null;
 
     // Blender sculpted slots
+    this.chairSlot = null;
     this.torsoSlot = null;
     this.headSlot = null;
     this.jawSlot = null;
@@ -468,30 +487,10 @@ export class CharacterAvatar {
     });
     const pupilMat = new THREE.MeshStandardMaterial({ color: 0x040404, roughness: 0.04 });
 
-    // Wooden pub chair
-    const chairWood = mat(0x28150c, 0.68, 0.06);
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.06, 0.52), chairWood);
-    seat.position.set(0, 0.48, -0.05);
-    seat.castShadow = true;
-    seat.receiveShadow = true;
-    this.root.add(seat);
-
-    const chairTopRail = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.06), chairWood);
-    chairTopRail.position.set(0, 1.08, -0.29);
-    chairTopRail.castShadow = true;
-    this.root.add(chairTopRail);
-
-    for (const sx of [-0.23, -0.08, 0.08, 0.23]) {
-      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.58, 0.045), chairWood);
-      slat.position.set(sx, 0.78, -0.29);
-      this.root.add(slat);
-    }
-
-    for (const [lx, lz] of [[-0.23, 0.18], [0.23, 0.18], [-0.23, -0.26], [0.23, -0.26]]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.02, 0.48, 8), chairWood);
-      leg.position.set(lx, 0.24, lz);
-      this.root.add(leg);
-    }
+    // Speakeasy wooden chair slot (swaps cleanly to curved Blender pub_chair.glb!)
+    this.chairSlot = new THREE.Group();
+    this.root.add(this.chairSlot);
+    this.mountPubChair();
 
     // Body pivot at waist height (y = 0.50), scaled cleanly by species stature!
     this.bodyPivot.position.set(0, 0.50, -0.02);
@@ -718,10 +717,25 @@ export class CharacterAvatar {
     this.jawSlot.add(jaw);
   }
 
+  mountPubChair() {
+    if (!this.chairSlot) return;
+    while (this.chairSlot.children.length) this.chairSlot.remove(this.chairSlot.children[0]);
+    const glbChair = cloneBlenderProp('pub_chair');
+    if (glbChair) {
+      this.chairSlot.add(glbChair);
+      return;
+    }
+    const chairWood = mat(0x28150c, 0.68, 0.06);
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.06, 0.52), chairWood);
+    seat.position.set(0, 0.48, -0.05);
+    this.chairSlot.add(seat);
+  }
+
   refreshBlenderAssets() {
     if (!this.hasBlenderMesh) {
       this.applyBlenderCharacterMesh();
     }
+    this.mountPubChair();
 
     const wasHandVis = this.revolver.group.visible;
     const wasTableVis = this.tableRevolver.group.visible;
