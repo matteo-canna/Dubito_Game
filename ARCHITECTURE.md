@@ -48,7 +48,10 @@ Ogni evento passa da un unico punto che applica i limiti di frequenza, risponde 
 ## Scena 3D
 
 - [pubScene.js](client/src/pubScene.js) gestisce visuale, carte, dadi ed effetti; [stage.js](client/src/stage.js) il locale e [regulars.js](client/src/regulars.js) i clienti sullo sfondo.
-- [characterBuilder.js](client/src/characterBuilder.js) anima gli avatar. Usa i nodi `TorsoMesh`, `HeadMesh`, `JawMesh`, `LeftArmMesh`, `RightArmMesh` e `LegsMesh` dei modelli.
+- [characterBuilder.js](client/src/characterBuilder.js) monta gli avatar dai nodi `TorsoMesh`, `HeadMesh`, `JawMesh`, `LeftArmMesh`, `RightArmMesh` e `LegsMesh` e tiene gli oggetti che passano di mano. Il tuo personaggio è uno di loro: in prima persona vedi le sue braccia.
+- [rig.js](client/src/rig.js) dà uno scheletro ai modelli mentre il gioco parte: calcola i pesi, porta le mani dove serve (cinematica inversa) e chiude le dita.
+- [avatarMotion.js](client/src/avatarMotion.js) contiene le pose, i gesti e il carattere di ognuno. Per aggiungere un gesto: la durata in `LENGTH`, la posa in `perform()`. `client/dev/motion.html` lo mostra fotogramma per fotogramma.
+- [table.js](client/src/table.js) piega il modulo dritto `table_rail` attorno al panno: i tavoli più grandi hanno più moduli. [tableLife.js](client/src/tableLife.js) fa volare le carte e sobbalzare gli oggetti; [placeSetting.js](client/src/placeSetting.js) crea bicchieri, proiettili e veleno, una mesh ciascuno.
 - [cardTextures.js](client/src/cardTextures.js) e [decoTextures.js](client/src/decoTextures.js) disegnano le texture con Canvas.
 - [meshResources.js](client/src/meshResources.js) distingue le risorse condivise da quelle da liberare quando si toglie un oggetto.
 
@@ -56,7 +59,7 @@ Ogni evento passa da un unico punto che applica i limiti di frequenza, risponde 
 
 I sorgenti modificabili sono in `blender/sources/`, i GLB distribuiti in `client/public/models/`.
 
-I sei personaggi e gli animali del locale si scolpiscono in [blender/cast.py](blender/cast.py) e [blender/extras.py](blender/extras.py). Lo script riscrive `.blend` e `.glb`:
+I sei personaggi e gli animali del locale si scolpiscono in [blender/cast.py](blender/cast.py) e [blender/extras.py](blender/extras.py); tavolo, revolver e bussolotto in [blender/tavolo.py](blender/tavolo.py). Lo script riscrive `.blend` e `.glb`:
 
 ```sh
 pip install bpy scikit-image scipy
@@ -66,7 +69,7 @@ pip install bpy scikit-image scipy
 python blender/build_cast.py scubby
 ```
 
-Senza nomi li rigenera tutti. Gli oggetti di scena si rigenerano con:
+Senza nomi li rigenera tutti. Dopo ogni modifica ai modelli cambia `assetVersion` in `characterBuilder.js`. Gli altri oggetti di scena si rigenerano con:
 
 ```sh
 blender --background --factory-startup --python blender/generate_assets.py

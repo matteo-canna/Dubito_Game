@@ -2,6 +2,12 @@ import * as THREE from 'three';
 
 const cardCache = new Map();
 
+/** Gli oggetti del tavolo si ricreano quando cambia la sua grandezza: la loro texture resta una sola. */
+function once(make) {
+  let made = null;
+  return () => (made ||= make());
+}
+
 function makeCanvas(w, h) {
   const canvas = document.createElement('canvas');
   canvas.width = w;
@@ -773,7 +779,7 @@ export function createNeonSignTexture() {
 }
 
 // Soft translucent radial cloud for volumetric smoke billboards
-export function createSmokeCloudTexture() {
+export const createSmokeCloudTexture = once(() => {
   const { canvas, ctx } = makeCanvas(256, 256);
   ctx.clearRect(0, 0, 256, 256);
 
@@ -797,7 +803,7 @@ export function createSmokeCloudTexture() {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
-}
+});
 
 // Fake static Ambient Occlusion contact shadow disc (0.0 ms runtime cost!)
 export function createContactShadowTexture() {
@@ -1172,7 +1178,7 @@ export function createRainyWindowTexture() {
 }
 
 // Vintage 1924 Kentucky Straight Bourbon Parchment Label for the Hero Tabletop Bottle!
-export function createWhiskeyLabelTexture() {
+export const createWhiskeyLabelTexture = once(() => {
   const { canvas, ctx } = makeCanvas(512, 256);
   const g = ctx.createLinearGradient(0, 0, 512, 256);
   g.addColorStop(0, '#dec9a0');
@@ -1211,7 +1217,7 @@ export function createWhiskeyLabelTexture() {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
-}
+});
 
 // Weathered Aged Cellar Tin/Plaster Ceiling PBR Maps
 export function createCeilingMaps(repeat = 4) {
@@ -1465,9 +1471,16 @@ export function getDieFaceTexture(face, highlight = false) {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 256, 256);
 
-  ctx.strokeStyle = highlight ? '#fff7d6' : '#5e4630';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(8, 8, 240, 240);
+  // osso ingiallito: venature sottili, gli spigoli li arrotonda la geometria
+  ctx.strokeStyle = highlight ? 'rgba(255,247,214,0.5)' : 'rgba(120,88,48,0.13)';
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 26; i++) {
+    const y = (i * 53 + face * 31) % 256;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(80, y + ((i * 17) % 22) - 11, 170, y - ((i * 29) % 26) + 13, 256, y + ((i * 11) % 14) - 7);
+    ctx.stroke();
+  }
 
   const pips = {
     1: [[128, 128]],
@@ -1490,8 +1503,16 @@ export function getDieFaceTexture(face, highlight = false) {
     ctx.textBaseline = 'middle';
     ctx.fillText('★', 128, 130);
   } else {
-    ctx.fillStyle = '#1a1410';
     for (const [px, py] of pips) {
+      // incavo: bordo in luce sotto, ombra dentro
+      ctx.fillStyle = 'rgba(255,250,235,0.75)';
+      ctx.beginPath();
+      ctx.arc(px + 1.5, py + 3, 22, 0, Math.PI * 2);
+      ctx.fill();
+      const hole = ctx.createRadialGradient(px, py + 6, 3, px, py, 22);
+      hole.addColorStop(0, '#3a2c22');
+      hole.addColorStop(1, '#0d0906');
+      ctx.fillStyle = hole;
       ctx.beginPath();
       ctx.arc(px, py, 21, 0, Math.PI * 2);
       ctx.fill();
@@ -2062,7 +2083,7 @@ export function createFloorAOTexture() {
 }
 
 // Authentic Clay Casino Poker Chip Face & Striped Edge Texture (neutral multiply so each stack keeps its casino color!)
-export function createPokerChipTexture() {
+export const createPokerChipTexture = once(() => {
   const size = 128;
   const { canvas, ctx } = makeCanvas(size, size);
   ctx.fillStyle = '#e8e2d8';
@@ -2098,4 +2119,4 @@ export function createPokerChipTexture() {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
-}
+});

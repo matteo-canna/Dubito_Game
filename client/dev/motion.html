@@ -1,0 +1,70 @@
+<!doctype html>
+<!-- Provino delle animazioni: apri con `npm run dev:client`.
+     /dev/motion.html?c=toar&a=roulette&t=0,0.4,0.9,1.5,2.2&mode=DECK&view=front|side|self|close -->
+<body style="margin:0;background:#1b2426"><script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { preloadBlenderProps, CharacterAvatar } from '../src/characterBuilder.js';
+
+const q = new URLSearchParams(location.search);
+const ids = (q.get('c') || 'scubby').split(',');
+const actions = (q.get('a') || 'rest').split(',');
+const times = (q.get('t') || '0,0.3,0.6,0.9,1.2,1.6').split(',').map(Number);
+const W = Number(q.get('w') || 300);
+const H = Number(q.get('h') || 300);
+const rows = ids.length * actions.length;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W * times.length, H * rows);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.setScissorTest(true);
+document.body.append(renderer.domElement);
+await preloadBlenderProps();
+const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+let row = 0;
+for (const id of ids) for (const action of actions) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x24383a);
+  scene.environment = env;
+  scene.environmentIntensity = 0.55;
+  const key = new THREE.DirectionalLight(0xffd9b0, 2.6);
+  key.position.set(1.2, 3, 2.4);
+  scene.add(key);
+  const felt = new THREE.Mesh(new THREE.CylinderGeometry(1.14, 1.14, 0.03, 64), new THREE.MeshStandardMaterial({ color: 0x2f6a45, roughness: 0.95 }));
+  felt.position.set(0, 0.747, 1.72);
+  const rail = new THREE.Mesh(new THREE.TorusGeometry(1.235, 0.09, 12, 90), new THREE.MeshStandardMaterial({ color: 0x5a2d1b, roughness: 0.5 }));
+  rail.rotation.x = Math.PI / 2;
+  rail.scale.z = 0.5;
+  rail.position.set(0, 0.757, 1.72);
+  scene.add(felt, rail);
+  const avatar = new CharacterAvatar(id, id, 0);
+  scene.add(avatar.root);
+  avatar.setGameMode(q.get('mode') || 'DECK', 0);
+  avatar.setCardCount(Number(q.get('cards') ?? 5));
+  const view = q.get('view') || 'front';
+  if (view === 'self') { avatar.selfCards = 5; avatar.setSelf(true); }
+  const camera = new THREE.PerspectiveCamera(view === 'self' ? 58 : 30, W / H, 0.05, 30);
+  if (view === 'self') { camera.position.set(0, 1.52, 0); camera.rotation.set(-0.22, Math.PI, 0, 'YXZ'); }
+  else if (view === 'side') { camera.position.set(-3, 1.6, 0.9); camera.lookAt(0, 1.0, 0.35); }
+  else if (view === 'other') { camera.position.set(2.7, 1.6, 1.4); camera.lookAt(0, 1.0, 0.35); }
+  else if (view === 'close') { camera.position.set(0, 1.42, 1.5); camera.lookAt(0, 1.24, 0); }
+  else if (view === 'hand') { camera.position.set(-0.3, 1.25, 1.55); camera.lookAt(0, 0.95, 0.35); }
+  else { camera.position.set(0, 1.62, 2.9); camera.lookAt(0, 1.02, 0.2); }
+  let t = 0;
+  for (; t < 1.5; t += 1 / 60) avatar.update(1 / 60, t);
+  avatar.motion.nextIdle = 99;
+  avatar.motion.idle = null;
+  const data = { count: 2, dir: [0.5, 0, 0.86], fired: q.has('fatal'), fatal: q.has('fatal') };
+  if (action === 'think') avatar.setActiveTurn(true);
+  else if (action !== 'rest') avatar.motion.play(action, data);
+  const t0 = t;
+  times.forEach((stop, col) => {
+    for (; t - t0 < stop - 1e-6; t += 1 / 60) avatar.update(1 / 60, t);
+    const y = H * (rows - 1 - row);
+    renderer.setViewport(W * col, y, W, H);
+    renderer.setScissor(W * col, y, W, H);
+    renderer.render(scene, camera);
+  });
+  row++;
+}
+document.title = 'ok';
+</script>

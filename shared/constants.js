@@ -1,5 +1,5 @@
-export const APP_VERSION = '2.0.0';
-export const APP_VERSION_LABEL = 'v 2.0';
+export const APP_VERSION = '2.1.0';
+export const APP_VERSION_LABEL = 'v 2.1';
 export const GITHUB_REPO = 'matteo-canna/liars-bar-3d-demo';
 export const REMOTE_VERSION_URL = 'https://matteo-canna.github.io/liars-bar-3d-demo/version.json';
 
@@ -174,12 +174,16 @@ export function getTableMetrics(seatCount = 4) {
     };
   }
   const extra = (n - 4) / (MAX_PLAYERS - 4); // 0..1 for 4..12 seats
+  const tableScale = 1 + extra * 0.77; // fino a 1,77 volte il tavolo da quattro
+  const avatarScale = n >= 10 ? 0.88 : n >= 7 ? 0.94 : 0.98;
+  const feltRadius = 1.14 * tableScale;
   return {
     seatCount: n,
-    seatRadius: Number((SEAT_RADIUS + extra * 0.96).toFixed(3)), // up to 2.68m for 12 seats
-    tableScale: Number((1.0 + extra * 0.62).toFixed(3)),        // up to 1.62x grand table
-    feltRadius: Number((1.14 * (1.0 + extra * 0.62)).toFixed(3)),
-    avatarScale: n >= 10 ? 0.88 : n >= 7 ? 0.94 : 0.98,
+    // la distanza fra chi siede e il panno non cambia: le mani arrivano sempre al tavolo
+    seatRadius: Number((feltRadius + (SEAT_RADIUS - 1.14) * avatarScale).toFixed(3)),
+    tableScale: Number(tableScale.toFixed(3)),
+    feltRadius: Number(feltRadius.toFixed(3)),
+    avatarScale,
     cameraDistFactor: Number((1.0 + extra * 0.22).toFixed(3))
   };
 }
