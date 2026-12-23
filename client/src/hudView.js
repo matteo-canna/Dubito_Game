@@ -129,7 +129,8 @@ export class Hud {
   askLeave() {
     const { state } = this.app;
     const alive = state.players.find((p) => p.id === state.yourId)?.alive && state.phase !== GAME_PHASES.MATCH_OVER;
-    if (!alive) this.app.leave();
+    if (state.isScreen && !state.allTablesFinished) confirmModal(t('Lasciare la partita?'), t('Gli altri possono continuare finché il gioco resta aperto su questo computer. A comandare sarà uno di loro.'), t('Lascia la partita'), () => this.app.leave());
+    else if (!alive) this.app.leave();
     else confirmModal(t('Lasciare la partita?'), t('Il tuo posto si libera e non puoi rientrare in questa partita.'), t('Lascia la partita'), () => this.app.leave());
   }
 
@@ -227,7 +228,7 @@ export class Hud {
 
   renderTables(state) {
     show(this.tables, state.tableCount > 1);
-    show(this.watchBar, state.isSpectatingOtherTable);
+    show(this.watchBar, state.isSpectatingOtherTable && !state.isScreen);
     if (state.tableCount > 1) {
       this.tables.replaceChildren(...state.tablesSummary.map((tb) => h('button', {
         type: 'button', class: tb.tableIndex === state.viewingTableIndex ? 'is-current' : '', 'aria-pressed': String(tb.tableIndex === state.viewingTableIndex),
@@ -476,7 +477,7 @@ export class Hud {
           h('td', {}, r.alive ? t('in piedi') : t('giro {n}', { n: r.outRound ?? '–' }))))))),
       h('div', { class: 'actions' },
         isHost && state.canStartFinal && h('button', { type: 'button', class: 'btn btn-red', onClick: ask('room:startFinal') }, t('Gioca la finale')),
-        isHost && allDone && h('button', { type: 'button', class: `btn ${state.canStartFinal ? '' : 'btn-red'}`, onClick: ask('room:rematch') }, t('Rivincita')),
+        isHost && allDone && h('button', { type: 'button', class: `btn ${state.canStartFinal ? '' : 'btn-red'}`, onClick: () => this.app.deal('room:rematch') }, t('Rivincita')),
         isHost && allDone && h('button', { type: 'button', class: 'btn', onClick: ask('room:returnLobby') }, t('Cambia regole')),
         state.tableCount > 1 && !allDone && h('button', { type: 'button', class: 'btn', onClick: () => this.watchOther(state) }, t('Guarda gli altri tavoli')),
         h('button', { type: 'button', class: 'btn', onClick: () => this.app.leave() }, t('Esci'))),

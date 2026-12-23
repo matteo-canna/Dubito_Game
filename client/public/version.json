@@ -1,9 +1,9 @@
 {
-  "version": "2.1.2",
-  "displayVersion": "v 2.1.2",
+  "version": "2.2.0",
+  "displayVersion": "v 2.2",
   "channel": "stable",
   "releaseDate": "2026-12-23",
-  "notes": "Tavolo nuovo, personaggi animati, mani in prima persona. L'app per Mac si aggiorna da sola.",
+  "notes": "Crea la partita dal Mac: gli altri inquadrano il QR col telefono ed entrano da qualsiasi rete.",
   "repoUrl": "https://github.com/matteo-canna/liars-bar-3d-demo",
   "pagesUrl": "https://matteo-canna.github.io/liars-bar-3d-demo/"
 }

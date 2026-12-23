@@ -6,5 +6,7 @@ contextBridge.exposeInMainWorld('dubitoDesktop', {
   getVersion: () => ipcRenderer.invoke('app:getVersion'),
   checkForUpdates: () => ipcRenderer.invoke('app:checkForUpdates'),
   prepareUpdate: () => ipcRenderer.invoke('app:prepareUpdate'),
-  performAutoUpdate: () => ipcRenderer.invoke('app:performAutoUpdate')
+  performAutoUpdate: () => ipcRenderer.invoke('app:performAutoUpdate'),
+  openTunnel: () => ipcRenderer.invoke('tunnel:open'),
+  onTunnelDown: (fn) => ipcRenderer.on('tunnel:down', () => fn())
 });

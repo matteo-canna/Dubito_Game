@@ -101,7 +101,7 @@ function solo(app, prefs) {
   ];
 }
 
-function friends(app) {
+function friends(app, prefs) {
   if (!app.net.hasServer) {
     return [
       heading(app, t('Con gli amici')),
@@ -127,7 +127,11 @@ function friends(app) {
   refresh();
   return [
     heading(app, t('Con gli amici')),
-    h('div', { class: 'menu' }, h('button', { type: 'button', class: 'btn btn-red btn-big', onClick: () => app.createRoom() }, t('Apri un tavolo'))),
+    h('section', { class: 'host-room' },
+      field(t('Questo schermo'), choice(t('Questo schermo'), [{ value: true, label: t('Gioca') }, { value: false, label: t('Fa da spettatore') }], prefs.hostPlays,
+        (hostPlays) => { app.savePrefs({ hostPlays }); app.sound.playCardSelect(); app.render(); }),
+      prefs.hostPlays ? t('Ti siedi anche tu: le tue carte si vedono qui, quindi occhio a chi guarda.') : t('Mostra il tavolo a tutti senza svelare le carte. Si gioca solo dai telefoni.')),
+      h('button', { type: 'button', class: 'btn btn-red btn-big', onClick: () => app.createRoom() }, t('Crea la partita'))),
     h('form', { class: 'join', onSubmit: (e) => { e.preventDefault(); app.join(code.value.trim().toUpperCase()); } },
       h('label', { class: 'field-label', for: 'room-code' }, t('Hai un codice?')), code, h('button', { type: 'submit', class: 'btn' }, t('Entra'))),
     h('section', { class: 'open-tables' },

@@ -14,7 +14,7 @@ export function renderLobby(app) {
   };
   const tabs = [['table', t('Tavolo')], ['rules', t('Regole')], ...(app.net.isLocal ? [] : [['invite', t('Invita')]])];
   const enough = state.allPlayers.length >= 2;
-  const host = state.allPlayers.find((p) => p.id === state.hostId);
+  const host = [...state.allPlayers, ...state.spectators].find((p) => p.id === state.hostId);
   return h('main', { class: 'sheet lobby-sheet' },
     h('header', { class: 'sheet-head' },
       h('button', { type: 'button', class: 'back', onClick: () => app.leave() }, icon('back'), t('Lascia il tavolo')),
@@ -26,11 +26,23 @@ export function renderLobby(app) {
       type: 'button', role: 'tab', id: `tab-${id}`, 'aria-selected': String(id === tab), onClick: () => { app.lobbyTab = id; app.render(); }
     }, label))),
     h('div', { class: 'sheet-scroll', role: 'tabpanel', 'aria-labelledby': `tab-${tab}` },
-      tab === 'table' ? tablePane(app, state, isHost, send) : tab === 'rules' ? rulesPane(app, state, isHost, send) : inviteContent(app, state.code)),
+      tab === 'table' ? tablePane(app, state, isHost, send) : tab === 'rules' ? rulesPane(app, state, isHost, send) : invitePane(app, state)),
     h('div', { class: 'sheet-foot' }, isHost
-      ? h('button', { type: 'button', class: 'btn btn-red btn-big', disabled: !enough, onClick: () => { app.sound.startAmbience(); send('room:start'); } },
-        enough ? t('Dai le carte a {n} giocatori', { n: state.allPlayers.length }) : t('Serve almeno un altro giocatore'))
+      ? h('button', { type: 'button', class: 'btn btn-red btn-big', disabled: !enough, onClick: () => app.deal() },
+        enough ? t('Dai le carte a {n} giocatori', { n: state.allPlayers.length }) : state.allPlayers.length ? t('Serve almeno un altro giocatore') : t('Aspetto i giocatori'))
       : h('p', { class: 'waiting' }, t('{name} decide quando iniziare.', { name: host?.name || '…' }))));
+}
+
+function invitePane(app, state) {
+  const n = state.allPlayers.length;
+  return [
+    inviteContent(app, state.code),
+    h('section', { class: 'arrivals' },
+      h('h2', {}, n ? t('Al tavolo in {n}', { n }) : t('Non c’è ancora nessuno')),
+      h('ul', { class: 'faces-row', 'aria-live': 'polite' }, state.allPlayers.map((p) => h('li', { class: p.connected ? '' : 'is-away' },
+        portrait(p.characterId, { variant: CHARACTER_VARIANTS[p.variantIndex % CHARACTER_VARIANTS.length].badgeColor }), h('span', {}, p.name)))),
+      state.isScreen && h('p', { class: 'muted' }, t('Questo schermo fa da spettatore: mostra il tavolo a tutti e non vede le carte di nessuno.')))
+  ];
 }
 
 function playerRow(app, state, p) {
@@ -67,10 +79,10 @@ function tablePane(app, state, isHost, send) {
     h('p', { class: 'muted' }, free > 0 ? t('{n} posti liberi su {max}.', { n: free, max: state.maxPlayers }) : t('Tavolo al completo.')),
     isHost && h('div', { class: 'actions' },
       h('button', { type: 'button', class: 'btn btn-small', disabled: free <= 0, onClick: () => send('room:addBot') }, t('Aggiungi un bot')),
-      h('button', { type: 'button', class: 'btn btn-small', disabled: free <= 0, onClick: () => send('room:fillBots', { targetCount: state.maxPlayers }) }, t('Riempi di bot')),
+      h('button', { type: 'button', class: 'btn btn-small', disabled: free <= 0, onClick: () => send('room:fillBots', { targetCount: state.allPlayers.length < 4 ? 4 : state.maxPlayers }) }, t('Riempi di bot')),
       h('button', { type: 'button', class: 'btn btn-small', disabled: !bots, onClick: () => send('room:removeBot') }, t('Togli un bot'))),
-    h('div', { class: 'field' }, h('span', { class: 'field-label' }, t('Il tuo personaggio')),
-      characterPicker(me?.characterId, (id) => { app.savePrefs({ character: id }); send('room:selectCharacter', { characterId: id }); }, taken))
+    me && h('div', { class: 'field' }, h('span', { class: 'field-label' }, t('Il tuo personaggio')),
+      characterPicker(me.characterId, (id) => { app.savePrefs({ character: id }); send('room:selectCharacter', { characterId: id }); }, taken))
   ];
 }
 

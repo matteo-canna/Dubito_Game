@@ -10,7 +10,8 @@ import {
   MAX_PLAYERS_PER_PARALLEL_TABLE,
   TABLE_LAYOUTS,
   BOT_LEVELS,
-  RULE_LIMITS
+  RULE_LIMITS,
+  splitTables
 } from '../shared/constants.js';
 import { decideBotMove, getBotProfile } from './botAI.js';
 
@@ -921,7 +922,11 @@ export class GameRoom {
     this.onStateChange = onStateChange;
     this.onEvent = onEvent;
 
-    this.addPlayer(hostSocketId, hostName, preferredChar, false);
+    // un computer che fa da schermo per tutti comanda la stanza ma non si siede mai
+    if (options?.hostPlays === false) {
+      this.addSpectator(hostSocketId, hostName);
+      this.spectators[0].screen = true;
+    } else this.addPlayer(hostSocketId, hostName, preferredChar, false);
   }
 
   // Backward-compatible accessors proxied to primary table (table 0)
@@ -983,7 +988,7 @@ export class GameRoom {
   }
 
   addSpectator(id, name) {
-    if (this.spectators.length >= 12) return { ok: false, error: 'Ci sono già troppi spettatori.' };
+    if (this.spectators.filter((s) => !s.screen).length >= 12) return { ok: false, error: 'Ci sono già troppi spettatori.' };
     const spectator = { id, name: String(name || '').trim().slice(0, 18) || 'Spettatore', connected: true, isBot: false };
     this.spectators.push(spectator);
     return { ok: true, player: spectator, spectating: true };
@@ -991,8 +996,8 @@ export class GameRoom {
 
   /** Rimette al tavolo gli spettatori finché ci sono posti. Chi era già seduto ha la precedenza. */
   seatSpectators() {
-    const waiting = this.spectators;
-    this.spectators = [];
+    const waiting = this.spectators.filter((s) => !s.screen);
+    this.spectators = this.spectators.filter((s) => s.screen);
     waiting.sort((a, b) => Number(Boolean(b.seated)) - Number(Boolean(a.seated)));
     for (const s of waiting) {
       if (this.players.length >= this.maxPlayers) {
@@ -1121,9 +1126,7 @@ export class GameRoom {
 
   computeDesiredTableCount(playerCount = this.players.length) {
     if (this.tableLayout !== TABLE_LAYOUTS.MULTI) return 1;
-    if (playerCount <= 3) return 1;
-    if (playerCount <= 8) return 2; // 4..8 -> 2 balanced parallel tables (2+2 up to 4+4)
-    return 3;                       // 9..12 -> 3 balanced parallel tables (3+3+3 up to 4+4+4)
+    return splitTables(playerCount).length;
   }
 
   syncLobbyTables(rebalanceAll = false) {
@@ -1577,8 +1580,9 @@ export class GameRoom {
     return this.tables[0].mustCurrentPlayerCallLiar();
   }
 
-  startMatch(requesterId, { rematch = false } = {}) {
+  startMatch(requesterId, { rematch = false, tableLayout = null } = {}) {
     if (requesterId !== this.hostId) return { ok: false, error: 'Solo chi ha aperto il tavolo può avviare la partita.' };
+    if (tableLayout && !Object.hasOwn(TABLE_LAYOUTS, String(tableLayout))) return { ok: false, error: 'Disposizione tavoli non valida.' };
     if (rematch) {
       if (this.tableLayout === TABLE_LAYOUTS.MULTI) {
         if (!this.isAllTablesFinished()) {
@@ -1590,7 +1594,9 @@ export class GameRoom {
     } else if (this.inMatch || this.phase !== GAME_PHASES.LOBBY) {
       return { ok: false, error: 'La partita è già in corso.' };
     }
-    if (rematch && this.spectators.length) {
+    const waiting = rematch ? this.spectators.filter((s) => !s.screen).length : 0;
+    if (this.players.length + waiting < 2) return { ok: false, error: 'Servono almeno 2 giocatori al tavolo.' };
+    if (waiting) {
       // chi guardava si siede prima della rivincita
       this.inMatch = false;
       this.tables[0].phase = GAME_PHASES.LOBBY;
@@ -1599,7 +1605,10 @@ export class GameRoom {
     }
     this.isFinal = false;
     this.speed = 1;
-    if (this.players.length < 2) return { ok: false, error: 'Servono almeno 2 giocatori al tavolo.' };
+    if (tableLayout && tableLayout !== this.tableLayout) {
+      this.tableLayout = tableLayout;
+      this.syncLobbyTables(true);
+    }
 
     // Ensure every active table has at least 2 players before starting
     if (this.tableLayout === TABLE_LAYOUTS.MULTI) {
@@ -1772,7 +1781,8 @@ export class GameRoom {
       speed: this.speed,
       isFinal: this.isFinal,
       isSpectator: !viewer,
-      spectators: this.spectators.filter((s) => !s.isBot).map((s) => ({ id: s.id, name: s.name, connected: s.connected !== false, silenced: Boolean(s.silenced) })),
+      isScreen: this.spectators.some((s) => s.id === viewerId && s.screen),
+      spectators: this.spectators.filter((s) => !s.isBot).map((s) => ({ id: s.id, name: s.name, connected: s.connected !== false, silenced: Boolean(s.silenced), screen: Boolean(s.screen) })),
       canFastForward: this.canFastForward(),
       canStartFinal: this.canStartFinal(),
       teamsActive: this.teamsActive,

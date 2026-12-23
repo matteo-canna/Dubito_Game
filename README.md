@@ -27,10 +27,10 @@ Per lavorare sul codice con ricarica automatica usa `npm run dev` (client su htt
 
 ## Giocare con gli amici
 
-Apri un tavolo da **Gioca con gli amici** e manda il link, oppure fai inquadrare il codice QR nella scheda **Invita**.
+Da **Gioca con gli amici** scegli se questo schermo **gioca** o **fa da spettatore**, poi premi **Crea la partita**: compare un codice QR. Chi lo inquadra col telefono sceglie nome e personaggio ed entra, fino a 12 persone. Fino a 4 si gioca a un tavolo; da 5 in su, alla partenza, scegli fra tavolo unico e più tavoli con finale. Chi arriva a partita iniziata guarda e si siede alla prossima.
 
-- **Stessa rete Wi‑Fi:** basta `npm start` su un computer. Il link usa già il suo indirizzo di rete. I browser però concedono il microfono solo su indirizzi `https://`, quindi la chat vocale funziona solo sul computer che ospita.
-- **A distanza:** serve un indirizzo `https://`.
+- **Dall'app per Mac:** il codice funziona da qualsiasi rete, senza account. L'app apre un collegamento temporaneo con [cloudflared](https://github.com/cloudflare/cloudflared) (Cloudflare, licenza Apache 2.0), che scarica al primo uso. Il traffico della partita passa da Cloudflare, l'indirizzo cambia ogni volta che riapri l'app e chiunque abbia il link può entrare. Il Mac deve restare acceso con il gioco aperto. Se il collegamento non riesce, il codice vale per chi è sulla stessa rete Wi‑Fi.
+- **Dal server avviato con `npm start`:** il codice vale per la stessa rete Wi‑Fi. I browser però concedono il microfono solo su indirizzi `https://`, quindi lì la chat vocale funziona solo sul computer che ospita. Per giocare a distanza:
   - Render: `render.yaml` è pronto, basta collegare la repository.
   - Tunnel temporaneo: `cloudflared tunnel --url http://localhost:3000`, poi apri il gioco dal link che ti viene dato.
 

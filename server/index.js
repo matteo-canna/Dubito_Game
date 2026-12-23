@@ -1,4 +1,5 @@
 import express from 'express';
+import compression from 'compression';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -54,6 +55,8 @@ function iceServers() {
   return list;
 }
 
+const isLocalName = (name) => name === 'localhost' || name === '127.0.0.1';
+
 function isOriginAllowed(req) {
   const origin = req.headers.origin;
   const host = req.headers.host;
@@ -63,7 +66,7 @@ function isOriginAllowed(req) {
     const parsed = new URL(origin);
     // Allow same host (or localhost dev Vite proxy port)
     const hostNameOnly = host.split(':')[0];
-    return parsed.host === host || (parsed.hostname === hostNameOnly && (hostNameOnly === 'localhost' || hostNameOnly === '127.0.0.1'));
+    return parsed.host === host || (parsed.hostname === hostNameOnly && isLocalName(hostNameOnly));
   } catch {
     return false;
   }
@@ -90,13 +93,16 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
     if (EXTRA_ORIGINS.has(req.headers.origin)) res.set('Access-Control-Allow-Origin', req.headers.origin);
     res.json({
       port: typeof addr === 'object' && addr ? addr.port : port,
-      ips: getLocalIPs(),
+      // gli indirizzi di casa servono solo al computer che ospita, non a chi entra dal link
+      ips: isLocalName(req.hostname) ? getLocalIPs() : [],
       roomsCount: rooms.size,
       iceServers: iceServers()
     });
   });
 
   if (fs.existsSync(DIST_DIR)) {
+    // i personaggi in 3D pesano: compressi, un telefono scarica un terzo in meno
+    app.use(compression());
     app.use(express.static(DIST_DIR));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(DIST_DIR, 'index.html'));
@@ -120,7 +126,7 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
 
   function openRoom(playerId, payload, { solo = false } = {}) {
     if (rooms.size >= MAX_ROOMS) return null;
-    const { playerName, characterId, devilMode, gameMode, botCount, maxPlayers, tableLayout, rules, isPublic } = payload;
+    const { playerName, characterId, devilMode, gameMode, botCount, maxPlayers, tableLayout, rules, isPublic, hostPlays } = payload;
     const code = generateRoomCode(rooms);
     const seatCount = solo
       ? Math.max(2, Math.min(MAX_PLAYERS, Number(maxPlayers) || 1 + (Number(botCount) || 3)))
@@ -135,7 +141,8 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
         tableLayout: tableLayout || TABLE_LAYOUTS.SINGLE,
         // in solitaria nessuna fretta, salvo richiesta esplicita
         rules: normalizeRules(solo ? { turnSeconds: 0, ...(isPlainObject(rules) ? rules : {}) } : rules),
-        isPublic: !solo && isPublic
+        isPublic: !solo && isPublic,
+        hostPlays: solo || hostPlays !== false
       }
     );
     rooms.set(code, room);
@@ -147,7 +154,7 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
     .slice(0, 40)
     .map((r) => ({
       code: r.code,
-      host: r.players.find((p) => p.id === r.hostId)?.name || 'Tavolo aperto',
+      host: everyone(r).find((p) => p.id === r.hostId)?.name || 'Tavolo aperto',
       gameMode: r.gameMode,
       players: r.players.length,
       maxPlayers: r.maxPlayers,
