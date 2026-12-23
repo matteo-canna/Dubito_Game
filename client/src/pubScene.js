@@ -31,18 +31,17 @@ import {
 } from './cardTextures.js';
 import {
   CharacterAvatar,
-  createRevolverMesh,
-  createFirstPersonHands,
-  createDiceCupMesh,
-  createPoisonVialMesh,
-  createDieMesh,
   cloneBlenderProp,
   preloadBlenderProps
 } from './characterBuilder.js';
 import { createDecoFelt, createDecoRug, createDecoWallpaper, createDrapeGeometry, getCardBackTexture, setCardBackStyle } from './decoTextures.js';
 import { buildBarRegulars, buildStage, createVelvet } from './stage.js';
 import { removeMeshTree, share } from './meshResources.js';
+import { buildTable } from './table.js';
+import { TableLife, DECK_SPOT } from './tableLife.js';
 
+const CENTER = new THREE.Vector3(0, 0.8, 0);
+const FELT_Y = 0.762; // il piano del panno
 const CARD_W = 0.142;
 const CARD_H = 0.204;
 const CARD_THICK = 0.0042;
@@ -393,41 +392,19 @@ export class PubScene {
     this.chromaticBurst = 0;
     this.focusOverride = null;
 
-    this.fpRevolver = createRevolverMesh();
-    this.fpRevolver.group.visible = false;
-    this.fpRevolverAnim = null;
-    this.camera.add(this.fpRevolver.group);
-
-    // First-person glowing green poison vial (shown when YOU drink poison in Liar's Dice!)
-    this.fpPoisonVial = createPoisonVialMesh();
-    this.fpPoisonVial.visible = false;
-    this.fpPoisonAnim = null;
-    this.camera.add(this.fpPoisonVial);
     this.scene.add(this.camera);
 
-    // Local Player 3D Dice Cup + 5 Real 3D Dice (Liar's Dice mode!)
     this.gameMode = 'DECK';
-    this.myDiceGroup = new THREE.Group();
-    this.myDiceGroup.visible = false;
-    this.scene.add(this.myDiceGroup);
-    this.myCupPivot = new THREE.Group();
-    this.myCupPivot.position.set(0, 0.762, 0.92);
-    this.myCupPivot.add(createDiceCupMesh());
-    this.myDiceGroup.add(this.myCupPivot);
-    this.myDiceMeshesGroup = new THREE.Group();
-    this.myDiceMeshesGroup.position.set(0, 0.785, 0.92);
-    this.myDiceGroup.add(this.myDiceMeshesGroup);
-    this.myPoisonVials = [];
     this.vialCount = 2;
-    this.buildMyVials();
+    this.chamberCount = 6;
     this.peekingDice = false;
-    this.myDiceSignature = '';
+    this.selfFall = null; // la camera quando a cadere sei tu
+    this.muzzleLight = new THREE.PointLight(0xffb35c, 0, 4.5, 1.6);
+    this.scene.add(this.muzzleLight);
 
     this.avatars = new Map();
     this.handGroup = new THREE.Group();
     this.scene.add(this.handGroup);
-    this.fpHandsMesh = null;
-    this.fpThrowAnim = null;
     this.handMeshes = [];
     this.handSignature = '';
     this.prevHandIds = new Set();
@@ -483,6 +460,7 @@ export class PubScene {
     this.ceilingFan = null;
     this.neonLight = null;
 
+    this.life = new TableLife(this);
     this.buildPubEnvironment();
     this.bindInputEvents();
 
@@ -496,20 +474,6 @@ export class PubScene {
       for (const entry of this.avatars.values()) {
         entry.avatar.refreshBlenderAssets();
       }
-      removeMeshTree(this.fpRevolver.group);
-      this.fpRevolver = createRevolverMesh();
-      this.fpRevolver.group.visible = false;
-      this.camera.add(this.fpRevolver.group);
-
-      removeMeshTree(this.fpPoisonVial);
-      this.fpPoisonVial = createPoisonVialMesh();
-      this.fpPoisonVial.visible = false;
-      this.camera.add(this.fpPoisonVial);
-
-      while (this.myCupPivot.children.length) removeMeshTree(this.myCupPivot.children[0]);
-      this.myCupPivot.add(createDiceCupMesh());
-      this.buildMyVials();
-
       // Pre-compile WebGL shaders before opening curtain so frame 1 of the Title Screen is already 60 FPS!
       this.renderer.shadowMap.needsUpdate = true;
       try {
@@ -539,23 +503,11 @@ export class PubScene {
     for (const regular of this.regulars) regular.root.visible = this.qualityKey !== 'turbo';
   }
 
-  // Sposta l'inquadratura quando un pannello copre parte dello schermo (frazioni di larghezza e altezza).
-  buildMyVials() {
-    for (const v of this.myPoisonVials) removeMeshTree(v);
-    this.myPoisonVials = Array.from({ length: this.vialCount }, (_, i) => {
-      const vial = createPoisonVialMesh();
-      vial.position.set(0.24 + i * 0.095, 0.762, 0.64);
-      this.myDiceGroup.add(vial);
-      return vial;
-    });
-  }
-
   /** Quante fiale di veleno prevede la partita (regola della stanza). */
   setVialCount(count) {
     const n = Math.max(1, Math.min(4, Number(count) || 2));
     if (n === this.vialCount) return;
     this.vialCount = n;
-    this.buildMyVials();
     for (const { avatar } of this.avatars.values()) avatar.setVialCount(n);
   }
 
@@ -574,6 +526,7 @@ export class PubScene {
     if (this.fastMode) this.focusOverride = null;
   }
 
+  // Sposta l'inquadratura quando un pannello copre parte dello schermo (frazioni di larghezza e altezza).
   setViewShift(x = 0, y = 0) {
     this.targetShift = { x, y };
   }
@@ -844,67 +797,19 @@ export class PubScene {
       roughnessMap: metalPbr.roughnessMap,
       envMapIntensity: 2.1
     });
-    const amberLiquidMat = new THREE.MeshStandardMaterial({
-      color: 0xb8480b,
-      emissive: 0x4e1b03,
-      emissiveIntensity: 0.65,
-      roughness: 0.08,
-      metalness: 0.08,
-      envMapIntensity: 2.2
-    });
-    const iceMat = new THREE.MeshStandardMaterial({
-      color: 0xd8ebff,
-      roughness: 0.06,
-      metalness: 0.06,
-      transparent: true,
-      opacity: 0.28,
-      depthWrite: false,
-      envMapIntensity: 2.2
-    });
-
-    // 4 Engraved Brass Coaster Rings + Blender Crystal Whiskey Glasses with Amber Bourbon & Ice Cubes!
-    const glassAngles = [0.65, 2.2, 3.85, 5.4];
-    for (const ang of glassAngles) {
-      const gx = Math.cos(ang) * 0.96;
-      const gz = Math.sin(ang) * 0.96;
-      this.addContactShadow(this.tablePropsGroup, gx, 0.762, gz, 0.092);
-
-      // Coaster disc + beveled brass rim
-      const coasterBase = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.056, 0.058, 0.005, 20),
-        new THREE.MeshStandardMaterial({ color: 0x24130b, roughness: 0.65, metalness: 0.1 })
-      );
-      coasterBase.position.set(gx, 0.763, gz);
-      this.tablePropsGroup.add(coasterBase);
-
-      const holder = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.0065, 8, 22), brassMat);
-      holder.rotation.x = Math.PI / 2;
-      holder.position.set(gx, 0.766, gz);
-      this.tablePropsGroup.add(holder);
-
-      const glbGlass = cloneBlenderProp('whiskey_glass');
-      if (glbGlass) {
-        glbGlass.position.set(gx, 0.765, gz);
-        glbGlass.rotation.y = ang;
-        this.tablePropsGroup.add(glbGlass);
-      } else {
-        const glass = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.044, 0.036, 0.095, 16, 1, true),
-          new THREE.MeshStandardMaterial({ color: 0xeaf2f8, roughness: 0.05, metalness: 0.14, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide })
-        );
-        glass.position.set(gx, 0.812, gz);
-        this.tablePropsGroup.add(glass);
-        const liq = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.029, 0.044, 12), amberLiquidMat);
-        liq.position.set(gx, 0.794, gz);
-        this.tablePropsGroup.add(liq);
-      }
-    }
+    // Al centro si giocano le carte, sul bordo stanno le cose di ognuno: gli oggetti comuni vivono nell'anello in mezzo.
+    const spread = 1 + (this.tableMetrics.tableScale - 1) * 0.8;
+    const at = (x, z) => [x * spread, z * spread];
+    const [bottleX, bottleZ] = at(-0.44, -0.3);
+    const [deckX, deckZ] = at(-0.52, -0.1);
+    const [ashX, ashZ] = at(0.46, -0.34);
+    DECK_SPOT.set(deckX, 0.792, deckZ);
 
     // Hero Center Bourbon Bottle (Blender 4.5 whiskey_bottle.glb + Custom 1924 Parchment Label + Gold Foil Neck Collar!)
-    this.addContactShadow(this.tablePropsGroup, -0.44, 0.762, -0.32, 0.12);
+    this.addContactShadow(this.tablePropsGroup, bottleX, 0.762, bottleZ, 0.12);
     const glbBottle = cloneBlenderProp('whiskey_bottle');
     if (glbBottle) {
-      glbBottle.position.set(-0.44, 0.762, -0.32);
+      glbBottle.position.set(bottleX, 0.762, bottleZ);
       glbBottle.rotation.y = 0.45;
       this.tablePropsGroup.add(glbBottle);
 
@@ -918,17 +823,17 @@ export class PubScene {
           side: THREE.FrontSide
         })
       );
-      heroLabel.position.set(-0.44, 0.875, -0.32);
+      heroLabel.position.set(bottleX, 0.875, bottleZ);
       heroLabel.rotation.y = 0.75;
       this.tablePropsGroup.add(heroLabel);
 
       const foilCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.022, 0.042, 14), brassMat);
-      foilCollar.position.set(-0.44, 1.072, -0.32);
+      foilCollar.position.set(bottleX, 1.072, bottleZ);
       this.tablePropsGroup.add(foilCollar);
     }
 
     // Real 3D Stacked 1924 Dealer Card Deck (tiered crimson-backed deck + engraved brass Dealer Puck!)
-    this.addContactShadow(this.tablePropsGroup, -0.55, 0.762, -0.17, 0.085);
+    this.addContactShadow(this.tablePropsGroup, deckX, 0.762, deckZ, 0.085);
     const deckEdgeMat = new THREE.MeshStandardMaterial({ color: 0xe6d6b5, roughness: 0.70, metalness: 0.03 });
     const deckTopMat = new THREE.MeshStandardMaterial({
       map: getCardBackTexture(),
@@ -939,30 +844,30 @@ export class PubScene {
     });
     const deckMats = [deckEdgeMat, deckEdgeMat, deckTopMat, deckEdgeMat, deckEdgeMat, deckEdgeMat];
     for (let layer = 0; layer < 4; layer++) {
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.0062, 0.102), deckMats);
-      slab.position.set(-0.55 + (layer % 2 === 0 ? 0.0012 : -0.0012), 0.765 + layer * 0.0062, -0.17);
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.0062, 0.15), deckMats);
+      slab.position.set(deckX + (layer % 2 === 0 ? 0.0012 : -0.0012), 0.765 + layer * 0.0062, deckZ);
       slab.rotation.y = 0.36 + (layer - 1.5) * 0.025;
       this.tablePropsGroup.add(slab);
     }
     // Engraved Brass Dealer Button resting beside the deck
     const dealerPuck = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.009, 18), brassMat);
-    dealerPuck.position.set(-0.46, 0.766, -0.11);
+    dealerPuck.position.set(deckX + 0.09, 0.766, deckZ + 0.06);
     this.tablePropsGroup.add(dealerPuck);
     const dealerRim = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.003, 6, 18), brassMat);
     dealerRim.rotation.x = Math.PI / 2;
-    dealerRim.position.set(-0.46, 0.771, -0.11);
+    dealerRim.position.set(deckX + 0.09, 0.771, deckZ + 0.06);
     this.tablePropsGroup.add(dealerRim);
 
     const lighter = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.054, 0.014), brassMat);
-    lighter.position.set(0.35, 0.789, -0.44);
+    lighter.position.set(ashX - 0.11, 0.769, ashZ - 0.1);
     lighter.rotation.set(Math.PI / 2, 0.62, 0);
     this.tablePropsGroup.add(lighter);
 
     // Aged Brass Ashtray + Rising Smoke Wisp (Blender 4.5 ashtray.glb!)
-    this.addContactShadow(this.tablePropsGroup, 0.46, 0.762, -0.34, 0.13);
+    this.addContactShadow(this.tablePropsGroup, ashX, 0.762, ashZ, 0.13);
     const glbAshtray = cloneBlenderProp('ashtray');
     if (glbAshtray) {
-      glbAshtray.position.set(0.46, 0.762, -0.34);
+      glbAshtray.position.set(ashX, 0.762, ashZ);
       glbAshtray.rotation.y = 0.6;
       this.tablePropsGroup.add(glbAshtray);
     } else {
@@ -970,7 +875,7 @@ export class PubScene {
         new THREE.CylinderGeometry(0.088, 0.076, 0.025, 16),
         brassMat
       );
-      ashtray.position.set(0.46, 0.775, -0.34);
+      ashtray.position.set(ashX, 0.775, ashZ);
       this.tablePropsGroup.add(ashtray);
     }
 
@@ -979,44 +884,34 @@ export class PubScene {
       const sp = new THREE.Sprite(
         new THREE.SpriteMaterial({ map: smokeTex, transparent: true, opacity: 0.15, depthWrite: false, color: 0xddd2c6 })
       );
-      sp.position.set(0.46, 0.84 + s * 0.16, -0.34);
+      sp.position.set(ashX, 0.84 + s * 0.16, ashZ);
       sp.scale.set(0.11, 0.11, 1);
       this.tablePropsGroup.add(sp);
-      this.ashtraySmokeSprites.push({ sprite: sp, phase: s / 3 });
+      this.ashtraySmokeSprites.push({ sprite: sp, phase: s / 3, x: ashX });
     }
 
-    // 18 Scattered Striped 1924 Clay Casino Poker Chips via InstancedMesh (1 draw call!)
-    const chipTex = createPokerChipTexture();
-    const chipGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.0065, 16);
-    const chipMat = new THREE.MeshStandardMaterial({ map: chipTex, roughness: 0.40, metalness: 0.12 });
-    const chips = new THREE.InstancedMesh(chipGeo, chipMat, 18);
+    // Il piatto: pile di gettoni disordinate, qualcuno rotolato via
+    const chipGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.0065, 20);
+    const chipMat = new THREE.MeshStandardMaterial({ map: createPokerChipTexture(), roughness: 0.40, metalness: 0.12 });
+    const stacks = [[-0.5, 0.36, 7], [-0.44, 0.4, 4], [-0.53, 0.42, 2], [0.5, 0.4, 6], [0.56, 0.36, 3], [0.33, -0.5, 5], [0.27, -0.53, 3], [-0.36, 0.45, 1], [0.44, 0.47, 1], [0.21, -0.47, 1]];
+    const chips = new THREE.InstancedMesh(chipGeo, chipMat, stacks.reduce((n, s) => n + s[2], 0));
     const dummy = new THREE.Object3D();
     const chipPalette = [0x991b1b, 0xd97706, 0x1e3a5f, 0xd6ccb8];
     const tmpCol = new THREE.Color();
-    const stacks = [
-      [-0.54, 0.36, 5],
-      [0.52, 0.42, 4],
-      [-0.36, -0.52, 5],
-      [0.34, -0.50, 4]
-    ];
     let idx = 0;
-    for (const [sx, sz, count] of stacks) {
-      for (let k = 0; k < count && idx < 18; k++) {
-        dummy.position.set(
-          sx + (Math.random() - 0.5) * 0.012,
-          0.765 + k * 0.0065,
-          sz + (Math.random() - 0.5) * 0.012
-        );
+    stacks.forEach(([sx, sz, count], pile) => {
+      const [x, z] = at(sx, sz);
+      this.addContactShadow(this.tablePropsGroup, x, 0.7625, z, 0.045);
+      for (let k = 0; k < count; k++) {
+        dummy.position.set(x + (Math.random() - 0.5) * 0.007, 0.7655 + k * 0.0066, z + (Math.random() - 0.5) * 0.007);
         dummy.rotation.set(0, Math.random() * Math.PI, 0);
         dummy.updateMatrix();
         chips.setMatrixAt(idx, dummy.matrix);
-        tmpCol.setHex(chipPalette[(idx + k) % chipPalette.length]);
-        chips.setColorAt(idx, tmpCol);
-        idx++;
+        tmpCol.setHex(chipPalette[(pile + (k > 3 ? 1 : 0)) % chipPalette.length]);
+        chips.setColorAt(idx++, tmpCol);
       }
-    }
-    chips.instanceMatrix.needsUpdate = true;
-    chips.instanceColor.needsUpdate = true;
+    });
+    chips.receiveShadow = true;
     this.tablePropsGroup.add(chips);
 
     // Batch repeated coasters, glasses, bourbon liquids & ice cubes into minimal draw calls!
@@ -1243,15 +1138,8 @@ export class PubScene {
       }
     }
 
-    // 19. Sculpted Blender Main Poker Table (swaps out procedural rim & claw-foot base cleanly while preserving Dubito! felt!)
-    const glbTable = cloneBlenderProp('poker_table');
-    if (glbTable) {
-      glbTable.traverse((c) => {
-        if (c.isMesh && c.name === 'FeltSurface') c.visible = false;
-      });
-      while (this.pokerTableSlot.children.length) removeMeshTree(this.pokerTableSlot.children[0]);
-      this.pokerTableSlot.add(glbTable);
-    }
+    this.tableReady = true;
+    this.mountTable();
 
     // 20. Sculpted Blender Back Bar Counter + Pilasters + Brass Footrail + Hanging Stemware Rack!
     const glbBar = cloneBlenderProp('speakeasy_bar_counter');
@@ -1321,6 +1209,12 @@ export class PubScene {
     const animatedSkip = new Set();
     for (const cf of this.candleFlames) animatedSkip.add(cf.mesh);
     this.batchStaticGroupInPlace(this.envPropsGroup, animatedSkip);
+  }
+
+  mountTable() {
+    if (!this.tableReady) return;
+    while (this.pokerTableSlot.children.length) removeMeshTree(this.pokerTableSlot.children[0]);
+    this.pokerTableSlot.add(buildTable(this.tableMetrics.tableScale));
     this.freezeStaticMatrices(this.pokerTableSlot);
   }
 
@@ -2128,7 +2022,7 @@ export class PubScene {
     }
     this.scene.add(this.ceilingFan);
 
-    // 8. BESPOKE CLANDESTINE SPEAKEASY POKER TABLE (Dubito! PBR Felt + Blender sculpted poker_table.glb!)
+    // 8. BESPOKE CLANDESTINE SPEAKEASY POKER TABLE (Dubito! PBR Felt + Blender table_rail.glb)
     const feltTop = new THREE.Mesh(
       new THREE.CylinderGeometry(1.14, 1.14, 0.036, 56),
       new THREE.MeshStandardMaterial({
@@ -2177,15 +2071,6 @@ export class PubScene {
     this.activeTurnHalo.position.set(0, 0.764, 0.78);
     this.activeTurnHalo.visible = false;
     this.scene.add(this.activeTurnHalo);
-
-    // Fallback rim until Blender poker_table.glb swaps in via populateEnvironmentProps()
-    const fallbackRim = new THREE.Mesh(
-      new THREE.TorusGeometry(1.24, 0.06, 12, 48),
-      new THREE.MeshStandardMaterial({ color: 0x3b1f12, roughness: 0.45 })
-    );
-    fallbackRim.rotation.x = Math.PI / 2;
-    fallbackRim.position.y = 0.745;
-    this.pokerTableSlot.add(fallbackRim);
 
     this.populateTableProps();
 
@@ -2405,7 +2290,8 @@ export class PubScene {
 
     const sc = this.tableMetrics.tableScale;
     if (this.feltTop) this.feltTop.scale.set(sc, 1, sc);
-    if (this.pokerTableSlot) this.pokerTableSlot.scale.set(sc, 1, sc);
+    this.mountTable();
+    if (this.tableReady) this.populateTableProps();
     if (this.tableContactShadow) this.tableContactShadow.scale.set(sc, sc, 1);
     if (this.lampLight) {
       this.lampLight.angle = count > 4 ? 0.96 : 0.78;
@@ -2429,31 +2315,15 @@ export class PubScene {
     ) {
       this.myCharacterId = myCharacterId || this.myCharacterId;
       this.myVariantIndex = Number(myVariantIndex) || 0;
-      if (this.fpHandsMesh) {
-        removeMeshTree(this.fpHandsMesh);
-        this.fpHandsMesh = null;
-      }
     }
 
     if (mode === 'LOBBY' || mode === 'SPECTATE') {
       this.focusOverride = null;
       this.targetFov = this.baseFov;
-      this.fpRevolver.group.visible = false;
-      this.fpPoisonVial.visible = false;
-      this.myDiceGroup.visible = false;
-      if (this.fpHandsMesh) this.fpHandsMesh.visible = false;
+      this.selfFall = null;
       this.clearHand();
       if (mode === 'LOBBY') this.clearPile();
     } else {
-      if (!this.fpHandsMesh) {
-        this.fpHandsMesh = createFirstPersonHands(this.myCharacterId, this.myVariantIndex);
-        this.handGroup.add(this.fpHandsMesh);
-      }
-      this.fpHandsMesh.visible = this.gameMode === 'DECK';
-      this.myDiceGroup.visible = this.gameMode === 'DICE';
-      this.myDiceGroup.position.set(seat.x, 0, seat.z);
-      this.myDiceGroup.rotation.y = seat.yaw;
-
       if (modeChanged) {
         this.dragYawOffset = 0;
         this.dragPitchOffset = 0;
@@ -2478,7 +2348,7 @@ export class PubScene {
 
     for (const [id, entry] of this.avatars.entries()) {
       if (!activeIds.has(id)) {
-        removeMeshTree(entry.avatar.root);
+        entry.avatar.dispose();
         this.avatars.delete(id);
       }
     }
@@ -2492,34 +2362,39 @@ export class PubScene {
       let entry = this.avatars.get(p.id);
 
       if (!entry || entry.avatar.characterId !== p.characterId || entry.avatar.variantIndex !== variantIdx) {
-        if (entry) removeMeshTree(entry.avatar.root);
+        entry?.avatar.dispose();
         const avatar = new CharacterAvatar(p.characterId, p.name, variantIdx);
         avatar.root.position.set(seat.x, 0, seat.z);
         avatar.root.rotation.y = seat.yaw;
-        avatar.root.scale.setScalar(avScale);
         avatar.setVialCount(this.vialCount);
+        avatar.onImpact = (force) => this.life.kick(force);
         this.scene.add(avatar.root);
         entry = { avatar, seatIndex: p.seatIndex, player: p };
         this.avatars.set(p.id, entry);
+        // chi entra in sala saluta il tavolo
+        if (this.mode === 'LOBBY') avatar.act('hello');
       }
 
       entry.player = p;
       entry.seatIndex = p.seatIndex;
       entry.avatar.root.position.set(seat.x, 0, seat.z);
       entry.avatar.root.rotation.y = seat.yaw;
-      entry.avatar.root.scale.setScalar(avScale);
-      entry.avatar.setShadowCasting(allowCharShadows);
-      entry.avatar.root.visible = !(this.mode === 'SEATED' && p.id === yourId);
+      const self = this.mode === 'SEATED' && p.id === yourId;
+      // le tue mani convivono con le carte che tieni, disegnate a grandezza naturale
+      const scale = self ? 1 : avScale;
+      entry.avatar.root.scale.setScalar(scale);
+      entry.avatar.setTableHeight(FELT_Y / scale);
+      entry.avatar.setShadowCasting(allowCharShadows && !self);
+      if (entry.avatar.self !== self) entry.avatar.setSelf(self);
+      if (self && p.alive) {
+        this.selfFall = null;
+        entry.avatar.root.visible = true;
+      }
       entry.avatar.setAlive(p.alive);
       entry.avatar.setActiveTurn(Boolean(currentTurnId && p.id === currentTurnId));
       entry.avatar.setGameMode(this.gameMode, p.poisonDrunk || 0);
+      entry.avatar.setChambers(Math.min(p.chambersFired || 0, this.chamberCount), this.chamberCount);
       entry.avatar.setCardCount(this.mode !== 'LOBBY' && this.gameMode === 'DECK' ? p.cardCount : 0);
-
-      if (p.id === yourId) {
-        this.myPoisonVials.forEach((v, idx) => {
-          v.visible = idx >= (p.poisonDrunk || 0);
-        });
-      }
     }
 
     // Smoothly glide the gilded active-turn felt halo toward whichever OPPONENT currently holds the turn!
@@ -2535,43 +2410,27 @@ export class PubScene {
     }
   }
 
-  syncMyDice(diceList, targetFace = null) {
-    const list = diceList || [];
-    const sig = `${list.join(',')}:${targetFace ?? ''}`;
-    if (sig === this.myDiceSignature) return;
-    this.myDiceSignature = sig;
+  get myAvatar() {
+    for (const { avatar } of this.avatars.values()) if (avatar.self) return avatar;
+    return null;
+  }
 
-    while (this.myDiceMeshesGroup.children.length) removeMeshTree(this.myDiceMeshesGroup.children[0]);
-    const offsets = [
-      [-0.068, -0.032],
-      [0.0, -0.042],
-      [0.068, -0.032],
-      [-0.038, 0.038],
-      [0.038, 0.038]
-    ];
-    list.forEach((val, i) => {
-      const isMatch = targetFace != null && (val === targetFace || (targetFace !== 1 && val === 1));
-      const die = createDieMesh(val, isMatch);
-      const [ox, oz] = offsets[i % offsets.length];
-      die.position.set(ox, 0, oz);
-      die.rotation.y = (i * 0.6) % Math.PI;
-      this.myDiceMeshesGroup.add(die);
-    });
+  syncMyDice(diceList, targetFace = null) {
+    this.myAvatar?.showDice(diceList || [], targetFace);
   }
 
   setPeekingDice(flag) {
     this.peekingDice = Boolean(flag);
+    this.myAvatar?.setPeek(this.peekingDice);
   }
 
   clearRevealedDice() {
-    for (const entry of this.avatars.values()) {
-      entry.avatar.setRevealedDice([], null);
-    }
-    this.peekingDice = false;
+    for (const { avatar } of this.avatars.values()) if (!avatar.self) avatar.setRevealedDice([], null);
+    this.setPeekingDice(false);
   }
 
   animateDiceReveal(allDice, targetFace, yourId) {
-    this.peekingDice = true;
+    this.setPeekingDice(true);
     for (const [pid, diceList] of Object.entries(allDice || {})) {
       if (pid === yourId) {
         this.syncMyDice(diceList, targetFace);
@@ -2600,24 +2459,21 @@ export class PubScene {
     const seat = this.getSeatPos(seatIndex);
     this.targetFov = 48;
 
-    if (this.mode === 'SEATED' && seatIndex === this.mySeatIndex) {
-      this.fpPoisonVial.visible = true;
-      this.fpPoisonVial.position.set(0.24, -0.26, -0.42);
-      this.fpPoisonAnim = { elapsed: 0, fatal: Boolean(fatal), drank: false, onDrink };
-      this.focusOverride = null;
-      return;
-    }
-
+    const mine = this.mode === 'SEATED' && seatIndex === this.mySeatIndex;
     if (entry) {
       entry.avatar.triggerPoison(fatal, (didDie) => {
-        if (didDie) {
-          this.cameraShake = 0.25;
-          this.chromaticBurst = 1.1;
-        }
+        this.chromaticBurst = didDie ? 1.4 : mine ? 0.7 : 0;
+        if (didDie) this.cameraShake = mine ? 0.35 : 0.25;
+        if (didDie && mine) this.selfFall = { t: 0, kind: 'poison' };
         onDrink?.(didDie);
       });
+      this.attend(targetId, entry.avatar.getHeadWorldPosition(new THREE.Vector3()), 2.6);
     } else {
-      setTimeout(() => onDrink?.(fatal), 1200);
+      this.life.after(1.2, () => onDrink?.(fatal));
+    }
+    if (mine) {
+      this.focusOverride = null;
+      return;
     }
 
     const mySeat = this.getSeatPos(this.mySeatIndex);
@@ -2632,9 +2488,6 @@ export class PubScene {
   }
 
   triggerPlayerEmote(playerId, emote) {
-    if (emote === 'SLAM') {
-      this.cameraShake = Math.max(this.cameraShake, 0.16);
-    }
     const entry = this.avatars.get(playerId);
     if (entry) entry.avatar.triggerEmote(emote);
   }
@@ -2649,16 +2502,57 @@ export class PubScene {
     if (entry) entry.avatar.setMouthOpen(level);
   }
 
-  triggerPlayerAccuse(playerId) {
+  triggerPlayerAccuse(playerId, accusedId = null) {
     this.chromaticBurst = 0.7;
-    const entry = this.avatars.get(playerId);
-    if (entry) entry.avatar.triggerAccuse();
+    const target = this.avatars.get(accusedId)?.avatar.getHeadWorldPosition(new THREE.Vector3());
+    this.avatars.get(playerId)?.avatar.triggerAccuse(target);
+    const from = this.avatars.get(playerId)?.avatar.getHeadWorldPosition(new THREE.Vector3());
+    if (from) this.attend(playerId, from, 0.9);
+    this.attend(null, CENTER, 1.8, 1.1);
+  }
+
+  /** Tutti gli altri guardano un punto, ognuno col suo tempo di reazione. */
+  attend(exceptId, point, seconds, delay = 0) {
+    for (const [id, { avatar }] of this.avatars) {
+      if (id !== exceptId) avatar.lookAt(point, seconds, delay + Math.random() * 0.35);
+    }
+  }
+
+  /** Una reazione di chi è seduto: caught, gloat, cheers, hello… */
+  react(playerId, name, delay = 0) {
+    if (this.fastMode) return;
+    this.life.after(delay, () => this.avatars.get(playerId)?.avatar.react(name));
+  }
+
+  /** Inizio giro: il mazzo distribuisce le carte, oppure tutti scuotono i dadi. */
+  startRound() {
+    // un attimo dopo: lo stato con i nuovi posti deve essere già arrivato
+    if (!this.fastMode) this.life.after(0.06, () => this.dealRound());
+  }
+
+  dealRound() {
+    if (this.mode === 'LOBBY') return;
+    let order = 0;
+    for (const { avatar, seatIndex } of this.avatars.values()) {
+      if (!avatar.alive) continue;
+      if (this.gameMode === 'DICE') {
+        avatar.act('shake');
+        continue;
+      }
+      if (avatar.self) continue;
+      const seat = this.getSeatPos(seatIndex);
+      const r = Math.hypot(seat.x, seat.z);
+      const reach = 1 - (0.64 * avatar.root.scale.x) / r;
+      const wait = this.life.deal(new THREE.Vector3(seat.x * reach, FELT_Y, seat.z * reach), seat.yaw, order++);
+      avatar.triggerDeal(wait);
+    }
   }
 
   clearHand() {
     for (const item of this.handMeshes) removeMeshTree(item.mesh);
     this.handMeshes = [];
     this.handSignature = '';
+    if (this.myAvatar) this.myAvatar.selfCards = 0;
     this.prevHandIds.clear();
     this.selectedCardIds.clear();
     this.externalHoveredCardId = null;
@@ -2693,9 +2587,7 @@ export class PubScene {
     this.handGroup.position.set(seat.x, 0, seat.z);
     this.handGroup.rotation.y = seat.yaw;
 
-    if (this.fpHandsMesh) {
-      this.fpHandsMesh.visible = list.length > 0 && this.mode === 'SEATED';
-    }
+    if (this.myAvatar) this.myAvatar.selfCards = this.mode === 'SEATED' ? list.length : 0;
     if (list.length === 0) return;
 
     const count = list.length;
@@ -2755,32 +2647,33 @@ export class PubScene {
     while (this.pileGroup.children.length) removeMeshTree(this.pileGroup.children[0]);
     this.flyingCards = [];
     this.revealCards = [];
+    this.pileEpoch = (this.pileEpoch || 0) + 1;
   }
 
   animateCardsPlayed(playerId, seatIndex, count) {
-    const entry = this.avatars.get(playerId);
-    if (entry) entry.avatar.triggerCardThrow();
-    for (const [otherId, other] of this.avatars.entries()) {
-      if (otherId !== playerId) other.avatar.triggerSuspiciousGlance();
-    }
-    this.cameraShake = Math.max(this.cameraShake, 0.022);
+    const avatar = this.avatars.get(playerId)?.avatar;
+    const epoch = this.pileEpoch;
+    // le carte partono quando la mano le lascia; se nel frattempo il mucchio è stato scoperto non servono più
+    const release = () => {
+      if (epoch === this.pileEpoch) this.throwCards(seatIndex, count, avatar?.packetPosition());
+    };
+    if (this.fastMode || !avatar?.triggerCardThrow(count, release)) this.throwCards(seatIndex, count);
+    this.attend(playerId, CENTER, 0.9, 0.35);
+    if (avatar) this.attend(playerId, avatar.getHeadWorldPosition(new THREE.Vector3()), 1.1, 1.1);
+  }
 
+  throwCards(seatIndex, count, from = null) {
+    this.cameraShake = Math.max(this.cameraShake, 0.022);
     const seat = this.getSeatPos(seatIndex);
-    const isSelf = this.mode === 'SEATED' && seatIndex === this.mySeatIndex;
-    if (isSelf) {
-      this.fpThrowAnim = { elapsed: 0, duration: 0.44 };
-    }
-    const startFactor = isSelf ? 0.56 : 0.68;
-    const startY = isSelf ? 1.15 : 1.08;
     const baseAngle = Math.atan2(-seat.x, -seat.z);
 
     for (let i = 0; i < count; i++) {
       const mesh = createCardMesh('ACE');
       const fanSpread = (i - (count - 1) / 2) * 0.065;
       const start = new THREE.Vector3(
-        seat.x * startFactor + Math.cos(baseAngle) * fanSpread,
-        startY,
-        seat.z * startFactor - Math.sin(baseAngle) * fanSpread
+        (from?.x ?? seat.x * 0.6) + Math.cos(baseAngle) * fanSpread * 0.4,
+        (from?.y ?? 0.95) + i * 0.003,
+        (from?.z ?? seat.z * 0.6) - Math.sin(baseAngle) * fanSpread * 0.4
       );
       const startYaw = baseAngle + (Math.random() - 0.5) * 0.4;
       const spinDir = Math.random() > 0.5 ? 1 : -1;
@@ -2805,10 +2698,10 @@ export class PubScene {
         startYaw,
         endYaw,
         bankSign: spinDir,
-        arcHeight: 0.30 + Math.random() * 0.07,
-        delay: i * 0.085,
+        arcHeight: 0.12 + Math.random() * 0.05,
+        delay: i * 0.05,
         elapsed: 0,
-        duration: 0.46
+        duration: 0.42
       });
     }
   }
@@ -2875,36 +2768,36 @@ export class PubScene {
     const seat = this.getSeatPos(seatIndex);
     this.targetFov = 48;
 
-    if (this.mode === 'SEATED' && seatIndex === this.mySeatIndex) {
-      this.fpRevolver.group.visible = true;
-      this.fpRevolver.group.position.set(0.28, -0.24, -0.45);
-      this.fpRevolver.group.rotation.set(0.2, -1.1, 0.1);
-      this.fpRevolverAnim = {
-        elapsed: 0,
-        fired: Boolean(fired),
-        pulled: false,
-        onTriggerPull
-      };
+    const mine = this.mode === 'SEATED' && seatIndex === this.mySeatIndex;
+    const outcome = (didFire) => {
+      if (didFire) {
+        this.cameraShake = mine ? 0.55 : 0.45;
+        this.chromaticBurst = mine ? 1.6 : 1.4;
+        this.life.gunshot();
+        const head = entry?.avatar.getHeadWorldPosition(new THREE.Vector3());
+        if (head) {
+          this.muzzleLight.position.copy(head).setY(head.y + 0.1);
+          this.muzzleLight.intensity = 26;
+          for (const [id, { avatar }] of this.avatars) {
+            if (id === targetId || avatar.self) continue;
+            const side = avatar.root.worldToLocal(head.clone()).x;
+            avatar.react('flinch', { away: side > 0 ? -0.5 : 0.5 });
+            avatar.lookAt(head, 2.2, 0.8);
+          }
+        }
+        if (mine) this.selfFall = { t: 0, kind: 'shot' };
+      }
+      onTriggerPull?.(didFire);
+    };
+    if (entry) {
+      entry.avatar.triggerRoulette(fired, outcome);
+      this.attend(targetId, entry.avatar.getHeadWorldPosition(new THREE.Vector3()), 2.6);
+    } else {
+      this.life.after(1.95, () => outcome(fired));
+    }
+    if (mine) {
       this.focusOverride = null;
       return;
-    }
-
-    if (entry) {
-      entry.avatar.triggerRoulette(fired, (didFire) => {
-        if (didFire) {
-          this.cameraShake = 0.45;
-          this.chromaticBurst = 1.4;
-        }
-        onTriggerPull?.(didFire);
-      });
-    } else {
-      setTimeout(() => {
-        if (fired) {
-          this.cameraShake = 0.45;
-          this.chromaticBurst = 1.4;
-        }
-        onTriggerPull?.(fired);
-      }, 1950);
     }
 
     const mySeat = this.getSeatPos(this.mySeatIndex);
@@ -3004,8 +2897,8 @@ export class PubScene {
 
       // Gently sway pendant cage lamp & volumetric light cone
       if (this.lampPivot) {
-        this.lampPivot.rotation.z = Math.sin(elapsed * 0.72) * 0.022;
-        this.lampPivot.rotation.x = Math.cos(elapsed * 0.54) * 0.014;
+        this.lampPivot.rotation.z = Math.sin(elapsed * 0.72) * 0.022 + this.life.lamp.z;
+        this.lampPivot.rotation.x = Math.cos(elapsed * 0.54) * 0.014 + this.life.lamp.x;
       }
       if (this.lampLight) {
         this.tensionLevel = THREE.MathUtils.lerp(this.tensionLevel, this.targetTension, Math.min(1, dt * 3.2));
@@ -3032,6 +2925,9 @@ export class PubScene {
         this.ceilingFan.rotation.y += dt * 0.75;
       }
 
+      this.life.update(dt);
+      this.muzzleLight.intensity = Math.max(0, this.muzzleLight.intensity - dt * 190);
+
       // Soft smoke clouds & ashtray wisps
       for (const s of this.smokeSprites) {
         s.sprite.position.y += dt * s.speed;
@@ -3042,7 +2938,7 @@ export class PubScene {
       for (const a of this.ashtraySmokeSprites) {
         a.phase = (a.phase + dt * 0.32) % 1;
         a.sprite.position.y = 0.81 + a.phase * 0.42;
-        a.sprite.position.x = 0.46 + Math.sin(elapsed * 1.4 + a.phase * 5) * 0.03;
+        a.sprite.position.x = a.x + Math.sin(elapsed * 1.4 + a.phase * 5) * 0.03;
         const sc = 0.06 + a.phase * 0.16;
         a.sprite.scale.set(sc, sc, 1);
         a.sprite.material.opacity = (1 - a.phase) * 0.15;
@@ -3078,117 +2974,13 @@ export class PubScene {
         }
       }
 
-      // Smoothly lift & slide aside player's own 3D leather dice cup when peeking so all 5 ivory dice shine clearly!
-      if (this.myDiceGroup.visible) {
-        // Scoperti: il bicchiere si alza e si posa di fianco, senza coprire il tavolo.
-        const targetX = this.peekingDice ? -0.4 : 0.0;
-        const travel = Math.abs(this.myCupPivot.position.x - targetX) / 0.4;
-        const targetY = 0.762 + Math.sin(Math.min(1, travel) * Math.PI) * 0.22;
-        const targetRot = 0;
-        this.myCupPivot.position.y = THREE.MathUtils.lerp(this.myCupPivot.position.y, targetY, Math.min(1, dt * 10));
-        this.myCupPivot.position.x = THREE.MathUtils.lerp(this.myCupPivot.position.x, targetX, Math.min(1, dt * 10));
-        this.myCupPivot.rotation.z = THREE.MathUtils.lerp(this.myCupPivot.rotation.z, targetRot, Math.min(1, dt * 10));
-      }
-
-      // First-person poison vial drinking animation
-      if (this.fpPoisonAnim) {
-        this.fpPoisonAnim.elapsed += dt;
-        const t = this.fpPoisonAnim.elapsed;
-        if (t < 1.2) {
-          const k = Math.min(1, t / 0.9);
-          this.fpPoisonVial.position.set(
-            THREE.MathUtils.lerp(0.24, 0.04, k),
-            THREE.MathUtils.lerp(-0.26, -0.05, k),
-            THREE.MathUtils.lerp(-0.42, -0.22, k)
-          );
-          this.fpPoisonVial.rotation.z = THREE.MathUtils.lerp(0, 1.35, k);
-        } else {
-          if (!this.fpPoisonAnim.drank) {
-            this.fpPoisonAnim.drank = true;
-            this.chromaticBurst = this.fpPoisonAnim.fatal ? 1.5 : 0.7;
-            if (this.fpPoisonAnim.fatal) this.cameraShake = 0.35;
-            this.fpPoisonAnim.onDrink?.(this.fpPoisonAnim.fatal);
-          }
-          if (t > 2.4) {
-            this.fpPoisonVial.visible = false;
-            this.fpPoisonAnim = null;
-            this.targetFov = this.baseFov;
-          }
-        }
-      }
-
-      // First-person revolver animation
-      if (this.fpRevolverAnim) {
-        this.fpRevolverAnim.elapsed += dt;
-        const t = this.fpRevolverAnim.elapsed;
-        if (t < 1.0) {
-          const k = Math.min(1, t / 0.85);
-          this.fpRevolver.group.position.set(
-            THREE.MathUtils.lerp(0.32, 0.16, k),
-            THREE.MathUtils.lerp(-0.34, -0.1, k),
-            THREE.MathUtils.lerp(-0.55, -0.34, k)
-          );
-          this.fpRevolver.cylinder.rotation.z += dt * 18;
-        } else if (t < 1.95) {
-          this.fpRevolver.group.position.x = 0.16 + (Math.random() - 0.5) * 0.009;
-          this.fpRevolver.group.position.y = -0.1 + (Math.random() - 0.5) * 0.009;
-        } else {
-          if (!this.fpRevolverAnim.pulled) {
-            this.fpRevolverAnim.pulled = true;
-            if (this.fpRevolverAnim.fired) {
-              this.cameraShake = 0.55;
-              this.chromaticBurst = 1.6;
-              this.fpRevolver.flashMat.opacity = 1;
-              this.fpRevolver.flashLight.intensity = 12;
-            }
-            this.fpRevolverAnim.onTriggerPull?.(this.fpRevolverAnim.fired);
-          }
-          if (t > 2.9) {
-            this.fpRevolver.group.visible = false;
-            this.fpRevolverAnim = null;
-            this.targetFov = this.baseFov;
-          }
-        }
-        this.fpRevolver.flashMat.opacity = Math.max(0, this.fpRevolver.flashMat.opacity - dt * 10);
-        this.fpRevolver.flashLight.intensity = Math.max(0, this.fpRevolver.flashLight.intensity - dt * 80);
-      }
+      const me = this.myAvatar;
+      if (me) me.handDip = THREE.MathUtils.lerp(me.handDip, this.focusOverride ? 0.18 : 0, Math.min(1, dt * 12));
 
       this.updateHover();
       const activeHoverId = this.externalHoveredCardId || this.hoveredCardId;
       const hoveredIdx = activeHoverId ? this.handMeshes.findIndex((h) => h.card.id === activeHoverId) : -1;
       const handBreath = Math.sin(elapsed * 1.65) * 0.0038;
-
-      // Animate first-person hands: subtle organic table-edge breathing + snappy wrist-flick on card throw!
-      if (this.fpHandsMesh && this.fpHandsMesh.visible && this.fpHandsMesh.userData?.leftArm) {
-        const { leftArm, rightArm, leftBasePos, rightBasePos, leftBaseRot, rightBaseRot } = this.fpHandsMesh.userData;
-        leftArm.position.y = leftBasePos.y + handBreath * 1.1;
-        leftArm.rotation.x = leftBaseRot.x + Math.sin(elapsed * 1.3) * 0.015;
-
-        if (this.fpThrowAnim) {
-          this.fpThrowAnim.elapsed += dt;
-          const t = Math.min(1, this.fpThrowAnim.elapsed / this.fpThrowAnim.duration);
-          const flick = Math.sin(t * Math.PI);
-          const snap = t < 0.45 ? Math.sin((t / 0.45) * Math.PI * 0.5) : 1 - (t - 0.45) / 0.55;
-          rightArm.position.set(
-            rightBasePos.x - flick * 0.14,
-            rightBasePos.y + flick * 0.10,
-            rightBasePos.z + snap * 0.18
-          );
-          rightArm.rotation.set(
-            rightBaseRot.x - flick * 0.34,
-            rightBaseRot.y + flick * 0.30,
-            rightBaseRot.z - flick * 0.24
-          );
-          if (t >= 1) this.fpThrowAnim = null;
-        } else {
-          rightArm.position.x = THREE.MathUtils.lerp(rightArm.position.x, rightBasePos.x, Math.min(1, dt * 12));
-          rightArm.position.y = THREE.MathUtils.lerp(rightArm.position.y, rightBasePos.y + handBreath * 1.1, Math.min(1, dt * 12));
-          rightArm.position.z = THREE.MathUtils.lerp(rightArm.position.z, rightBasePos.z, Math.min(1, dt * 12));
-          rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, rightBaseRot.x + Math.cos(elapsed * 1.25) * 0.015, Math.min(1, dt * 12));
-          rightArm.rotation.y = THREE.MathUtils.lerp(rightArm.rotation.y, rightBaseRot.y, Math.min(1, dt * 12));
-          rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, rightBaseRot.z, Math.min(1, dt * 12));
-        }
-      }
 
       for (let i = 0; i < this.handMeshes.length; i++) {
         const item = this.handMeshes[i];
@@ -3354,6 +3146,7 @@ export class PubScene {
           this.tmpEuler.set(totalPitch, totalYaw, 0, 'YXZ');
           this.tmpQuat.setFromEuler(this.tmpEuler);
           this.camera.quaternion.slerp(this.tmpQuat, Math.min(1, dt * 8.5));
+          if (this.selfFall) this.fallCamera(dt, seat);
 
           if (now - this.lastLookSentAt > 50) {
             this.lastLookSentAt = now;
@@ -3409,6 +3202,30 @@ export class PubScene {
       }
     };
     loop();
+  }
+
+  /** Sei fuori: la testa finisce sul panno (o all'indietro, col veleno), poi torni a guardare gli altri. */
+  fallCamera(dt, seat) {
+    const f = this.selfFall;
+    f.t += dt;
+    const down = THREE.MathUtils.smoothstep(f.t, f.kind === 'poison' ? 0.5 : 0.08, f.kind === 'poison' ? 1.3 : 0.62);
+    const back = THREE.MathUtils.smoothstep(f.t, 2.3, 3.4);
+    const k = down * (1 - back);
+    if (f.kind === 'poison') {
+      this.tmpTargetPos.set(seat.x * 1.09, 1.3, seat.z * 1.09);
+      this.tmpEuler.set(0.75, this.camBaseYaw + 0.2, 0.3, 'YXZ');
+    } else {
+      const bounce = Math.sin(THREE.MathUtils.clamp((f.t - 0.6) / 0.3, 0, 1) * Math.PI) * 0.035;
+      this.tmpTargetPos.set(seat.x * 0.64, 0.9 + bounce, seat.z * 0.64);
+      this.tmpEuler.set(0.02, this.camBaseYaw + 0.3, 1.25, 'YXZ');
+    }
+    this.camera.position.lerp(this.tmpTargetPos, k);
+    this.tmpQuat.setFromEuler(this.tmpEuler);
+    this.camera.quaternion.slerp(this.tmpQuat, k);
+    if (f.t > 3.4) {
+      this.selfFall = null;
+      if (this.myAvatar) this.myAvatar.root.visible = false;
+    }
   }
 
   applyViewShift() {

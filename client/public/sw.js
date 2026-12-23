@@ -2,7 +2,7 @@
  * Dubito! giocabile senza rete. La pagina si chiede sempre prima alla rete, così gli aggiornamenti
  * arrivano subito; i file con l'hash nel nome non cambiano mai e si leggono dalla memoria.
  */
-const CACHE = 'dubito-2';
+const CACHE = 'dubito-3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.add('./')).then(() => self.skipWaiting()));

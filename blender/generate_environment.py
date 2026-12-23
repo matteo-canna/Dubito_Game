@@ -1504,89 +1504,6 @@ def build_floor_lamp_noir():
     export_asset("floor_lamp_noir")
 
 
-# 21. BESPOKE BLENDER SPEAKEASY POKER TABLE (Carved Mahogany Rim, Low-Profile Padded Rail, Brass Inlays & 4 Curved Claw-Foot Legs!)
-def build_poker_table():
-    clear_scene()
-    mahogany = make_pbr_mat("TableMahogany", (0.17, 0.075, 0.036), roughness=0.32, metallic=0.14)
-    dark_wood = make_pbr_mat("TableDarkWalnut", (0.10, 0.048, 0.025), roughness=0.44, metallic=0.10)
-    leather = make_pbr_mat("TablePaddedLeather", (0.12, 0.062, 0.052), roughness=0.44, metallic=0.06)
-    brass = make_pbr_mat("TableBrass", (0.84, 0.64, 0.22), roughness=0.22, metallic=0.95)
-    felt = make_pbr_mat("FeltSurfaceMat", (0.08, 0.24, 0.15), roughness=0.92, metallic=0.02)
-
-    # Playing felt bed named "FeltSurface" so Three.js binds the PBR Dubito! felt texture directly onto it!
-    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=1.14, depth=0.036, location=(0, 0, 0.742))
-    felt_obj = bpy.context.active_object
-    felt_obj.name = "FeltSurface"
-    felt_obj.data.materials.append(felt)
-    shade_smooth(felt_obj)
-
-    # Brushed brass inner inlay ring framing the felt
-    bpy.ops.mesh.primitive_torus_add(major_segments=48, minor_segments=8, major_radius=1.144, minor_radius=0.0085, location=(0, 0, 0.761))
-    bpy.context.active_object.data.materials.append(brass)
-
-    # Low-profile ergonomic padded leather rail (hollow ring — cap=False so Dubito! felt shines cleanly!)
-    add_lathe_mesh([
-        (1.148, 0.758),
-        (1.158, 0.780),
-        (1.196, 0.788),
-        (1.232, 0.782),
-        (1.246, 0.762),
-        (1.242, 0.742),
-    ], "PaddedRail", leather, segs=48, cap=False)
-
-    # Carved mahogany outer lip + ornate fluted skirt apron (hollow ring — cap=False!)
-    add_lathe_mesh([
-        (1.244, 0.764),
-        (1.268, 0.774),
-        (1.318, 0.774),
-        (1.344, 0.758),
-        (1.348, 0.720),
-        (1.326, 0.702),
-        (1.312, 0.668),
-        (1.245, 0.662),
-        (1.140, 0.676),
-    ], "MahoganyRim", mahogany, segs=48, cap=False)
-
-    # Outer brass molding ring + 4 recessed brass player plaques + 4 recessed corner cupholders!
-    bpy.ops.mesh.primitive_torus_add(major_segments=48, minor_segments=8, major_radius=1.346, minor_radius=0.0085, location=(0, 0, 0.736))
-    bpy.context.active_object.data.materials.append(brass)
-
-    for s in range(4):
-        ang = (s * math.pi) / 2
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(math.sin(ang) * 1.292, math.cos(ang) * 1.292, 0.775), rotation=(0, 0, -ang))
-        pl = bpy.context.active_object
-        pl.scale = (0.17, 0.038, 0.007)
-        bpy.ops.object.transform_apply(scale=True)
-        pl.data.materials.append(brass)
-
-    # Heavy turned fluted mahogany pedestal + 4 graceful NURBS claw-foot arched legs!
-    add_lathe_mesh([
-        (0.24, 0.672),
-        (0.16, 0.56),
-        (0.225, 0.42),
-        (0.165, 0.24),
-        (0.25, 0.14),
-        (0.22, 0.05),
-    ], "PedestalColumn", dark_wood, segs=24)
-
-    for i in range(4):
-        ang = (i * math.pi) / 2 + math.pi / 4
-        ca, sa = math.cos(ang), math.sin(ang)
-        add_tube_curve([
-            (ca * 0.17, sa * 0.17, 0.24, 0.068),
-            (ca * 0.36, sa * 0.36, 0.17, 0.056),
-            (ca * 0.54, sa * 0.54, 0.065, 0.048),
-            (ca * 0.62, sa * 0.62, 0.025, 0.044),
-        ], f"ClawLeg_{i}", mahogany, res_u=10, bevel_res=6)
-        # Brass claw-foot shoe at tip of each leg
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=8, radius=0.046, location=(ca * 0.635, sa * 0.635, 0.032))
-        shoe = bpy.context.active_object
-        shoe.scale = (1.1, 1.1, 0.72)
-        shoe.data.materials.append(brass)
-
-    export_asset("poker_table")
-
-
 # 22. SPEAKEASY BACK BAR COUNTER + MOLDED PILASTERS + BRASS FOOTRAIL + OVERHEAD STEMWARE RACK!
 def build_speakeasy_bar_counter():
     clear_scene()
@@ -1912,7 +1829,6 @@ if __name__ == "__main__":
     build_wine_rack()
     build_vintage_slot_machine()
     build_floor_lamp_noir()
-    build_poker_table()
     build_speakeasy_bar_counter()
     build_ceiling_fan_noir()
     build_speakeasy_door()

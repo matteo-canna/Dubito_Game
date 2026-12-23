@@ -158,7 +158,7 @@ def arms(spec):
             a = tube(p, pts, 4)
             a = smin(a, ell(p, (s * .018, -.218, .215), (.050 * k, .044 * k, .070)), .03)
             return smin(a, h, .014)
-        out.append(Piece(part, 'arm' + part[0], skin, lo, hi, .0030, spec['paint'], 2100, spec['disp']))
+        out.append(Piece(part, 'arm' + part[0], skin, lo, hi, .0030, spec['paint'], 3000, spec['disp']))
         if spec.get('claw') is not None:
             tips = hand_field(np.zeros((1, 3), np.float32), s, k * spec.get('hand', 1.12))[1]
             out.append(Piece(part, 'claw' + part[0], lambda p, t=tips: claw_field(p, t, spec.get('clawL', .012)), (-.13, -.30, .39), (.13, -.18, .55), .0016, flat(spec['claw'], .28), 260))
@@ -1051,18 +1051,19 @@ def velvet():
     def dress(p):
         d = np.maximum(body(p) - .0080, p[:, 1] - .600)
         d = smax(d, -cone(p, (0, .68, -.01), (0, .60, .10), .076, .050), .006)
-        # frange a livelli
-        for y0 in (.085, .175, .265):
-            ph = np.arctan2(p[:, 0], p[:, 2]) * 26
-            f = np.maximum(np.abs(body(p) - .0135) - .0035 - .0012 * np.sin(ph * 2), np.maximum(p[:, 1] - y0, (y0 - .070 + .010 * np.abs(np.sin(ph * .5))) - p[:, 1]))
-            d = np.minimum(d, f)
+        # balze di frange: volumi pieni (una parete sottile si straccia quando la mesh si alleggerisce)
+        ph = np.arctan2(p[:, 0], p[:, 2]) * 26
+        for y0 in (.265, .175, .085, -.005):
+            low = y0 - .086 + .007 * np.abs(np.sin(ph * .5))
+            out_ = .0095 + .0085 * np.clip((y0 - p[:, 1]) / .086, 0, 1) + .0011 * np.sin(ph * 2)
+            d = np.minimum(d, smax(body(p) - out_, np.maximum(p[:, 1] - y0, low - p[:, 1]), .004))
         return d
 
     def dst(p, c):
         a = np.arctan2(p[:, 0], p[:, 2])
         fan = np.abs(((np.sqrt((((a * 3.2) % 1) - .5) ** 2 + (((p[:, 1] * 11) % 1) - .15) ** 2) * 5) % 1) - .5)
         return c * (1 + .75 * (fan < .10) * ss(.27, .29, p[:, 1]))[:, None]
-    out.append(Piece('TorsoMesh', 'dress', dress, (-.23, -.13, -.17), (.23, .64, .19), .0029, fabric((.55, .55, .55), .48, 7, (20, 4, 20), dst), 2600, cloth_disp(.0022, (20, 4, 20), 7), cloth=True))
+    out.append(Piece('TorsoMesh', 'dress', dress, (-.23, -.13, -.17), (.23, .64, .19), .0029, fabric((.55, .55, .55), .48, 7, (20, 4, 20), dst), 3000, cloth_disp(.0022, (20, 4, 20), 7), cloth=True))
 
     def pearls(p):
         d = np.full(len(p), 9., np.float32); q = sym(p)

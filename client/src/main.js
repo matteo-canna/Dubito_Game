@@ -290,6 +290,7 @@ class App {
       return;
     }
     scene.setVialCount(state.rules.vials);
+    scene.chamberCount = state.rules.chambers;
     if (state.phase === GAME_PHASES.LOBBY) {
       const me = state.allPlayers.find((p) => p.id === state.yourId);
       const multi = state.tableLayout === TABLE_LAYOUTS.MULTI && state.tablesSummary.length > 1;
@@ -494,6 +495,7 @@ class App {
       scene.clearPile();
       scene.clearRevealedDice();
       scene.recenterCamera(false);
+      scene.startRound();
       this.hud.selected = [];
       if (gameMode === GAME_MODES.DICE) {
         sound.playDiceShake();
@@ -514,6 +516,7 @@ class App {
     });
 
     on('game:bidPlaced', ({ playerId, playerName, quantity, face }) => {
+      scene.react(playerId, 'bid');
       sound.playCardSelect();
       const bid = diceText(quantity, face);
       this.hud.bubble(playerId, `${bid}.`);
@@ -528,13 +531,15 @@ class App {
 
     on('game:liarCalled', ({ challengerId, accusedId, cards, outcome }) => {
       sound.playLiarCall();
-      scene.triggerPlayerAccuse(challengerId);
+      scene.triggerPlayerAccuse(challengerId, accusedId);
       this.hud.bubble(challengerId, t('Dubito!'), 'is-red');
       this.hud.banner(isMe(challengerId) ? t('Hai dubitato!') : t('{name} dubita!', { name: this.nameOf(challengerId) }), t('Si scoprono le carte di {name}', { name: this.nameOf(accusedId) }), 'is-red', 1800);
       scene.animateRevealCards(cards, () => sound.playCardFlip());
       this.later(850 + cards.length * 450, () => {
         const accused = this.nameOf(accusedId);
         const challenger = this.nameOf(challengerId);
+        scene.react(outcome === 'LIED' ? accusedId : challengerId, 'caught');
+        scene.react(outcome === 'LIED' ? challengerId : accusedId, 'gloat', 0.25);
         if (outcome === 'DEVIL') {
           sound.playDevilStinger();
           this.flash('is-devil', 550);
@@ -549,7 +554,7 @@ class App {
       const challenger = this.nameOf(challengerId);
       const bidder = this.nameOf(bidderId);
       const spot = outcome.startsWith('SPOT_ON');
-      scene.triggerPlayerAccuse(challengerId);
+      scene.triggerPlayerAccuse(challengerId, bidderId);
       scene.animateDiceReveal(allDice, face, this.state.yourId);
       this.hud.bubble(challengerId, spot ? t('Esatto!') : t('Dubito!'), 'is-red');
       const real = t('Puntati {bid}, ce ne sono {n}.', { bid: quantity, n: actualCount });
@@ -560,6 +565,7 @@ class App {
       } else {
         sound.playLiarCall();
         const loser = outcome === 'LIED' ? bidder : challenger;
+        scene.react(outcome === 'LIED' ? bidderId : challengerId, 'caught', 2.4);
         this.hud.banner(spot ? t('Non era esatto') : outcome === 'LIED' ? t('Era una bugia') : t('Era la verità'), `${real} ${t('Beve {name}.', { name: loser })}`, 'is-red', 3200);
       }
     });
@@ -600,7 +606,8 @@ class App {
       });
     });
 
-    net.on('game:matchOver', ({ tableIndex, winnerName }) => {
+    net.on('game:matchOver', ({ tableIndex, winnerId, winnerName }) => {
+      if (this.state && (this.state.tableCount <= 1 || tableIndex === this.state.viewingTableIndex)) scene.react(winnerId, 'cheers', 0.9);
       if (this.state?.tableCount > 1 && tableIndex !== this.state.viewingTableIndex) this.toast(t('Tavolo {n}: vince {name}.', { n: tableIndex + 1, name: winnerName }));
     });
   }

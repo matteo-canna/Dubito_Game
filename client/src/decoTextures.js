@@ -171,19 +171,75 @@ export function createDecoWallpaper() {
   return toTexture(canvas, { repeat: [7, 2] });
 }
 
+/** Anni di partite: pelo schiarito dove scorrono le carte, aloni di bicchiere, bruciature di sigaretta. */
+function wearFelt(ctx, C) {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const soft = (x, y, r, color, alpha) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(${color},${alpha})`);
+    g.addColorStop(1, `rgba(${color},0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  };
+  soft(0, 0, 190, '255,244,214', 0.075);
+  for (let i = 0; i < 46; i++) {
+    const a = rnd() * Math.PI * 2;
+    const r = 90 + rnd() * 360;
+    soft(Math.cos(a) * r, Math.sin(a) * r, 26 + rnd() * 70, i % 3 ? '255,240,205' : '0,0,0', i % 3 ? 0.035 : 0.07);
+  }
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 130; i++) {
+    // graffi leggeri delle carte che scivolano verso il centro
+    const a = rnd() * Math.PI * 2;
+    const r = 210 + rnd() * 230;
+    const bend = a + (rnd() - 0.5) * 0.25;
+    ctx.strokeStyle = `rgba(255,246,220,${0.02 + rnd() * 0.035})`;
+    ctx.lineWidth = 0.6 + rnd() * 1.6;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    ctx.lineTo(Math.cos(bend) * (r - 50 - rnd() * 90), Math.sin(bend) * (r - 50 - rnd() * 90));
+    ctx.stroke();
+  }
+  for (let i = 0; i < 9; i++) {
+    const a = rnd() * Math.PI * 2;
+    const r = 300 + rnd() * 150;
+    const turn = rnd() * 6;
+    ctx.strokeStyle = `rgba(12,8,4,${0.1 + rnd() * 0.1})`;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * r, Math.sin(a) * r, 19, turn, turn + 3.4 + rnd() * 2.6);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 5; i++) {
+    const a = rnd() * Math.PI * 2;
+    const r = 250 + rnd() * 200;
+    soft(Math.cos(a) * r, Math.sin(a) * r, 9, '15,8,4', 0.75);
+  }
+  // ombra del bordo imbottito
+  const g = ctx.createRadialGradient(0, 0, C * 0.84, 0, 0, C);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, 'rgba(0,0,0,0.6)');
+  ctx.fillStyle = g;
+  ctx.fillRect(-C, -C, C * 2, C * 2);
+}
+
 export function createDecoFelt(styleId = 'verde') {
   const style = FELT_STYLES[styleId] || FELT_STYLES.verde;
   const S = 1024;
   const C = S / 2;
   const gold = (a) => `rgba(${style.gold},${a})`;
-  const [canvas, ctx] = canvasOf(S);
+  // il panno si guarda da vicino: sul computer il disegno è a doppia definizione
+  const k = Math.min(window.screen?.width || 0, window.screen?.height || 0) > 700 ? 2 : 1;
+  const [canvas, ctx] = canvasOf(S * k);
+  ctx.scale(k, k);
   const g = ctx.createRadialGradient(C, C, 40, C, C, C);
   g.addColorStop(0, style.inner);
   g.addColorStop(0.6, style.mid);
   g.addColorStop(1, style.edge);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, S, S);
-  speckle(ctx, S, 46000, 'rgba(255,255,255,0.035)', 'rgba(0,0,0,0.085)');
+  speckle(ctx, S, 46000 * k, 'rgba(255,255,255,0.035)', 'rgba(0,0,0,0.085)', 2 / k);
 
   ctx.translate(C, C);
   const ring = (r, w, a) => {
@@ -222,6 +278,8 @@ export function createDecoFelt(styleId = 'verde') {
   ctx.fillText('Dubito!', 0, 4, 300);
   ctx.font = '22px "Limelight", Georgia, serif';
   ctx.fillText('dal 1924', 0, 64);
+
+  wearFelt(ctx, C);
 
   const [bump, bctx] = canvasOf(256);
   bctx.fillStyle = '#8080ff';

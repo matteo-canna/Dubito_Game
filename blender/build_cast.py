@@ -6,13 +6,15 @@ Uso:  python build_cast.py scubby gufo pianoforte ...   (senza nomi: tutti)     
 import os, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import bpy
+import bpy, bmesh
 from scipy.ndimage import distance_transform_edt
 from cast import *
 from extras import EXTRAS
+from tavolo import TAVOLO
 from preview import sculpt_piece, occlusion, to_obj
 
 RES = 1024
+HAND_KEEP = .05
 SCALE = dict(HeadMesh=1.75, JawMesh=1.5, TorsoMesh=1.0, LeftArmMesh=1.1, RightArmMesh=1.1, LegsMesh=.45, Prop=1.0)
 TRIS = .82
 
@@ -57,13 +59,23 @@ def finish(img, name, fill, size=None):
     return out
 
 
+def slice_x(o, xs):
+    """Tagli trasversali: il pezzo verra' piegato in curva e ha bisogno di spigoli a passo regolare."""
+    bm = bmesh.new(); bm.from_mesh(o.data)
+    for x in xs:
+        bmesh.ops.bisect_plane(bm, geom=[*bm.verts, *bm.edges, *bm.faces], dist=1e-5, plane_co=(x, 0, 0), plane_no=(1, 0, 0))
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bm.to_mesh(o.data); bm.free()
+    o.data.shade_smooth()
+
+
 def build(cid):
     t0 = time.time()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'; sc.cycles.samples = 1; sc.cycles.use_denoising = False
     global RES
-    ch = {**CAST, **EXTRAS}[cid]()
+    ch = {**CAST, **EXTRAS, **TAVOLO}[cid]()
     RES = ch.get('res', 1024)
     keep = ch.get('tris', TRIS)
     groups = {}
@@ -80,14 +92,22 @@ def build(cid):
             lo = to_obj('lo_' + pc.name, v, f)
             only(lo)
             md = lo.modifiers.new('d', 'DECIMATE'); md.ratio = min(1, pc.tris * keep / len(f))
+            if pc.name in ('armL', 'armR'):   # la mano si vede da vicino: tiene piu' triangoli del braccio
+                g = lo.vertex_groups.new(name='semplifica')
+                w = np.round(1 - .9 * np.clip((v[:, 2] - .325) / .04, 0, 1), 1)
+                for k in np.unique(w):
+                    g.add(np.nonzero(w == k)[0].tolist(), float(k), 'REPLACE')
+                md.vertex_group = 'semplifica'; md.vertex_group_factor = HAND_KEEP
             bpy.ops.object.modifier_apply(modifier='d')
+            if ch.get('cuts'):
+                slice_x(lo, ch['cuts'])
             pairs.append((part, pc, hi, lo))
 
     # UV in un unico atlante, con piu' densita' sulla testa
     slots = [bpy.data.materials.new(f'slot{i}') for i in range(len(pairs))]
     for i, (part, pc, hi, lo) in enumerate(pairs):
         lo.data.materials.append(slots[i])
-        lo.scale = (SCALE[part],) * 3
+        lo.scale = (SCALE.get(part, 1.),) * 3
         only(lo); bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
         lo.data.uv_layers.new(name='UVMap')
         lo['part'] = part
@@ -100,7 +120,7 @@ def build(cid):
     bpy.ops.uv.pack_islands(margin=.0022, rotate=True)
     bpy.ops.object.mode_set(mode='OBJECT')
     for part, pc, hi, lo in pairs:
-        lo.scale = (1 / SCALE[part],) * 3
+        lo.scale = (1 / SCALE.get(part, 1.),) * 3
         only(lo); bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
 
     imgs = {k: bpy.data.images.new(k, RES, RES, alpha=True, float_buffer=True) for k in ('Col', 'RM', 'Nrm')}
@@ -170,5 +190,5 @@ def build(cid):
 
 
 if __name__ == '__main__':
-    for cid in sys.argv[1:] or [*CAST, *EXTRAS]:
+    for cid in sys.argv[1:] or [*CAST, *EXTRAS, *TAVOLO]:
         build(cid)
