@@ -35,7 +35,9 @@ jobs:
   build:
     needs: version
     if: needs.version.outputs.new == 'true'
-    runs-on: macos-latest
+    # I Mac Intel di GitHub sono più facili da trovare liberi; l'app creata vale per entrambi
+    runs-on: macos-15-intel
+    timeout-minutes: 25
     env:
       VERSION: ${{ needs.version.outputs.number }}
     steps:
@@ -62,6 +64,7 @@ jobs:
   update:
     needs: [version, build]
     strategy:
+      fail-fast: false
       matrix:
         os: [macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
