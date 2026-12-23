@@ -29,8 +29,8 @@ const COMMANDS = {
     r.fillWithBots(d?.targetCount || r.maxPlayers);
     return { ok: true };
   }],
-  'room:start': [false, (r, id) => r.startMatch(id), true],
-  'room:rematch': [false, (r, id) => r.startMatch(id, { rematch: true }), true],
+  'room:start': [false, (r, id, d) => r.startMatch(id, { tableLayout: d?.tableLayout }), true],
+  'room:rematch': [false, (r, id, d) => r.startMatch(id, { rematch: true, tableLayout: d?.tableLayout }), true],
   'room:returnLobby': [false, (r, id) => r.returnToLobby(id), true],
   'room:startFinal': [false, (r, id) => r.startFinal(id), true],
   'room:silence': [true, (r, id, d) => r.silencePlayer(id, d.playerId)],

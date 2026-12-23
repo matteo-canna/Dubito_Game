@@ -2,6 +2,7 @@ const { app, BrowserWindow, session, shell, Menu, ipcMain } = require('electron'
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createUpdater, displayVersion } = require('./updater.cjs');
+const { createTunnel } = require('./tunnel.cjs');
 
 // Force hardware-accelerated Apple Metal WebGL & discrete high-performance GPU (AMD Radeon Pro) on macOS for 60 FPS
 if (process.platform === 'darwin') {
@@ -35,6 +36,13 @@ const updater = createUpdater({
     app.exit(0);
   }
 });
+
+const tunnel = createTunnel({
+  dir: path.join(app.getPath('userData'), 'collegamento'),
+  onDown: () => mainWindow?.webContents.send('tunnel:down')
+});
+// anche il riavvio dopo un aggiornamento passa da qui: il collegamento non deve restare acceso da solo
+process.on('exit', () => tunnel.close());
 
 async function bootEmbeddedServer() {
   const serverModuleUrl = pathToFileURL(path.join(__dirname, '..', 'server', 'index.js')).href;
@@ -133,6 +141,7 @@ ipcMain.handle('app:getVersion', () => ({ version: app.getVersion(), displayVers
 ipcMain.handle('app:checkForUpdates', () => updater.check());
 ipcMain.handle('app:prepareUpdate', () => updater.prepare());
 ipcMain.handle('app:performAutoUpdate', () => updater.perform());
+ipcMain.handle('tunnel:open', () => tunnel.open(serverInstance.port));
 app.on('will-quit', () => updater.installOnQuit());
 
 app.whenReady().then(async () => {
@@ -140,7 +149,7 @@ app.whenReady().then(async () => {
 
   // Allow microphone & media permissions for 3D Spatial Voice Chat inside macOS .app
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
-    if (permission === 'media' || permission === 'audioCapture' || permission === 'clipboard-sanitized-write') {
+    if (['media', 'audioCapture', 'clipboard-sanitized-write', 'screen-wake-lock'].includes(permission)) {
       callback(true);
     } else {
       callback(false);

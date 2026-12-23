@@ -3,7 +3,7 @@ import '@fontsource/limelight/latin-ext-400.css';
 import '@fontsource-variable/jost/wght.css';
 import '../style.css';
 import {
-  APP_VERSION, BOT_LEVELS, CHARACTERS, EMOTES, GAME_MODES, GAME_PHASES, RULE_LIMITS, TABLE_LAYOUTS, getSeatPositions
+  APP_VERSION, BOT_LEVELS, CHARACTERS, EMOTES, GAME_MODES, GAME_PHASES, MAX_PLAYERS, RULE_LIMITS, TABLE_LAYOUTS, getSeatPositions
 } from '../../shared/constants.js';
 import { Net } from './net.js';
 import { SoundEngine } from './soundEngine.js';
@@ -12,7 +12,7 @@ import { PubScene, QUALITY_PRESETS } from './pubScene.js';
 import { applyMatch, loadProfile, resetProfile, saveProfile } from './profile.js';
 import { h, setText, show } from './dom.js';
 import { getLang, setLang, t, tServer } from './i18n.js';
-import { isModalOpen, loadServerInfo, openProfile } from './panels.js';
+import { isModalOpen, loadServerInfo, openProfile, openTableChoice, watchTunnel } from './panels.js';
 import { renderTitle } from './titleView.js';
 import { renderLobby } from './lobbyView.js';
 import { EMOTE_TEXT, Hud, TABLE_NAME, cardPlural, cardsText, diceText } from './hudView.js';
@@ -20,7 +20,7 @@ import { Tutorial } from './tutorial.js';
 
 const DEFAULT_SETTINGS = { quality: 'balanced', showFps: false, sensitivity: 1, sfxEnabled: true, sfxVolume: 85, musicEnabled: true, musicVolume: 70, voiceVolume: 100 };
 const DEFAULT_RULES = { turnSeconds: 0, chambers: RULE_LIMITS.chambers.def, vials: RULE_LIMITS.vials.def, jokers: RULE_LIMITS.jokers.def, botLevel: 'NORMAL', teams: false };
-const DEFAULT_PREFS = { name: '', character: 'scubby', mode: GAME_MODES.DECK, seats: 4, layout: TABLE_LAYOUTS.SINGLE, devil: false, rules: DEFAULT_RULES };
+const DEFAULT_PREFS = { name: '', character: 'scubby', mode: GAME_MODES.DECK, seats: 4, layout: TABLE_LAYOUTS.SINGLE, devil: false, hostPlays: true, rules: DEFAULT_RULES };
 
 const read = (key) => {
   try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; }
@@ -85,6 +85,7 @@ class App {
     this.hud = new Hud(this);
     document.body.append(this.hud.root);
     this.bindSocket();
+    watchTunnel(this);
     this.applySettings(this.settings, false);
     this.applyCosmetics();
     this.setLanguageOnPage();
@@ -93,6 +94,8 @@ class App {
       else if (e.key === 'Escape' && !isModalOpen() && !this.state && this.titlePage !== 'home') this.goTitle('home');
     });
     window.addEventListener('resize', () => this.frameScene());
+    // il blocco dello schermo acceso si perde quando la pagina va in secondo piano
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && this.awake) { this.awake = false; this.keepAwake(true); } });
     // L'audio può partire solo dopo un gesto della persona.
     window.addEventListener('pointerdown', () => this.sound.startAmbience(), { once: true });
     this.scene.animate((camera, forward) => {
@@ -218,6 +221,21 @@ class App {
     }
     this.syncScene();
     this.frameScene();
+    this.keepAwake(Boolean(this.state) && !this.net.isLocal);
+  }
+
+  /** Durante una partita con altri lo schermo non si spegne: chi guarda o aspetta non tocca nulla per minuti. */
+  async keepAwake(on) {
+    if (on === Boolean(this.awake)) return;
+    this.awake = on;
+    if (on) {
+      const lock = await navigator.wakeLock?.request('screen').catch(() => null);
+      if (this.awake) this.wakeLock = lock;
+      else lock?.release();
+    } else {
+      this.wakeLock?.release();
+      this.wakeLock = null;
+    }
   }
 
   /** Cambia pannello senza perdere scorrimento e fuoco da tastiera quando la pagina è la stessa. */
@@ -374,7 +392,30 @@ class App {
     saveProfile(this.profile);
   }
 
-  createRoom() { return this.enter('room:create', { gameMode: this.prefs.mode, maxPlayers: 4, devilMode: false, rules: { botLevel: this.prefs.rules.botLevel } }); }
+  /** Posti per tutti: come sedersi si decide alla partenza, quando si sa in quanti si è. */
+  async createRoom() {
+    this.lobbyTab = 'invite';
+    const res = await this.enter('room:create', { gameMode: this.prefs.mode, maxPlayers: MAX_PLAYERS, hostPlays: this.prefs.hostPlays, devilMode: false, rules: { botLevel: this.prefs.rules.botLevel } });
+    if (!res?.ok) this.lobbyTab = 'table';
+  }
+
+  /** Dà le carte. Da 5 persone in su chiede prima se stare a un tavolo unico o dividersi. */
+  deal(event = 'room:start') {
+    const { state } = this;
+    const again = event === 'room:rematch';
+    const late = again ? state.spectators.filter((s) => !s.screen).length : 0;
+    const people = Math.min(state.maxPlayers, state.allPlayers.length + late);
+    const send = async (tableLayout) => {
+      this.sound.startAmbience();
+      const res = await this.net.ask(event, tableLayout ? { tableLayout } : {});
+      if (!res.ok) this.toast(tServer(res.error));
+    };
+    // alla rivincita si richiede solo se chi aspettava fa superare i 4 posti
+    const already = again && (state.isFinal || state.allPlayers.length > 4);
+    if (this.net.isLocal || people <= 4 || already) send();
+    else openTableChoice(people, send);
+  }
+
   quickMatch() { return this.enter('room:quickMatch', { gameMode: this.prefs.mode, maxPlayers: 4 }); }
   join(code, spectate = false) {
     if (code.length < 2) {

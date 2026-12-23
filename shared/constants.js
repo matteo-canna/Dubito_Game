@@ -1,5 +1,5 @@
-export const APP_VERSION = '2.1.2';
-export const APP_VERSION_LABEL = 'v 2.1.2';
+export const APP_VERSION = '2.2.0';
+export const APP_VERSION_LABEL = 'v 2.2';
 export const GITHUB_REPO = 'matteo-canna/liars-bar-3d-demo';
 export const REMOTE_VERSION_URL = 'https://matteo-canna.github.io/liars-bar-3d-demo/version.json';
 
@@ -134,6 +134,12 @@ export const TABLE_LAYOUTS = {
   SINGLE: 'SINGLE',
   MULTI: 'MULTI'
 };
+
+/** Quante persone per tavolo quando si gioca su più tavoli: mai più di 4, mai una da sola. */
+export function splitTables(count) {
+  const tables = count <= 4 ? 1 : count <= 8 ? 2 : 3;
+  return Array.from({ length: tables }, (_, i) => Math.ceil((count - i) / tables));
+}
 
 export const CHARACTER_VARIANTS = [
   {

@@ -1,5 +1,5 @@
 import QRCode from 'qrcode';
-import { APP_VERSION_LABEL, CHARACTERS } from '../../shared/constants.js';
+import { APP_VERSION_LABEL, CHARACTERS, TABLE_LAYOUTS, splitTables } from '../../shared/constants.js';
 import { FELT_STYLES, BACK_STYLES, getBackPreview } from './decoTextures.js';
 import { QUALITY_PRESETS } from './pubScene.js';
 import { ACHIEVEMENTS, isUnlocked } from './profile.js';
@@ -183,6 +183,9 @@ export function openProfile(app) {
 
 const isLocalHost = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i.test(location.hostname);
 let lanBase = null;
+// Collegamento da internet, solo nell'app per Mac: '' (mai chiesto), 'opening', 'open' o 'failed'.
+const desktop = window.dubitoDesktop;
+const tunnel = { status: '', url: '' };
 
 export async function loadServerInfo(app) {
   try {
@@ -194,29 +197,78 @@ export async function loadServerInfo(app) {
 }
 
 export function inviteUrl(code) {
-  const url = new URL(lanBase ? `${lanBase}/` : location.origin + location.pathname);
+  const url = new URL(tunnel.url || (lanBase ? `${lanBase}/` : location.origin + location.pathname));
   const server = new URLSearchParams(location.search).get('server');
   if (server) url.searchParams.set('server', server);
   url.searchParams.set('room', code);
   return url.toString();
 }
 
-export function inviteContent(app, code) {
-  const link = inviteUrl(code);
+async function openTunnel(app) {
+  Object.assign(tunnel, { status: 'opening', url: '' });
+  const res = await desktop.openTunnel().catch(() => ({ ok: false }));
+  Object.assign(tunnel, res.ok ? { status: 'open', url: res.url } : { status: 'failed', url: '' });
+  refreshInvites(app);
+}
+
+/** Se il collegamento cade, il codice già mostrato non vale più. */
+export function watchTunnel(app) {
+  desktop?.onTunnelDown?.(() => {
+    Object.assign(tunnel, { status: 'failed', url: '' });
+    refreshInvites(app);
+    if (app.state && !app.net.isLocal) app.toast(t('Il collegamento da internet è caduto. Apri «Invita» e premi «Riprova» per avere un codice nuovo.'));
+  });
+}
+
+function refreshInvites(app) {
+  for (const node of document.querySelectorAll('.invite')) node.replaceWith(inviteContent(app, node.dataset.code));
+}
+
+let qr = { link: '', canvas: null };
+function qrCanvas(link, code) {
+  if (qr.link === link) return qr.canvas;
   const canvas = h('canvas', { class: 'qr', role: 'img', 'aria-label': t('Codice QR del tavolo {code}', { code }) });
-  QRCode.toCanvas(canvas, link, { width: 220, margin: 2, color: { dark: '#1b0f0a', light: '#f6e7c4' } }).catch(() => canvas.remove());
-  return h('div', { class: 'invite' },
-    canvas,
-    h('div', {},
-      h('p', {}, t('Fai inquadrare il codice, oppure manda il link.')),
-      h('p', { class: 'invite-link' }, link),
-      h('button', { type: 'button', class: 'btn', onClick: () => app.copy(link) }, t('Copia il link')),
-      lanBase && h('p', { class: 'muted' }, t('Questo link funziona per chi è sulla tua stessa rete Wi‑Fi.'))
-    ));
+  QRCode.toCanvas(canvas, link, { width: 640, margin: 2, color: { dark: '#1b0f0a', light: '#f6e7c4' } })
+    .then(() => canvas.removeAttribute('style'), () => canvas.remove());
+  qr = { link, canvas };
+  return canvas;
+}
+
+export function inviteContent(app, code) {
+  if (desktop?.openTunnel && !tunnel.status) openTunnel(app);
+  const root = (...children) => h('div', { class: 'invite', dataset: { code } }, children);
+  if (tunnel.status === 'opening') {
+    return root(
+      h('div', { class: 'qr qr-wait', role: 'status' }, h('p', {}, t('Preparo il codice…')), h('small', {}, t('La prima volta può servire un minuto.'))));
+  }
+  const link = inviteUrl(code);
+  const failed = tunnel.status === 'failed';
+  return root(
+    qrCanvas(link, code),
+    h('p', {}, failed ? t('Il collegamento da internet non è riuscito: con questo codice entra solo chi è sulla tua stessa rete Wi‑Fi.')
+      : tunnel.url ? t('Inquadra il codice col telefono: funziona da qualsiasi rete. Il gioco deve restare aperto su questo computer.')
+        : lanBase ? t('Inquadra il codice col telefono. Funziona per chi è sulla tua stessa rete Wi‑Fi.')
+          : t('Inquadra il codice col telefono, oppure manda il link.')),
+    h('div', { class: 'actions' },
+      failed && h('button', { type: 'button', class: 'btn btn-red', onClick: () => { openTunnel(app); refreshInvites(app); } }, t('Riprova')),
+      h('button', { type: 'button', class: 'btn', onClick: () => app.copy(link) }, t('Copia il link'))));
 }
 
 export function openInvite(app) {
   openModal(t('Invita al tavolo {code}', { code: app.state.code }), inviteContent(app, app.state.code));
+}
+
+/* ---------- Un tavolo o più tavoli ---------- */
+
+const tableArt = (people) => h('span', { class: 'table-art' }, Array.from({ length: people }, (_, i) => h('i', { style: { '--turn': `${i / people}turn` } })));
+
+export function openTableChoice(people, onPick) {
+  const sizes = splitTables(people);
+  const option = (layout, art, title, text) => h('button', { type: 'button', class: 'table-option', onClick: () => { dialog.close(); onPick(layout); } },
+    h('span', { class: 'table-arts', 'aria-hidden': 'true' }, art.map(tableArt)), h('strong', {}, title), h('small', {}, text));
+  const dialog = openModal(t('Siete in {n}: come vi sedete?', { n: people }), h('div', { class: 'table-options' },
+    option(TABLE_LAYOUTS.SINGLE, [people], t('Un tavolo unico'), t('Tutti insieme. La partita dura di più.')),
+    option(TABLE_LAYOUTS.MULTI, sizes, t('{n} tavoli', { n: sizes.length }), t('Divisi in {sizes}, in contemporanea. Poi i vincitori giocano la finale.', { sizes: sizes.join(' + ') }))));
 }
 
 /* ---------- Scheda giocatore ---------- */
