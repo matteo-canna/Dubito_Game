@@ -4,12 +4,15 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { execFile } = require('node:child_process');
 
-/** Si scarica e si installa solo da qui: mai da un indirizzo passato dalla pagina. */
-const REPO_URL = 'https://github.com/matteo-canna/liars-bar-3d-demo';
-const RELEASES_API = 'https://api.github.com/repos/matteo-canna/liars-bar-3d-demo/releases/latest';
-const VERSION_URL = 'https://matteo-canna.github.io/liars-bar-3d-demo/version.json';
+/**
+ * Si scarica e si installa solo da qui: mai da un indirizzo passato dalla pagina. Quando la repo cambia
+ * nome GitHub reindirizza quello vecchio, ma i pacchetti portano il nuovo: conta solo di chi è la repo.
+ */
+const REPO_URL = 'https://github.com/matteo-canna/Dubito_Game';
+const RELEASES_API = 'https://api.github.com/repos/matteo-canna/Dubito_Game/releases/latest';
+const PACKAGE_URL = /^https:\/\/github\.com\/matteo-canna\/[\w.-]+\/releases\/download\/[\w.-]+\/[\w.-]+$/;
 
-const isRepoUrl = (url) => typeof url === 'string' && (url === REPO_URL || url.startsWith(`${REPO_URL}/`)) && !url.includes('..');
+const isOurPackage = (url) => typeof url === 'string' && PACKAGE_URL.test(url) && !url.includes('..');
 const numbers = (version) => String(version || '0').replace(/^v\s*/i, '').split('.').map((n) => parseInt(n, 10) || 0);
 
 function compareVersions(a, b) {
@@ -84,14 +87,12 @@ function createUpdater({ version, exePath, rootDir, openPage, relaunch, tools = 
   let working = null;
 
   async function latest() {
+    const release = await getJson(RELEASES_API);
+    if (!bundle) return { version: release.tag_name };
     // un'app impacchettata può installare solo una release che ha già il suo pacchetto
-    if (bundle) {
-      const release = await getJson(RELEASES_API);
-      const asset = release.assets?.find((a) => /mac/i.test(a.name) && /\.zip$/i.test(a.name));
-      if (!asset || !isRepoUrl(asset.browser_download_url)) return null;
-      return { version: release.tag_name, url: asset.browser_download_url, digest: asset.digest, page: release.html_url };
-    }
-    return { version: (await getJson(VERSION_URL)).version };
+    const asset = release.assets?.find((a) => /mac/i.test(a.name) && /\.zip$/i.test(a.name));
+    if (!asset || !isOurPackage(asset.browser_download_url)) return null;
+    return { version: release.tag_name, url: asset.browser_download_url, digest: asset.digest };
   }
 
   async function check() {

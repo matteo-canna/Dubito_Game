@@ -53,6 +53,9 @@ small { font-size: .86rem; color: var(--ivory-dim); }
 #flash.is-devil { opacity: .5; background: var(--crimson); }
 #flash.is-poison { opacity: .4; background: #1c7a45; }
 
+#flash.is-turn { opacity: 1; box-shadow: inset 0 0 0 6px var(--brass), inset 0 0 110px rgb(214 166 76 / .6); animation: turn 1.1s ease-in-out; }
+@keyframes turn { 0%, 50%, 100% { opacity: 0; } 22%, 72% { opacity: 1; } }
+
 /* ---------- Pulsanti e controlli ---------- */
 
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 46px; padding: .5rem 1.15rem; border: 1px solid var(--brass-dark); border-radius: 3px; background: var(--petrol-700); color: var(--ivory); font-weight: 500; text-align: center; transition: background .15s, transform .1s; }
@@ -391,6 +394,32 @@ ul.rules li::before { content: ''; position: absolute; left: .2rem; top: .6em; w
 .connection { position: fixed; z-index: 50; top: 0; left: 50%; transform: translateX(-50%); width: max-content; max-width: 100vw; padding: calc(.4rem + var(--safe-t)) 1.2rem .5rem; background: var(--brass); color: #241304; font-weight: 500; border-radius: 0 0 4px 4px; text-align: center; }
 .is-busy .sheet { opacity: .6; pointer-events: none; }
 
+/* ---------- Schermo per tutti ---------- */
+
+.tables .auto { border-style: dashed; }
+.corner { position: absolute; left: calc(14px + var(--safe-l)); bottom: calc(14px + var(--safe-b)); }
+.mini-invite { display: flex; align-items: center; gap: .9rem; padding: 8px 18px 8px 8px; border: var(--line); border-radius: 3px; background: rgb(14 32 35 / .92); text-align: left; }
+.mini-invite:hover { background: var(--petrol-600); }
+.mini-invite .qr { width: 128px; box-shadow: none; }
+.mini-invite span { display: grid; }
+.mini-invite strong { font: 1.7rem var(--display); letter-spacing: .06em; }
+.lost-seats { display: grid; gap: .6rem; padding: .9rem 1rem 1rem; border: 1px solid var(--brass); border-radius: 3px; background: rgb(214 166 76 / .14); }
+.lost-seats .faces-row { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
+.lost-seats .faces-row button { display: grid; justify-items: center; gap: .3rem; width: 100%; padding: .2rem 0; border: 0; background: none; }
+
+/* Carte e dadi scoperti, solo dove il 3D non c'è */
+.tray { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; justify-content: center; gap: 10px; width: max-content; max-width: calc(100% - 24px); }
+[data-scene='3d'] .tray { display: none; }
+.tray .card { width: 82px; height: 114px; box-shadow: 0 10px 26px rgb(0 0 0 / .5); animation: reveal .35s ease-out calc(.45s + var(--i) * .45s) backwards; }
+.tray .card b { font-size: 2.5rem; }
+.tray .card.is-lie { box-shadow: 0 0 0 3px var(--crimson), 0 10px 26px rgb(0 0 0 / .5); }
+@keyframes reveal { from { transform: rotateY(90deg) translateY(-14px); opacity: 0; } }
+.tray-dice { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 14px; width: min(420px, calc(100% - 24px)); padding: .7rem .9rem; border: var(--line); border-radius: 3px; background: rgb(10 23 25 / .94); }
+.tray-dice p { display: grid; gap: 2px; }
+.tray-dice p > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .92rem; }
+.tray-row { display: flex; gap: 3px; }
+.tray-row .is-off { opacity: .3; }
+
 /* ---------- Schermi bassi: portatili 720p ---------- */
 @media (max-height: 800px) and (min-width: 761px) {
   .sheet { gap: .85rem; padding-top: 1rem; padding-bottom: 1rem; }
@@ -442,10 +471,11 @@ ul.rules li::before { content: ''; position: absolute; left: .2rem; top: .6em; w
   .hand, .dice-own, .bid { grid-column: 1 / -1; justify-content: center; }
   .card { flex: 1; max-width: 76px; height: 84px; }
   .btn-act, .dock .btn-act { min-width: 0; padding: .3rem .5rem; grid-column: span 3; }
-  .dock-main:has(.bid:not([hidden])) .dock-row:not([hidden]) ~ .btn-act { grid-column: span 2; }
-  .dock-row:not([hidden]) > .bid ~ .btn-act { grid-column: span 2; }
   .dock-row[hidden] ~ .btn-act { grid-column: 1 / -1; }
+  .dock-main:has(> .dock-row:not([hidden])) > .btn-act { grid-column: span 3; }
+  .dock-row:not([hidden]) > .bid ~ .btn-act, .dock-main:has(> .dock-row:not([hidden]) > .bid) > .btn-act { grid-column: span 2; }
   .dice-own { justify-self: stretch; }
+  .dock-row > .bid ~ .btn-brass { font-size: 1rem; gap: .3rem; }
   .bid { justify-content: space-between; gap: 2px; padding: 4px; }
   .bid .stepper button { width: 38px; }
   .bid output { min-width: 28px; }
@@ -514,6 +544,47 @@ ul.rules li::before { content: ''; position: absolute; left: .2rem; top: .6em; w
   .over-winner .portrait { width: 92px; }
   .over-winner { margin-top: -46px; }
   .toast { bottom: 80px; }
+}
+
+/* ---------- Vista leggera: il telefono è la tua mano di carte ---------- */
+[data-scene='light'] #scene-canvas { display: none; }
+[data-scene='light'] .label > span { display: none; }
+[data-scene='light'] .labels { z-index: 2; }
+[data-scene='light'][data-view='match'] { background: radial-gradient(ellipse 95% 62% at 50% 46%, #1f5a3e, #154330 55%, #0a2218 82%, var(--petrol-900)); }
+[data-scene='light'] .hand { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+@media (max-width: 760px) and (min-height: 501px) {
+  [data-scene='light'] .sheet.sheet { inset: 0; border-top: 0; box-shadow: none; padding-top: calc(1.4rem + var(--safe-t)); }
+  [data-scene='light'] .logo { padding-top: 78px; }
+  [data-scene='light'] .hud { display: grid; grid-template: auto auto auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: 10px; padding: calc(10px + var(--safe-t)) 10px calc(8px + var(--safe-b)); }
+  [data-scene='light'] .hud > :is(.topbar, .tables, .roster, .emotes, .dock, .watch-bar, .tray, .banner) { position: relative; inset: auto; grid-column: 1; }
+  [data-scene='light'] .topbar { grid-row: 1; }
+  [data-scene='light'] .tables { grid-row: 2; display: flex; }
+  [data-scene='light'] .tables button { flex: 1; }
+  [data-scene='light'] .roster { grid-row: 3; display: grid; grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); overflow: visible; padding: 0; }
+  [data-scene='light'] .roster li { max-width: none; }
+  [data-scene='light'] .roster .portrait { width: 58px; }
+  [data-scene='light'] .roster.is-crowded { grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); }
+  [data-scene='light'] .roster.is-crowded .portrait { width: 36px; }
+  [data-scene='light'] .hud:has(.tray-dice:not([hidden])) .roster.is-crowded { display: none; }
+  [data-scene='light'] .tray-dice { width: 100%; gap: 5px 14px; }
+  [data-scene='light'] .tray-dice .die { width: 22px; height: 22px; padding: 3px; }
+  [data-scene='light'] :is(.banner, .tray, .emotes) { grid-row: 4; transform: none; }
+  [data-scene='light'] .banner { place-self: start center; max-width: 100%; }
+  [data-scene='light'] .emotes { place-self: end center; display: flex; gap: 10px; }
+  [data-scene='light'] .tray { place-self: end center; max-width: 100%; z-index: 1; margin-bottom: 14px; }
+  /* si scopre: per un momento la mano lascia il posto a quello che c'è sul tavolo */
+  [data-scene='light'] .tray:not([hidden]) ~ .emotes, [data-scene='light'] .tray:not([hidden]) ~ .dock :is(.dock-row, .dice-own, .btn-red) { display: none; }
+  [data-scene='light'] .dock, [data-scene='light'] .watch-bar { grid-row: 5; width: auto; transform: none; }
+  [data-scene='light'] .card { height: 104px; }
+  [data-scene='light'] .card b { font-size: 2.1rem; }
+  [data-scene='light'] .card small { font-size: .86rem; }
+}
+
+@media (max-height: 500px) and (min-width: 561px) {
+  [data-scene='light'] .card { width: 52px; height: 72px; }
+  [data-scene='light'] .tray { top: 58%; }
+  [data-scene='light'] .tray-dice { width: min(620px, calc(100% - 24px)); max-height: 62%; overflow-y: auto; padding: .4rem .7rem; z-index: 1; }
+  [data-scene='light'] .hud:has(.tray:not([hidden])) .dock { visibility: hidden; }
 }
 
 @media (prefers-reduced-motion: reduce) {

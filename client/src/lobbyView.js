@@ -1,5 +1,5 @@
 import { CHARACTERS, CHARACTER_VARIANTS, GAME_MODES, TABLE_LAYOUTS } from '../../shared/constants.js';
-import { h, icon, iconButton, portrait, choice, toggle, field } from './dom.js';
+import { h, icon, iconButton, isPhone, portrait, choice, toggle, field } from './dom.js';
 import { t, tServer } from './i18n.js';
 import { characterPicker, modeCards, modeName, ruleControls } from './titleView.js';
 import { inviteContent, openPlayerCard, openSettings } from './panels.js';
@@ -81,6 +81,8 @@ function tablePane(app, state, isHost, send) {
       h('button', { type: 'button', class: 'btn btn-small', disabled: free <= 0, onClick: () => send('room:addBot') }, t('Aggiungi un bot')),
       h('button', { type: 'button', class: 'btn btn-small', disabled: free <= 0, onClick: () => send('room:fillBots', { targetCount: state.allPlayers.length < 4 ? 4 : state.maxPlayers }) }, t('Riempi di bot')),
       h('button', { type: 'button', class: 'btn btn-small', disabled: !bots, onClick: () => send('room:removeBot') }, t('Togli un bot'))),
+    isHost && !app.net.isLocal && !isPhone() && field(t('Questo schermo'), choice(t('Questo schermo'), [{ value: true, label: t('Gioca') }, { value: false, label: t('Fa da spettatore') }], !state.isScreen,
+      (hostPlays) => { app.savePrefs({ hostPlays }); send('room:hostPlays', { hostPlays }); })),
     me && h('div', { class: 'field' }, h('span', { class: 'field-label' }, t('Il tuo personaggio')),
       characterPicker(me.characterId, (id) => { app.savePrefs({ character: id }); send('room:selectCharacter', { characterId: id }); }, taken))
   ];

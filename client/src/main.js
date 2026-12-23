@@ -8,17 +8,18 @@ import {
 import { Net } from './net.js';
 import { SoundEngine } from './soundEngine.js';
 import { SpatialVoiceChat } from './voiceChat.js';
-import { PubScene, QUALITY_PRESETS } from './pubScene.js';
+import { LightScene } from './lightScene.js';
+import { TurnAlert } from './turnAlert.js';
 import { applyMatch, loadProfile, resetProfile, saveProfile } from './profile.js';
-import { h, setText, show } from './dom.js';
+import { h, isPhone, setText, show } from './dom.js';
 import { getLang, setLang, t, tServer } from './i18n.js';
-import { isModalOpen, loadServerInfo, openProfile, openTableChoice, watchTunnel } from './panels.js';
+import { QUALITIES, isModalOpen, loadServerInfo, openProfile, openTableChoice, watchTunnel } from './panels.js';
 import { renderTitle } from './titleView.js';
 import { renderLobby } from './lobbyView.js';
 import { EMOTE_TEXT, Hud, TABLE_NAME, cardPlural, cardsText, diceText } from './hudView.js';
 import { Tutorial } from './tutorial.js';
 
-const DEFAULT_SETTINGS = { quality: 'balanced', showFps: false, sensitivity: 1, sfxEnabled: true, sfxVolume: 85, musicEnabled: true, musicVolume: 70, voiceVolume: 100 };
+const DEFAULT_SETTINGS = { quality: 'balanced', showFps: false, sensitivity: 1, sfxEnabled: true, sfxVolume: 85, musicEnabled: true, musicVolume: 70, voiceVolume: 100, turnAlert: true, scene3d: null };
 const DEFAULT_RULES = { turnSeconds: 0, chambers: RULE_LIMITS.chambers.def, vials: RULE_LIMITS.vials.def, jokers: RULE_LIMITS.jokers.def, botLevel: 'NORMAL', teams: false };
 const DEFAULT_PREFS = { name: '', character: 'scubby', mode: GAME_MODES.DECK, seats: 4, layout: TABLE_LAYOUTS.SINGLE, devil: false, hostPlays: true, rules: DEFAULT_RULES };
 
@@ -72,16 +73,17 @@ class App {
       onLost: () => { this.toTitle(); this.toast(t('Il tavolo non esiste più: il server è ripartito o sei rimasto fuori troppo a lungo.')); }
     });
     this.voice = new SpatialVoiceChat(this.net, this.sound);
-    this.assetsReady = new Promise((resolve) => { this.onAssets = resolve; });
-    this.scene = new PubScene($('scene-canvas'), {
-      onAssetProgress: (done, total) => this.boot(done / Math.max(1, total)),
-      onAssetsReady: () => this.onAssets(),
+    this.turnAlert = new TurnAlert(this);
+    this.sceneEvents = {
       onSelectionChange: (ids) => { this.hud.selected = ids; this.sound.playCardSelect(); this.hud.refreshActions(); },
+      onReveal: (what) => this.hud.showTray(what),
       onLookChange: (yaw, pitch) => {
         if (this.state?.phase !== GAME_PHASES.LOBBY && this.state && !this.net.isLocal && !this.state.isSpectatingOtherTable) this.net.emit('player:look', { yaw, pitch });
       },
       onFpsUpdate: (fps) => setText(this.hud.fps, `${fps} fps`)
-    });
+    };
+    this.scene = new LightScene(this.sceneEvents);
+    document.body.dataset.scene = 'light';
     this.hud = new Hud(this);
     document.body.append(this.hud.root);
     this.bindSocket();
@@ -98,21 +100,22 @@ class App {
     document.addEventListener('visibilitychange', () => { if (!document.hidden && this.awake) { this.awake = false; this.keepAwake(true); } });
     // L'audio può partire solo dopo un gesto della persona.
     window.addEventListener('pointerdown', () => this.sound.startAmbience(), { once: true });
-    this.scene.animate((camera, forward) => {
-      this.voice.updateListenerFromCamera(camera, forward);
-      this.hud.frame();
-    });
+    this.scene.animate(() => this.hud.frame());
     this.start();
   }
 
   /* ---------- Avvio ---------- */
 
-  boot(k) { $('boot-fill').style.transform = `scaleX(${Math.min(1, k).toFixed(3)})`; }
+  boot(k) {
+    const bar = $('boot-fill');
+    if (bar) bar.style.transform = `scaleX(${Math.min(1, k).toFixed(3)})`;
+  }
 
   async start() {
     this.render();
     if (this.net.hasServer) loadServerInfo(this);
-    await Promise.race([Promise.all([this.assetsReady, document.fonts.ready]), wait(20000)]);
+    await Promise.race([Promise.all([this.loading3d, document.fonts.ready]), wait(20000)]);
+    this.booted = true;
     this.boot(1);
     $('boot').classList.add('is-gone');
     setTimeout(() => $('boot').remove(), 700);
@@ -123,6 +126,51 @@ class App {
         reg.active?.postMessage({ keep: files.filter((f) => f.startsWith(location.origin)) });
       }).catch(() => { /* senza service worker si gioca lo stesso, solo con la rete */ });
     }
+  }
+
+  /**
+   * Il locale in 3D pesa: sul telefono non si carica finché non si sa se serve. Chi entra dal codice QR
+   * aspetta di sapere se c'è già uno schermo che mostra il tavolo a tutti.
+   */
+  needs3d() {
+    if (!isPhone()) return true;
+    if (this.settings.scene3d !== null) return this.settings.scene3d;
+    if (this.state) return !this.state.spectators.some((s) => s.screen);
+    return !this.invite && !this.net.token;
+  }
+
+  load3d() {
+    this.loading3d ||= (async () => {
+      try {
+        const { PubScene } = await import('./pubScene.js');
+        const events = { ...this.sceneEvents, onAssetProgress: (done, total) => this.boot(done / Math.max(1, total)) };
+        let scene;
+        const ready = new Promise((resolve) => { scene = new PubScene($('scene-canvas'), { ...events, onAssetsReady: resolve }); });
+        // a partita iniziata si cambia vista solo quando il locale è pronto
+        if (this.booted) await ready;
+        this.scene.stop();
+        this.scene = scene;
+        document.body.dataset.scene = '3d';
+        this.hud.showTray(null);
+        this.applySettings(this.settings, false);
+        this.applyCosmetics();
+        this.render();
+        scene.animate((camera, forward) => {
+          this.voice.updateListenerFromCamera(camera, forward);
+          this.hud.frame();
+        });
+        await ready;
+      } catch (err) {
+        console.error('[3D]', err); // senza grafica 3D si gioca lo stesso, con la vista leggera
+      }
+    })();
+  }
+
+  setScene3d(on) {
+    this.applySettings({ ...this.settings, scene3d: on });
+    if (on) this.render();
+    else if (this.state && this.net.isLocal) this.toast(t('La vista leggera parte dalla prossima volta che apri il gioco.'));
+    else location.reload(); // il posto al tavolo resta e la memoria del 3D si libera davvero
   }
 
   async checkUpdate() {
@@ -162,7 +210,8 @@ class App {
 
   applySettings(next, persist = true) {
     const s = this.settings = { ...DEFAULT_SETTINGS, ...next };
-    if (!QUALITY_PRESETS[s.quality]) s.quality = 'balanced';
+    if (!Object.hasOwn(QUALITIES, String(s.quality))) s.quality = 'balanced';
+    if (typeof s.scene3d !== 'boolean') s.scene3d = null;
     this.scene.setQuality(s.quality);
     this.scene.setLookSensitivity(s.sensitivity);
     this.sound.setEnabled(s.sfxEnabled);
@@ -170,6 +219,7 @@ class App {
     this.sound.setMusicEnabled(s.musicEnabled);
     this.sound.setMusicVolume(s.musicVolume / 100);
     this.voice.setVolume(s.voiceVolume / 100);
+    if (!s.turnAlert) this.turnAlert.set(false);
     this.hud.setMusic(s.musicEnabled);
     show(this.hud.fps, s.showFps);
     if (persist) write('dubito_settings_v1', s);
@@ -210,6 +260,7 @@ class App {
   /* ---------- Schermate ---------- */
 
   render() {
+    if (this.needs3d()) this.load3d();
     const inMatch = this.state && this.state.phase !== GAME_PHASES.LOBBY;
     document.body.dataset.view = inMatch ? 'match' : this.state ? 'lobby' : 'title';
     if (inMatch) {
@@ -268,6 +319,8 @@ class App {
     this.voice.disconnectAll();
     this.updateMic();
     this.state = null;
+    this.turnAlert.set(false);
+    this.wasMine = false;
     this.spotOns = 0;
     this.lastTable = 0;
     this.titlePage = 'home';
@@ -275,6 +328,7 @@ class App {
     this.hud.reset();
     this.scene.setFastMode(false);
     this.scene.setTensionMode(false);
+    this.sound.setMusicMood('calm');
     $('vignette').className = '';
     this.render();
   }
@@ -343,6 +397,9 @@ class App {
     } else scene.syncHand(state.yourHand, me.seatIndex);
     const tense = [GAME_PHASES.ROULETTE, GAME_PHASES.POISON, GAME_PHASES.REVEALING].includes(state.phase) && state.speed === 1;
     scene.setTensionMode(tense);
+    // la musica si fa cupa quando si rischia e per tutto il duello finale
+    const duel = state.players.length > 2 && state.players.filter((p) => p.alive).length <= 2;
+    this.sound.setMusicMood(tense || (duel && state.phase !== GAME_PHASES.MATCH_OVER) ? 'tense' : 'calm');
     $('vignette').classList.toggle('is-tense', tense);
     const seats = getSeatPositions(slots);
     for (const p of state.players) {
@@ -374,17 +431,23 @@ class App {
     return res;
   }
 
+  /** Riprende il posto lasciato quando è caduta la linea: il codice nuovo non sa chi eravamo. */
+  reclaim({ id, name, characterId }) {
+    this.savePrefs({ name: this.prefs.name || name, character: characterId || this.prefs.character });
+    return this.enter('room:reclaim', { roomCode: this.invite, playerId: id });
+  }
+
   playSolo() {
     const { mode, seats, layout, devil, rules } = this.prefs;
     if (!this.net.online) this.net.goLocal();
     return this.enter('room:createSolo', { gameMode: mode, maxPlayers: seats, tableLayout: seats > 4 ? layout : TABLE_LAYOUTS.SINGLE, devilMode: devil && mode === GAME_MODES.DECK, rules });
   }
 
-  startTutorial() {
+  startTutorial(gameMode = GAME_MODES.DECK) {
     if (this.state) this.leave();
     this.net.goLocal();
     this.tutorial = new Tutorial(this);
-    return this.enter('room:createSolo', { gameMode: GAME_MODES.DECK, maxPlayers: 3, devilMode: false, rules: { ...DEFAULT_RULES, botLevel: 'EASY' } });
+    return this.enter('room:createSolo', { gameMode, maxPlayers: 3, devilMode: false, rules: { ...DEFAULT_RULES, botLevel: 'EASY' } });
   }
 
   finishTutorial() {
@@ -493,7 +556,7 @@ class App {
   nameOf(id) { return this.person(id)?.name || '…'; }
 
   bindSocket() {
-    const { net, sound, scene } = this;
+    const { net, sound } = this;
     const on = (event, fn) => net.on(event, (payload = {}) => {
       if (!this.state) return;
       if (typeof payload.tableIndex === 'number' && this.state.tableCount > 1 && payload.tableIndex !== this.state.viewingTableIndex) return;
@@ -511,7 +574,8 @@ class App {
       this.render();
       this.tutorial?.onState(state);
       const mine = this.hud.isMyTurn(state) || state.myTableNeedsAction;
-      if (mine && !this.wasMine) sound.playCardSelect();
+      if (this.settings.turnAlert && !net.isLocal) this.turnAlert.set(mine, t('Tocca a te'));
+      else if (mine && !this.wasMine) sound.playCardSelect();
       this.wasMine = mine;
     });
     net.on('room:kicked', () => { this.net.setToken(null); this.toTitle(); this.toast(t('Chi ha aperto il tavolo ti ha allontanato.')); });
@@ -528,19 +592,19 @@ class App {
       this.hud.log(tServer(text));
       this.toast(tServer(text));
     });
-    on('player:look', ({ playerId, yaw, pitch }) => scene.setRemoteLook(playerId, yaw, pitch));
+    on('player:look', ({ playerId, yaw, pitch }) => this.scene.setRemoteLook(playerId, yaw, pitch));
     on('player:emote', ({ playerId, emote }) => {
       if (!EMOTES[emote]) return;
       sound.playEmoteSfx(emote);
-      scene.triggerPlayerEmote(playerId, emote);
+      this.scene.triggerPlayerEmote(playerId, emote);
       if (emote !== 'SLAM') this.hud.bubble(playerId, t(EMOTE_TEXT[emote]), 'is-gesture');
     });
 
     on('game:roundStart', ({ gameMode, roundNumber, tableCard }) => {
-      scene.clearPile();
-      scene.clearRevealedDice();
-      scene.recenterCamera(false);
-      scene.startRound();
+      this.scene.clearPile();
+      this.scene.clearRevealedDice();
+      this.scene.recenterCamera(false);
+      this.scene.startRound();
       this.hud.selected = [];
       if (gameMode === GAME_MODES.DICE) {
         sound.playDiceShake();
@@ -554,14 +618,14 @@ class App {
 
     on('game:cardsPlayed', ({ playerId, playerName, seatIndex, count, tableCard }) => {
       sound.playCardThrow();
-      scene.animateCardsPlayed(playerId, seatIndex, count);
+      this.scene.animateCardsPlayed(playerId, seatIndex, count);
       const cards = cardsText(count, tableCard);
       this.hud.bubble(playerId, `${cards}.`);
       this.hud.log(t('{name} dice: {cards}', { name: playerName, cards }));
     });
 
     on('game:bidPlaced', ({ playerId, playerName, quantity, face }) => {
-      scene.react(playerId, 'bid');
+      this.scene.react(playerId, 'bid');
       sound.playCardSelect();
       const bid = diceText(quantity, face);
       this.hud.bubble(playerId, `${bid}.`);
@@ -576,15 +640,16 @@ class App {
 
     on('game:liarCalled', ({ challengerId, accusedId, cards, outcome }) => {
       sound.playLiarCall();
-      scene.triggerPlayerAccuse(challengerId, accusedId);
+      this.scene.triggerPlayerAccuse(challengerId, accusedId);
+      this.scene.reactRoom('liar');
       this.hud.bubble(challengerId, t('Dubito!'), 'is-red');
       this.hud.banner(isMe(challengerId) ? t('Hai dubitato!') : t('{name} dubita!', { name: this.nameOf(challengerId) }), t('Si scoprono le carte di {name}', { name: this.nameOf(accusedId) }), 'is-red', 1800);
-      scene.animateRevealCards(cards, () => sound.playCardFlip());
+      this.scene.animateRevealCards(cards, () => sound.playCardFlip());
       this.later(850 + cards.length * 450, () => {
         const accused = this.nameOf(accusedId);
         const challenger = this.nameOf(challengerId);
-        scene.react(outcome === 'LIED' ? accusedId : challengerId, 'caught');
-        scene.react(outcome === 'LIED' ? challengerId : accusedId, 'gloat', 0.25);
+        this.scene.react(outcome === 'LIED' ? accusedId : challengerId, 'caught');
+        this.scene.react(outcome === 'LIED' ? challengerId : accusedId, 'gloat', 0.25);
         if (outcome === 'DEVIL') {
           sound.playDevilStinger();
           this.flash('is-devil', 550);
@@ -599,8 +664,8 @@ class App {
       const challenger = this.nameOf(challengerId);
       const bidder = this.nameOf(bidderId);
       const spot = outcome.startsWith('SPOT_ON');
-      scene.triggerPlayerAccuse(challengerId, bidderId);
-      scene.animateDiceReveal(allDice, face, this.state.yourId);
+      this.scene.triggerPlayerAccuse(challengerId, bidderId);
+      this.scene.animateDiceReveal(allDice, face, this.state.yourId);
       this.hud.bubble(challengerId, spot ? t('Esatto!') : t('Dubito!'), 'is-red');
       const real = t('Puntati {bid}, ce ne sono {n}.', { bid: quantity, n: actualCount });
       if (outcome === 'SPOT_ON_HIT') {
@@ -609,8 +674,9 @@ class App {
         this.hud.banner(t('Esatto!'), `${real} ${t('Bevono tutti tranne {name}.', { name: challenger })}`, 'is-red', 3200);
       } else {
         sound.playLiarCall();
+        this.scene.reactRoom('liar');
         const loser = outcome === 'LIED' ? bidder : challenger;
-        scene.react(outcome === 'LIED' ? bidderId : challengerId, 'caught', 2.4);
+        this.scene.react(outcome === 'LIED' ? bidderId : challengerId, 'caught', 2.4);
         this.hud.banner(spot ? t('Non era esatto') : outcome === 'LIED' ? t('Era una bugia') : t('Era la verità'), `${real} ${t('Beve {name}.', { name: loser })}`, 'is-red', 3200);
       }
     });
@@ -623,7 +689,7 @@ class App {
         this.later(1450, () => sound.playHeartbeat());
       }
       this.hud.banner(isMe(targetId) ? t('Tocca a te premere') : t('{name} preme il grilletto', { name: targetName }), t('Colpo {n} di {max}', { n: chamberNumber, max }), 'is-red', 1850);
-      scene.animateRoulette(targetId, seatIndex, fired, (shot) => {
+      this.scene.animateRoulette(targetId, seatIndex, fired, (shot) => {
         if (!this.state) return;
         if (shot) {
           sound.playGunshot();
@@ -641,7 +707,7 @@ class App {
     on('game:poison', ({ targetId, targetName, seatIndex, poisonNumber, fatal }) => {
       const max = this.state.rules.vials;
       this.hud.banner(isMe(targetId) ? t('Tocca a te bere') : t('{name} beve', { name: targetName }), t('Fiala {n} di {max}', { n: poisonNumber, max }), 'is-green', 1800);
-      scene.animatePoison(targetId, seatIndex, fatal, (dead) => {
+      this.scene.animatePoison(targetId, seatIndex, fatal, (dead) => {
         if (!this.state) return;
         sound.playPoisonDrink(dead);
         this.flash('is-poison', dead ? 550 : 320);
@@ -652,7 +718,10 @@ class App {
     });
 
     net.on('game:matchOver', ({ tableIndex, winnerId, winnerName }) => {
-      if (this.state && (this.state.tableCount <= 1 || tableIndex === this.state.viewingTableIndex)) scene.react(winnerId, 'cheers', 0.9);
+      if (this.state && (this.state.tableCount <= 1 || tableIndex === this.state.viewingTableIndex)) {
+        this.scene.react(winnerId, 'cheers', 0.9);
+        this.scene.reactRoom('win');
+      }
       if (this.state?.tableCount > 1 && tableIndex !== this.state.viewingTableIndex) this.toast(t('Tavolo {n}: vince {name}.', { n: tableIndex + 1, name: winnerName }));
     });
   }

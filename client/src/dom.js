@@ -22,6 +22,9 @@ export function show(node, visible) {
   if (node) node.hidden = !visible;
 }
 
+/** Telefono in verticale o in orizzontale: si gioca con le dita e lo spazio è poco. */
+export const isPhone = () => window.matchMedia('(pointer: coarse) and (max-width: 760px), (pointer: coarse) and (max-height: 500px)').matches;
+
 // Icone a tratto unico, disegnate sulla stessa griglia 24×24.
 const ICONS = {
   mic: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6',

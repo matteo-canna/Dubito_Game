@@ -18,6 +18,8 @@ const COMMANDS = {
   'room:setTableLayout': [true, (r, id, d) => r.setTableLayout(id, d.tableLayout)],
   'room:moveTable': [true, (r, id, d) => r.movePlayerToTable(id, d.playerId, d.tableIndex)],
   'room:spectateTable': [true, (r, id, d) => r.setSpectateTable(id, d.tableIndex)],
+  'room:autoTable': [false, (r, id) => r.setAutoTable(id)],
+  'room:hostPlays': [true, (r, id, d) => r.setHostPlays(id, d.hostPlays === true)],
   'room:setGameMode': [true, (r, id, d) => r.setGameMode(id, d.gameMode)],
   'room:toggleDevilMode': [true, (r, id, d) => r.setDevilMode(id, d.devilMode)],
   'room:setRules': [true, (r, id, d) => r.setRules(id, d)],

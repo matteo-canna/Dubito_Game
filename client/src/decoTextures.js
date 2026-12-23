@@ -6,14 +6,22 @@ export const FELT_STYLES = {
   verde: { label: 'Verde bisca', inner: '#1f5a3e', mid: '#154330', edge: '#0a2218', gold: '222,178,104' },
   bordeaux: { label: 'Bordeaux', inner: '#6a1c26', mid: '#48111a', edge: '#23070c', gold: '228,186,116' },
   notte: { label: 'Blu notte', inner: '#1f3d63', mid: '#152b49', edge: '#091426', gold: '214,190,140' },
-  fumo: { label: 'Nero fumo', inner: '#3a3634', mid: '#262321', edge: '#100f0e', gold: '220,172,96' }
+  fumo: { label: 'Nero fumo', inner: '#3a3634', mid: '#262321', edge: '#100f0e', gold: '220,172,96' },
+  petrolio: { label: 'Ottanio', inner: '#146266', mid: '#0d464a', edge: '#062225', gold: '234,198,124' },
+  prugna: { label: 'Prugna reale', inner: '#56265c', mid: '#3a1840', edge: '#1b091f', gold: '232,196,132' },
+  ambra: { label: 'Ambra antica', inner: '#7a4b1a', mid: '#56320f', edge: '#2a1606', gold: '246,214,142' },
+  avorio_sala: { label: 'Perla art déco', inner: '#756a55', mid: '#554b3a', edge: '#2a241a', gold: '252,234,184' }
 };
 
 export const BACK_STYLES = {
   cremisi: { label: 'Cremisi', a: '#7a1a1c', b: '#2a0709', ink: '#e0b05c' },
   pavone: { label: 'Pavone', a: '#12605c', b: '#062422', ink: '#e6c37a' },
   mezzanotte: { label: 'Mezzanotte', a: '#263c78', b: '#0b1330', ink: '#d9c79a' },
-  avorio: { label: 'Avorio', a: '#e2d1a8', b: '#b89a62', ink: '#5a1417' }
+  avorio: { label: 'Avorio', a: '#e2d1a8', b: '#b89a62', ink: '#5a1417' },
+  ossidiana: { label: 'Ossidiana', a: '#242120', b: '#090808', ink: '#e6b85c' },
+  ametista: { label: 'Ametista', a: '#5a2368', b: '#1e0926', ink: '#e2d4f0' },
+  smeraldo: { label: 'Smeraldo', a: '#1b6b3a', b: '#082914', ink: '#edd07c' },
+  rame: { label: 'Rame caldo', a: '#8c431f', b: '#351508', ink: '#f2cf8c' }
 };
 
 function canvasOf(w, h = w) {

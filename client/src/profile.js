@@ -45,7 +45,15 @@ export const ACHIEVEMENTS = [
   { id: 'chance', title: 'Appeso a un filo', text: 'Vinci con un solo colpo o una sola fiala di margine.', done: (p) => p.lastChance >= 1 },
   { id: 'crowd', title: 'Re della sala', text: 'Vinci a un tavolo da 8 o più giocatori.', done: (p) => p.bigWins >= 1 },
   { id: 'final', title: 'Tavolo finale', text: 'Vinci la finale di un torneo.', done: (p) => p.finals >= 1 },
-  { id: 'cast', title: 'Mille volti', text: 'Vinci con ogni personaggio.', done: (p) => CHARACTERS.every((c) => p.byCharacter[c.id] >= 1) }
+  { id: 'cast', title: 'Mille volti', text: 'Vinci con ogni personaggio.', done: (p) => CHARACTERS.every((c) => p.byCharacter[c.id] >= 1) },
+  { id: 'veteran', title: 'Cliente fisso', text: 'Gioca 10 partite.', done: (p) => p.matches >= 10, gift: { felt: 'petrolio' } },
+  { id: 'deck_ace', title: 'Mano pesante', text: 'Vinci 5 partite a carte.', done: (p) => p.deckWins >= 5, gift: { back: 'ossidiana' } },
+  { id: 'dice_pro', title: 'Occhio ai dadi', text: 'Vinci 5 partite a dadi.', done: (p) => p.diceWins >= 5, gift: { felt: 'prugna' } },
+  { id: 'daredevil', title: 'Sangue freddo', text: 'Affronta 20 rischi tra colpi e veleno.', done: (p) => p.risks >= 20, gift: { back: 'ametista' } },
+  { id: 'sharp_eye', title: 'Sguardo d’acciaio', text: 'Smaschera 30 bugie.', done: (p) => p.goodCalls >= 30, gift: { felt: 'ambra' } },
+  { id: 'master_bluff', title: 'Attore nato', text: 'Bluffa 60 volte.', done: (p) => p.bluffs >= 60, gift: { back: 'smeraldo' } },
+  { id: 'high_roller', title: 'Padrone del tavolo', text: 'Vinci 10 partite.', done: (p) => p.wins >= 10, gift: { felt: 'avorio_sala' } },
+  { id: 'regular_hand', title: 'Sempre in gioco', text: 'Fai 50 giocate al tavolo.', done: (p) => p.plays >= 50, gift: { back: 'rame' } }
 ];
 
 export function isUnlocked(profile, kind, id) {

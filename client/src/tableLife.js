@@ -15,6 +15,11 @@ export class TableLife {
     this.hop = { y: 0, v: 0, tilt: 0 };
     this.timers = [];
     this.packets = [];
+    this._due = [];
+    this._stageEvent = null;
+    this._stageLeft = 0;
+    this._stageDur = 1;
+    this._stageClock = 0;
   }
 
   after(seconds, fn) {
@@ -35,6 +40,27 @@ export class TableLife {
     this.lamp.vx += Math.cos(a) * 0.32;
     this.lamp.vz += Math.sin(a) * 0.32;
     this.hop.v = Math.max(this.hop.v, 0.16);
+  }
+
+  /** Fa reagire il locale (barman, pianista, cliente e palco) a 'shot', 'liar' o 'win'. */
+  react(evento) {
+    if (evento !== 'shot' && evento !== 'liar' && evento !== 'win') return;
+    const regulars = this.scene?.regulars;
+    if (regulars) {
+      for (let i = 0; i < regulars.length; i++) {
+        regulars[i]._triggerReaction?.(evento);
+      }
+    }
+    this._stageEvent = evento;
+    this._stageDur = evento === 'win' ? 3.2 : evento === 'shot' ? 2.6 : 2.4;
+    this._stageLeft = this._stageDur;
+
+    if (evento === 'liar') {
+      this.lamp.vx += (Math.random() - 0.5) * 0.05;
+      this.lamp.vz += (Math.random() - 0.5) * 0.05;
+    } else if (evento === 'shot' && Math.abs(this.lamp.vx) + Math.abs(this.lamp.vz) < 0.1) {
+      this.gunshot();
+    }
   }
 
   /** Un mazzetto di cinque carte scivola dal mazzo al posto; restituisce quando arriva. */
@@ -58,12 +84,17 @@ export class TableLife {
   }
 
   update(dt) {
-    for (const timer of this.timers) timer.left -= dt;
-    const due = this.timers.filter((t) => t.left <= 0);
-    if (due.length) {
-      this.timers = this.timers.filter((t) => t.left > 0);
-      for (const { fn } of due) fn();
+    // Rimozione in-place dei timer scaduti senza allocare array a ogni fotogramma
+    this._due.length = 0;
+    let write = 0;
+    for (let i = 0; i < this.timers.length; i++) {
+      const timer = this.timers[i];
+      timer.left -= dt;
+      if (timer.left <= 0) this._due.push(timer.fn);
+      else this.timers[write++] = timer;
     }
+    this.timers.length = write;
+    for (let i = 0; i < this._due.length; i++) this._due[i]();
 
     const { lamp, hop } = this;
     for (let left = dt; left > 1e-5; left -= 0.016) {
@@ -82,12 +113,50 @@ export class TableLife {
       }
     }
     const loose = this.scene.tablePropsGroup;
-    loose.position.y = hop.y;
-    loose.rotation.z = hop.tilt * Math.min(1, hop.y / 0.004);
-    this.scene.pileGroup.position.y = hop.y * 0.6;
+    if (loose) {
+      loose.position.y = hop.y;
+      loose.rotation.z = hop.tilt * Math.min(1, hop.y / 0.004);
+    }
+    if (this.scene.pileGroup) {
+      this.scene.pileGroup.position.y = hop.y * 0.6;
+    }
 
-    for (const p of this.packets) {
+    // Respiro discreto del palco esistente (alone e sipario) senza nuove luci né mesh
+    this._stageClock += dt;
+    let sway = 0.0025;
+    if (this._stageLeft > 0) {
+      this._stageLeft = Math.max(0, this._stageLeft - dt);
+      if (this._stageLeft === 0) this._stageEvent = null;
+    }
+    const stage = this.scene.stage;
+    if (stage?.glow?.material) {
+      let op = 0.22 + Math.sin(this._stageClock * 1.4) * 0.018;
+      if (this._stageEvent) {
+        const p = 1 - this._stageLeft / this._stageDur;
+        const env = Math.sin(p * Math.PI);
+        if (this._stageEvent === 'shot') {
+          op -= env * 0.09 + Math.sin(p * 34) * 0.025 * (1 - p);
+          sway += env * 0.006;
+        }
+        else if (this._stageEvent === 'liar') op -= env * 0.065;
+        else if (this._stageEvent === 'win') op += env * 0.1;
+      }
+      stage.glow.material.opacity = Math.max(0.08, Math.min(0.36, op));
+    }
+    if (stage?.curtain) {
+      stage.curtain.rotation.z = Math.sin(this._stageClock * 0.9) * sway;
+    }
+
+    // Aggiornamento e pulizia in-place dei mazzetti distribuiti
+    let pWrite = 0;
+    for (let i = 0; i < this.packets.length; i++) {
+      const p = this.packets[i];
       p.t += dt;
+      if (p.t > p.flight + 0.32) {
+        removeMeshTree(p.mesh);
+        continue;
+      }
+      this.packets[pWrite++] = p;
       const k = Math.min(1, p.t / p.flight);
       if (k <= 0) continue;
       p.mesh.visible = true;
@@ -96,9 +165,6 @@ export class TableLife {
       p.mesh.position.y += Math.sin(k * Math.PI) * 0.05;
       p.mesh.rotation.y = p.yaw + (1 - ease) * p.spin;
     }
-    // il giocatore le ha raccolte
-    const taken = this.packets.filter((p) => p.t > p.flight + 0.32);
-    for (const p of taken) removeMeshTree(p.mesh);
-    if (taken.length) this.packets = this.packets.filter((p) => !taken.includes(p));
+    this.packets.length = pWrite;
   }
 }

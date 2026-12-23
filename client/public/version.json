@@ -1,9 +1,9 @@
 {
-  "version": "2.2.0",
-  "displayVersion": "v 2.2",
+  "version": "2.3.0",
+  "displayVersion": "v 2.3",
   "channel": "stable",
   "releaseDate": "2026-12-23",
-  "notes": "Crea la partita dal Mac: gli altri inquadrano il QR col telefono ed entrano da qualsiasi rete.",
-  "repoUrl": "https://github.com/matteo-canna/liars-bar-3d-demo",
-  "pagesUrl": "https://matteo-canna.github.io/liars-bar-3d-demo/"
+  "notes": "Telefoni più leggeri, Mac che fa da TV, posto salvo se cade il collegamento. Nuova musica, nuovi suoni, premi e guida ai dadi.",
+  "repoUrl": "https://github.com/matteo-canna/Dubito_Game",
+  "pagesUrl": "https://matteo-canna.github.io/Dubito_Game/"
 }

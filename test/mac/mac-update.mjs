@@ -13,7 +13,7 @@ const exeDir = path.join(bundle, 'Contents', 'MacOS');
 const exe = path.join(exeDir, readdirSync(exeDir)[0]);
 const bundleVersion = () => execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleShortVersionString', 'raw', path.join(bundle, 'Contents', 'Info.plist')]).toString().trim();
 
-async function until(what, probe, seconds = 60) {
+async function until(what, probe, seconds = 60, every = 400) {
   const end = Date.now() + seconds * 1000;
   let last;
   while (Date.now() < end) {
@@ -21,7 +21,7 @@ async function until(what, probe, seconds = 60) {
       const value = await probe();
       if (value) return value;
     } catch (err) { last = err; }
-    await sleep(400);
+    await sleep(every);
   }
   throw new Error(`Tempo scaduto: ${what}${last ? ` (${last.message})` : ''}`);
 }
@@ -48,22 +48,26 @@ const electron = "process.mainModule.require('electron')";
 const state = () => evaluate(`({ pid: process.pid, version: ${electron}.app.getVersion(), arch: process.arch, page: ${electron}.webContents.getAllWebContents().some((w) => w.getURL().startsWith('http://localhost') && !w.isLoading()) })`);
 const inPage = (code) => evaluate(`${electron}.webContents.getAllWebContents()[0].executeJavaScript(${JSON.stringify(code)})`);
 
-const child = spawn(exe, [`--inspect=${PORT}`], { stdio: 'inherit' });
-const before = await until('avvio della versione vecchia', async () => { const s = await state(); return s.page && s; });
-console.log('prima', before, bundleVersion());
-if (before.version === version) throw new Error('La versione di partenza è già quella nuova.');
-
 const url = `${REPO}/releases/download/v${version}/Dubito-${version}-mac.zip`;
 const digest = `sha256:${createHash('sha256').update(readFileSync(zip)).digest('hex')}`;
 const release = { tag_name: `v${version}`, html_url: `${REPO}/releases`, assets: [{ name: `Dubito-${version}-mac.zip`, browser_download_url: url, digest }] };
-await evaluate(`{
+// All'avvio l'app cerca da sola gli aggiornamenti: la rete finta deve esserci prima della sua pagina,
+// altrimenti trova e installa la versione pubblicata davvero.
+const child = spawn(exe, [`--inspect=${PORT}`], { stdio: 'inherit' });
+const early = await until('debugger', () => evaluate(`(() => {
   const fs = process.getBuiltinModule('node:fs');
   globalThis.fetch = async (address) => {
     if (address === ${JSON.stringify(url)}) return new Response(await fs.openAsBlob(${JSON.stringify(zip)}));
     if (String(address).includes('/releases/latest')) return Response.json(${JSON.stringify(release)});
     return Response.json({ version: ${JSON.stringify(version)} });
   };
-}`);
+  return { early: !process.mainModule?.require('electron').webContents.getAllWebContents().some((w) => w.getURL() && !w.isLoading()) };
+})()`), 60, 50);
+if (!early.early) throw new Error('La rete finta è arrivata dopo la pagina.');
+const before = await until('avvio della versione vecchia', async () => { const s = await state(); return s.page && s; });
+console.log('prima', before, bundleVersion());
+if (before.version === version) throw new Error('La versione di partenza è già quella nuova.');
+
 const seen = await inPage('dubitoDesktop.checkForUpdates()');
 if (!seen.updateAvailable) throw new Error('Aggiornamento non visto.');
 

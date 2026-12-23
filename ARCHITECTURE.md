@@ -17,6 +17,8 @@ Il risultato di un colpo arriva nello stato solo quando l'animazione è finita: 
 
 Il posto appartiene a un token, non alla connessione. Chi cade ha `RECONNECT_GRACE_MS` per tornare con `room:resume`; se riapre lo stesso posto altrove, vince l'ultima finestra. Quando se ne va l'ultima persona la stanza si chiude. Chi arriva a partita iniziata può guardare, e si siede alla partita successiva.
 
+Se cade il collegamento da internet cambia indirizzo e il token resta sulla pagina vecchia. Chi ospita manda `room:hold`, che ferma i turni degli assenti; chi inquadra il codice nuovo chiede `room:lostSeats` e riprende il proprio posto con `room:reclaim`. Vale solo per i posti scollegati dei tavoli privati: chi ha il codice può scegliere uno di quei nomi.
+
 ## Rete
 
 [server/index.js](server/index.js) serve `dist/` e gestisce i posti. I comandi di gioco sono in [server/roomCommands.js](server/roomCommands.js), condivisi con [client/src/localSocket.js](client/src/localSocket.js): è lo stesso motore che gira nel browser per le partite senza server (GitHub Pages, partita guidata, assenza di rete). Tutto ciò che `localSocket.js` importa deve quindi funzionare anche in un browser.
@@ -25,9 +27,9 @@ Ogni evento passa da un unico punto che applica i limiti di frequenza, risponde 
 
 | Funzione | Eventi |
 | --- | --- |
-| Ingresso e uscita | `room:create`, `room:createSolo`, `room:join`, `room:quickMatch`, `room:resume`, `room:leave`, `rooms:list` |
-| Gestione del tavolo | `room:setRules`, `room:setGameMode`, `room:setMaxPlayers`, `room:setTableLayout`, `room:addBot`, `room:fillBots`, `room:kick`, `room:silence` |
-| Partita | `room:start`, `room:rematch`, `room:returnLobby`, `room:startFinal`, `room:fastForward`, `room:spectateTable` |
+| Ingresso e uscita | `room:create`, `room:createSolo`, `room:join`, `room:quickMatch`, `room:resume`, `room:lostSeats`, `room:reclaim`, `room:leave`, `rooms:list` |
+| Gestione del tavolo | `room:setRules`, `room:setGameMode`, `room:setMaxPlayers`, `room:setTableLayout`, `room:addBot`, `room:fillBots`, `room:kick`, `room:silence`, `room:hostPlays`, `room:hold` |
+| Partita | `room:start`, `room:rematch`, `room:returnLobby`, `room:startFinal`, `room:fastForward`, `room:spectateTable`, `room:autoTable` |
 | Mosse | `game:playCards`, `game:placeBid`, `game:callLiar`, `game:callSpotOn` |
 | Dal server | `room:state`, `room:kicked`, `room:replaced`, `game:roundStart`, `game:cardsPlayed`, `game:bidPlaced`, `game:liarCalled`, `game:diceReveal`, `game:roulette`, `game:poison`, `game:matchOver`, `game:autoPlayed` |
 | Presenza e chat | `player:look`, `player:emote`, `chat:send`, `chat:message`, `system:notice` |
@@ -52,6 +54,8 @@ Ogni evento passa da un unico punto che applica i limiti di frequenza, risponde 
 
 ## Scena 3D
 
+- [lightScene.js](client/src/lightScene.js) ha gli stessi comandi di `pubScene.js` senza grafica 3D. Il gioco parte sempre da qui; `pubScene.js` si carica a parte e sul telefono solo se nessuno schermo comune mostra già il tavolo.
+- [turnAlert.js](client/src/turnAlert.js) avvisa chi gioca in rete quando è il suo turno.
 - [pubScene.js](client/src/pubScene.js) gestisce visuale, carte, dadi ed effetti; [stage.js](client/src/stage.js) il locale e [regulars.js](client/src/regulars.js) i clienti sullo sfondo.
 - [characterBuilder.js](client/src/characterBuilder.js) monta gli avatar dai nodi `TorsoMesh`, `HeadMesh`, `JawMesh`, `LeftArmMesh`, `RightArmMesh` e `LegsMesh` e tiene gli oggetti che passano di mano. Il tuo personaggio è uno di loro: in prima persona vedi le sue braccia.
 - [rig.js](client/src/rig.js) dà uno scheletro ai modelli mentre il gioco parte: calcola i pesi, porta le mani dove serve (cinematica inversa) e chiude le dita.
