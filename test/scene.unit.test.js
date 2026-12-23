@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { access, readFile } from 'node:fs/promises';
-import { Group, Mesh, BoxGeometry, MeshBasicMaterial } from 'three';
+import { Group, Mesh, BoxGeometry, MeshBasicMaterial, Texture } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CHARACTERS } from '../shared/constants.js';
 import { CharacterAvatar } from '../client/src/characterBuilder.js';
@@ -9,16 +9,21 @@ import { share, removeMeshTree } from '../client/src/meshResources.js';
 
 test('Blender exports load and include the nodes used by character animations', async () => {
   const loader = new GLTFLoader();
+  // Node non decodifica immagini: qui contano nodi e geometrie, le texture restano segnaposto.
+  loader.register(() => ({ name: 'TEXTURE_PLACEHOLDER', loadTexture: async () => new Texture() }));
   const characters = CHARACTERS.map(character => character.id);
-  const props = ['revolver', 'whiskey_glass', 'whiskey_bottle', 'ashtray', 'cage_lamp'];
-  for (const name of [...characters, ...props]) {
+  const extras = ['gufo', 'ariete', 'coccodrillo'];
+  const props = ['revolver', 'whiskey_glass', 'whiskey_bottle', 'ashtray', 'cage_lamp', 'pianoforte', 'contrabbasso', 'microfono'];
+  for (const name of [...characters, ...extras, ...props]) {
     await access(new URL(`../blender/sources/${name}.blend`, import.meta.url));
     const data = await readFile(new URL(`../client/public/models/${name}.glb`, import.meta.url));
     const bytes = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
     const { scene } = await loader.parseAsync(bytes, '');
     assert.ok(scene.getObjectByProperty('isMesh', true), name);
-    if (characters.includes(name)) {
-      for (const node of ['TorsoMesh', 'HeadMesh', 'JawMesh']) {
+    if (!props.includes(name)) {
+      const nodes = ['TorsoMesh', 'HeadMesh', 'LeftArmMesh', 'RightArmMesh'];
+      if (characters.includes(name)) nodes.push('JawMesh', 'LegsMesh');
+      for (const node of nodes) {
         assert.ok(scene.getObjectByName(node), `${name} must include ${node}`);
       }
     }

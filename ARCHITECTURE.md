@@ -2,48 +2,74 @@
 
 ## Stato e regole
 
-Il server Node.js mantiene in memoria una `GameRoom` per codice e associa ogni socket a un solo tavolo. In [server/gameEngine.js](server/gameEngine.js) il server distribuisce le carte, convalida le mosse e decide gli esiti. [server/botAI.js](server/botAI.js) sceglie le azioni dei bot usando le stesse regole dei giocatori. Tipi di carta, fasi, personaggi e posti sono definiti in [shared/constants.js](shared/constants.js).
+Il server Node.js tiene in memoria una `GameRoom` per codice; ogni stanza ha uno o più `TableEngine`. In [server/gameEngine.js](server/gameEngine.js) il server distribuisce le carte, convalida le mosse e decide gli esiti. [server/botAI.js](server/botAI.js) sceglie le azioni dei bot, con tre livelli di bravura, vedendo solo ciò che vedrebbe un giocatore. Carte, fasi, personaggi, limiti delle regole e posti sono in [shared/constants.js](shared/constants.js).
 
 | Fase | Transizione |
 | --- | --- |
-| `LOBBY` | Si entra, si sceglie il personaggio e l’host può cambiare le regole o avviare con 2–4 posti occupati. |
+| `LOBBY` | Si entra, si sceglie il personaggio; chi ha aperto il tavolo cambia le regole o avvia con almeno 2 giocatori. |
 | `DEALING` | Se esce il primo giocatore, il turno passa al prossimo posto attivo e le mani restano invariate. |
-| `PLAYING` | Il giocatore di turno gioca 1–3 carte oppure contesta. Il campo `mustChallenge` impone la contestazione all’ultimo giocatore con carte. |
-| `REVEALING` | Il server svela l’ultima giocata e compila la coda della roulette. |
-| `ROULETTE` | Si risolve un esito alla volta, poi si apre un nuovo round o si conclude la partita. |
-| `MATCH_OVER` | L’host può tornare in lobby oppure chiedere la rivincita se restano almeno due giocatori. |
+| `PLAYING` | Chi è di turno gioca, punta o dubita. `mustCallLiar` obbliga a dubitare l'ultimo giocatore con carte. Allo scadere del tempo gioca il banco. |
+| `REVEALING` | Il server svela carte o dadi e prepara la coda degli esiti. |
+| `ROULETTE`, `POISON` | Un esito alla volta, poi nuovo giro o fine partita. |
+| `MATCH_OVER` | Riepilogo, rivincita, ritorno in sala o finale del torneo. |
 
-Il posto appartiene alla connessione corrente. Se esce l’host, passa il ruolo a un altro partecipante umano. Quando l’ultimo umano lascia il tavolo, il server annulla timer e attività dei bot. La riconnessione apre una nuova sessione.
+Il risultato di un colpo arriva nello stato solo quando l'animazione è finita: fino a quel momento il giocatore è `dying` e nessun client può anticipare l'esito.
+
+Il posto appartiene a un token, non alla connessione. Chi cade ha `RECONNECT_GRACE_MS` per tornare con `room:resume`; se riapre lo stesso posto altrove, vince l'ultima finestra. Quando se ne va l'ultima persona la stanza si chiude. Chi arriva a partita iniziata può guardare, e si siede alla partita successiva.
 
 ## Rete
 
-[server/index.js](server/index.js) serve `dist/` tramite Express. In sviluppo Vite inoltra `/api` e `/socket.io` al server. Per le richieste Socket.IO che includono `Origin`, host e porta devono corrispondere a `Host`. Un reverse proxy deve preservare questo header e supportare WebSocket. L’endpoint `GET /api/server-info` espone gli indirizzi LAN solo per richieste locali dirette fuori produzione.
+[server/index.js](server/index.js) serve `dist/` e gestisce i posti. I comandi di gioco sono in [server/roomCommands.js](server/roomCommands.js), condivisi con [client/src/localSocket.js](client/src/localSocket.js): è lo stesso motore che gira nel browser per le partite senza server (GitHub Pages, partita guidata, assenza di rete). Tutto ciò che `localSocket.js` importa deve quindi funzionare anche in un browser.
 
-| Funzione | Eventi Socket.IO |
+Ogni evento passa da un unico punto che applica i limiti di frequenza, risponde sempre con `{ ok, error }` e non lascia uscire eccezioni. Sono accettate le connessioni dallo stesso host, dalla pagina GitHub Pages e da `ALLOWED_ORIGINS`. Un reverse proxy deve conservare l'intestazione `Host` e supportare WebSocket.
+
+| Funzione | Eventi |
 | --- | --- |
-| Ingresso e uscita | `room:create`, `room:createSolo`, `room:join`, `room:leave` |
-| Configurazione | `room:addBot`, `room:removeBot`, `room:selectCharacter`, `room:toggleDevilMode` |
-| Partita | `room:start`, `room:rematch`, `room:returnLobby`, `room:state` |
-| Mosse del client | `game:playCards`, `game:challenge` |
-| Eventi del server | `game:roundStart`, `game:cardsPlayed`, `game:challenged`, `game:roulette`, `game:matchOver` |
-| Presenza e chat | `player:look`, `chat:send`, `chat:message`, `system:notice` |
-| Voce | `rtc:ready`, `rtc:peerReady`, `rtc:peerLeft`, `rtc:offer`, `rtc:answer`, `rtc:ice`, `rtc:mute` |
+| Ingresso e uscita | `room:create`, `room:createSolo`, `room:join`, `room:quickMatch`, `room:resume`, `room:leave`, `rooms:list` |
+| Gestione del tavolo | `room:setRules`, `room:setGameMode`, `room:setMaxPlayers`, `room:setTableLayout`, `room:addBot`, `room:fillBots`, `room:kick`, `room:silence` |
+| Partita | `room:start`, `room:rematch`, `room:returnLobby`, `room:startFinal`, `room:fastForward`, `room:spectateTable` |
+| Mosse | `game:playCards`, `game:placeBid`, `game:callLiar`, `game:callSpotOn` |
+| Dal server | `room:state`, `room:kicked`, `room:replaced`, `game:roundStart`, `game:cardsPlayed`, `game:bidPlaced`, `game:liarCalled`, `game:diceReveal`, `game:roulette`, `game:poison`, `game:matchOver`, `game:autoPlayed` |
+| Presenza e chat | `player:look`, `player:emote`, `chat:send`, `chat:message`, `system:notice` |
+| Voce | `rtc:offer`, `rtc:answer`, `rtc:ice`, `rtc:mute`, `rtc:peerLeft` |
 
-Ogni umano riceve uno stato individuale tramite `room:state`. Solo `yourHand` contiene le sue carte. Gli avversari espongono il conteggio e il numero di tentativi di roulette. Prima della rivelazione, `lastPlay` contiene solo autore e numero di carte. Il server inoltra i messaggi diretti di segnalazione WebRTC solo fra partecipanti dello stesso tavolo.
+`room:state` è individuale: solo `yourHand` e `yourDice` contengono carte e dadi di chi lo riceve.
 
-## Client e risorse 3D
+## Client
 
-- [main.js](client/src/main.js) gestisce lobby, inviti, comandi e riconnessione. Carica la scena prima di abilitare l’ingresso e importa la libreria QR all’apertura della scheda. I nomi sono testo. La chat mantiene al massimo 100 messaggi e si svuota all’uscita.
-- [pubScene.js](client/src/pubScene.js) gestisce ambiente, visuale in prima persona, carte, luci ed effetti Three.js. [characterBuilder.js](client/src/characterBuilder.js) anima gli avatar e sincronizza gli effetti con il round.
-- [cardTextures.js](client/src/cardTextures.js) genera le mappe dei materiali con Canvas. [meshResources.js](client/src/meshResources.js) distingue le risorse condivise dalle geometrie e dai materiali che si possono liberare quando si rimuove un oggetto.
-- [soundEngine.js](client/src/soundEngine.js) sintetizza gli effetti. [voiceChat.js](client/src/voiceChat.js) gestisce i peer WebRTC e l’audio spaziale via Web Audio.
+- [main.js](client/src/main.js) tiene lo stato, collega eventi, suoni e animazioni e sceglie la schermata.
+- [titleView.js](client/src/titleView.js), [lobbyView.js](client/src/lobbyView.js), [hudView.js](client/src/hudView.js) e [panels.js](client/src/panels.js) disegnano le schermate con il piccolo aiuto di [dom.js](client/src/dom.js). Nomi e messaggi entrano sempre come testo, mai come HTML.
+- [net.js](client/src/net.js) nasconde la differenza fra server e motore locale e riprende il posto dopo una caduta.
+- [i18n.js](client/src/i18n.js): l'italiano è la chiave, l'inglese sta in [i18nEn.js](client/src/i18nEn.js). Un test fallisce se manca una traduzione. Le scritte disegnate dentro le texture 3D restano in italiano.
+- [profile.js](client/src/profile.js): statistiche, obiettivi e premi, salvati solo nel browser.
+- [voiceChat.js](client/src/voiceChat.js): WebRTC da persona a persona, con la voce che arriva dal posto a sedere.
+- [client/public/sw.js](client/public/sw.js): il gioco si installa e funziona senza rete contro i bot.
+
+## Scena 3D
+
+- [pubScene.js](client/src/pubScene.js) gestisce visuale, carte, dadi ed effetti; [stage.js](client/src/stage.js) il locale e [regulars.js](client/src/regulars.js) i clienti sullo sfondo.
+- [characterBuilder.js](client/src/characterBuilder.js) anima gli avatar. Usa i nodi `TorsoMesh`, `HeadMesh`, `JawMesh`, `LeftArmMesh`, `RightArmMesh` e `LegsMesh` dei modelli.
+- [cardTextures.js](client/src/cardTextures.js) e [decoTextures.js](client/src/decoTextures.js) disegnano le texture con Canvas.
+- [meshResources.js](client/src/meshResources.js) distingue le risorse condivise da quelle da liberare quando si toglie un oggetto.
 
 ## Modelli Blender
 
-Il progetto include quattro personaggi (`scubby`, `foxy`, `bristle`, `toar`) e cinque oggetti (`revolver`, `whiskey_glass`, `whiskey_bottle`, `ashtray`, `cage_lamp`). Il caricatore dei personaggi usa i nodi `TorsoMesh`, `HeadMesh` e `JawMesh`.
+I sorgenti modificabili sono in `blender/sources/`, i GLB distribuiti in `client/public/models/`.
 
-Per rigenerare gli asset con Blender 4.5 LTS esegui dalla radice del progetto il comando seguente. Lo script riscrive i sorgenti modificabili in `blender/sources/` e i GLB distribuiti in `client/public/models/`.
+I sei personaggi e gli animali del locale si scolpiscono in [blender/cast.py](blender/cast.py) e [blender/extras.py](blender/extras.py). Lo script riscrive `.blend` e `.glb`:
+
+```sh
+pip install bpy scikit-image scipy
+```
+
+```sh
+python blender/build_cast.py scubby
+```
+
+Senza nomi li rigenera tutti. Gli oggetti di scena si rigenerano con:
 
 ```sh
 blender --background --factory-startup --python blender/generate_assets.py
 ```
+
+I ritratti dell'interfaccia (`client/public/portraits/`) sono foto dei modelli: `client/dev/portraits.html`, servita da Vite, mostra ogni personaggio nella posa giusta.

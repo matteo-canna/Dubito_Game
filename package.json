@@ -1,10 +1,10 @@
 {
   "name": "liars-bar-demo",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
-  "description": "Liar's Bar / Dubito! 3D Multiplayer & Solo Bot Prototype (Three.js + Socket.IO + WebRTC + Electron macOS App)",
+  "description": "Dubito! 3D: gioco di bluff per 2-12 persone o contro i bot (Three.js, Socket.IO, WebRTC, app macOS con Electron)",
   "scripts": {
     "dev": "concurrently -k \"npm run dev:server\" \"npm run dev:client\"",
     "dev:server": "node server/index.js",
@@ -40,6 +40,8 @@
     }
   },
   "dependencies": {
+    "@fontsource-variable/jost": "^5.3.1",
+    "@fontsource/limelight": "^5.3.1",
     "express": "^4.21.2",
     "qrcode": "^1.5.4",
     "socket.io": "^4.8.1",
@@ -48,8 +50,8 @@
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
-    "electron": "^35.0.0",
-    "electron-builder": "^25.1.8",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.1",
     "vite": "^6.0.7"
   }
 }

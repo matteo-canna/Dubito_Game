@@ -3,23 +3,20 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
-import { GameRoom, generateRoomCode } from './gameEngine.js';
-import { EMOTES, GAME_MODES, MAX_PLAYERS, TABLE_LAYOUTS } from '../shared/constants.js';
+import { GameRoom, generateRoomCode, normalizeRules } from './gameEngine.js';
+import { APP_ORIGINS, GAME_MODES, MAX_PLAYERS, TABLE_LAYOUTS } from '../shared/constants.js';
+import {
+  COMMAND_NAMES, buildChat, buildEmote, buildLook, canSeeEvent, cleanText, isPlainObject, runCommand
+} from './roomCommands.js';
 
-const TABLE_SCOPED_EVENTS = new Set([
-  'game:roundStart',
-  'game:cardsPlayed',
-  'game:liarCalled',
-  'game:challenged',
-  'game:roulette',
-  'game:bidPlaced',
-  'game:diceReveal',
-  'game:poison',
-  'player:look',
-  'player:emote'
-]);
+const MAX_ROOMS = Number(process.env.MAX_ROOMS || 500);
+const RECONNECT_GRACE_MS = Number(process.env.RECONNECT_GRACE_MS || 60_000);
+// Limite di messaggi per connessione: [ricarica al secondo, scorta massima]
+const LIMITS = { chat: [1, 5], signal: [40, 200], look: [20, 40], default: [12, 40] };
+const MAX_DROPPED = 600;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -40,14 +37,28 @@ export function getLocalIPs() {
   return ips;
 }
 
-function isPlainObject(v) {
-  return v !== null && typeof v === 'object' && !Array.isArray(v);
+const EXTRA_ORIGINS = new Set([
+  ...APP_ORIGINS,
+  ...(process.env.ALLOWED_ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean)
+]);
+
+function iceServers() {
+  const list = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+  if (process.env.TURN_URL) {
+    list.push({
+      urls: process.env.TURN_URL.split(',').map((u) => u.trim()),
+      username: process.env.TURN_USERNAME || '',
+      credential: process.env.TURN_CREDENTIAL || ''
+    });
+  }
+  return list;
 }
 
 function isOriginAllowed(req) {
   const origin = req.headers.origin;
   const host = req.headers.host;
   if (!origin || !host) return true;
+  if (EXTRA_ORIGINS.has(origin)) return true;
   try {
     const parsed = new URL(origin);
     // Allow same host (or localhost dev Vite proxy port)
@@ -63,20 +74,25 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
   const server = http.createServer(app);
 
   const io = new Server(server, {
-    allowRequest: (req, callback) => {
-      callback(null, isOriginAllowed(req));
-    }
+    maxHttpBufferSize: 64 * 1024,
+    cors: { origin: [...EXTRA_ORIGINS] },
+    allowRequest: (req, callback) => callback(null, isOriginAllowed(req))
   });
 
   const rooms = new Map();
-  const socketToRoom = new Map();
+  // Un posto = un giocatore. Sopravvive al socket: se cade la linea, il posto resta suo per un po'.
+  const seats = new Map(); // playerId -> { playerId, code, token, socket, resumable, timer }
+  const tokens = new Map(); // token -> playerId
 
-  app.get('/api/server-info', (_req, res) => {
+  app.disable('x-powered-by');
+  app.get('/api/server-info', (req, res) => {
     const addr = server.address();
+    if (EXTRA_ORIGINS.has(req.headers.origin)) res.set('Access-Control-Allow-Origin', req.headers.origin);
     res.json({
       port: typeof addr === 'object' && addr ? addr.port : port,
       ips: getLocalIPs(),
-      roomsCount: rooms.size
+      roomsCount: rooms.size,
+      iceServers: iceServers()
     });
   });
 
@@ -87,380 +103,302 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
     });
   }
 
+  const toPlayer = (playerId) => io.to(`p:${playerId}`);
+  const everyone = (room) => [...room.players.filter((p) => !p.isBot), ...room.spectators.filter((p) => !p.isBot)];
+
   function broadcastRoomState(room) {
-    for (const player of room.players) {
-      if (player.isBot) continue;
-      io.to(player.id).emit('room:state', room.getStateForPlayer(player.id));
+    for (const p of everyone(room)) toPlayer(p.id).emit('room:state', room.getStateForPlayer(p.id));
+  }
+
+  function broadcastRoomEvent(room, eventName, payload, { exceptId = null, volatile = false } = {}) {
+    for (const p of everyone(room)) {
+      if (p.id === exceptId || !canSeeEvent(room, p.id, eventName, payload)) continue;
+      const target = toPlayer(p.id);
+      (volatile ? target.volatile : target).emit(eventName, payload);
     }
   }
 
-  function broadcastRoomEvent(room, eventName, payload) {
-    if (
-      TABLE_SCOPED_EVENTS.has(eventName) &&
-      payload &&
-      typeof payload.tableIndex === 'number' &&
-      room.tables.length > 1
-    ) {
-      for (const player of room.players) {
-        if (player.isBot) continue;
-        const viewing = room.spectateMap.has(player.id)
-          ? room.spectateMap.get(player.id)
-          : player.tableIndex;
-        if (viewing === payload.tableIndex) {
-          io.to(player.id).emit(eventName, payload);
-        }
+  function openRoom(playerId, payload, { solo = false } = {}) {
+    if (rooms.size >= MAX_ROOMS) return null;
+    const { playerName, characterId, devilMode, gameMode, botCount, maxPlayers, tableLayout, rules, isPublic } = payload;
+    const code = generateRoomCode(rooms);
+    const seatCount = solo
+      ? Math.max(2, Math.min(MAX_PLAYERS, Number(maxPlayers) || 1 + (Number(botCount) || 3)))
+      : maxPlayers;
+    const room = new GameRoom(
+      code, playerId, cleanText(playerName, 18), characterId, devilMode,
+      () => broadcastRoomState(room),
+      (eventName, data) => broadcastRoomEvent(room, eventName, data),
+      gameMode || GAME_MODES.DECK,
+      {
+        maxPlayers: seatCount,
+        tableLayout: tableLayout || TABLE_LAYOUTS.SINGLE,
+        // in solitaria nessuna fretta, salvo richiesta esplicita
+        rules: normalizeRules(solo ? { turnSeconds: 0, ...(isPlainObject(rules) ? rules : {}) } : rules),
+        isPublic: !solo && isPublic
       }
-      return;
-    }
-    io.to(room.code).emit(eventName, payload);
+    );
+    rooms.set(code, room);
+    return room;
   }
 
-  function getRoomForSocket(socketId) {
-    const code = socketToRoom.get(socketId);
-    return code ? rooms.get(code) : null;
-  }
-
-  function sameRoom(socketA, socketB) {
-    const roomA = socketToRoom.get(socketA);
-    return Boolean(roomA && roomA === socketToRoom.get(socketB));
-  }
-
-  function leaveCurrentRoom(socket) {
-    const code = socketToRoom.get(socket.id);
-    if (!code) return;
-    socketToRoom.delete(socket.id);
-    socket.leave(code);
-    socket.to(code).emit('rtc:peerLeft', { peerId: socket.id });
-
-    const room = rooms.get(code);
-    if (!room) return;
-
-    const isEmpty = room.removePlayer(socket.id);
-    if (isEmpty) {
-      rooms.delete(code);
-    } else {
-      broadcastRoomState(room);
-    }
-  }
+  const listPublicRooms = () => [...rooms.values()]
+    .filter((r) => r.isPublic && everyone(r).some((p) => p.connected !== false))
+    .slice(0, 40)
+    .map((r) => ({
+      code: r.code,
+      host: r.players.find((p) => p.id === r.hostId)?.name || 'Tavolo aperto',
+      gameMode: r.gameMode,
+      players: r.players.length,
+      maxPlayers: r.maxPlayers,
+      inMatch: r.inMatch
+    }));
 
   io.on('connection', (socket) => {
-    socket.on('room:create', (payload, ack) => {
-      if (payload !== undefined && !isPlainObject(payload)) {
-        return ack?.({ ok: false, error: 'Dati stanza non validi.' });
+    let seat = null;
+    const buckets = new Map();
+    let dropped = 0;
+
+    const allow = (kind) => {
+      const [rate, burst] = LIMITS[kind];
+      const now = Date.now();
+      const b = buckets.get(kind) || { tokens: burst, at: now };
+      b.tokens = Math.min(burst, b.tokens + ((now - b.at) / 1000) * rate);
+      b.at = now;
+      buckets.set(kind, b);
+      if (b.tokens < 1) {
+        if (++dropped > MAX_DROPPED) socket.disconnect(true);
+        return false;
       }
-      const { playerName, characterId, devilMode, gameMode, maxPlayers, tableLayout } = payload || {};
-      leaveCurrentRoom(socket);
-      const code = generateRoomCode(rooms);
-      const room = new GameRoom(
-        code,
-        socket.id,
-        playerName,
-        characterId,
-        devilMode,
-        () => broadcastRoomState(room),
-        (eventName, data) => broadcastRoomEvent(room, eventName, data),
-        gameMode || GAME_MODES.DECK,
-        { maxPlayers, tableLayout }
-      );
-      rooms.set(code, room);
-      socketToRoom.set(socket.id, code);
-      socket.join(code);
-      broadcastRoomState(room);
-      ack?.({ ok: true, code });
-    });
-
-    socket.on('room:createSolo', (payload, ack) => {
-      if (payload !== undefined && !isPlainObject(payload)) {
-        return ack?.({ ok: false, error: 'Dati non validi.' });
-      }
-      const {
-        playerName,
-        characterId,
-        devilMode,
-        gameMode,
-        botCount = 3,
-        maxPlayers,
-        tableLayout = TABLE_LAYOUTS.SINGLE
-      } = payload || {};
-      leaveCurrentRoom(socket);
-      const code = generateRoomCode(rooms);
-      const totalSeats = Math.max(2, Math.min(MAX_PLAYERS, Number(maxPlayers) || (1 + Number(botCount || 3))));
-      const room = new GameRoom(
-        code,
-        socket.id,
-        playerName,
-        characterId,
-        devilMode,
-        () => broadcastRoomState(room),
-        (eventName, data) => broadcastRoomEvent(room, eventName, data),
-        gameMode || GAME_MODES.DECK,
-        { maxPlayers: totalSeats, tableLayout }
-      );
-      room.fillWithBots(totalSeats);
-      rooms.set(code, room);
-      socketToRoom.set(socket.id, code);
-      socket.join(code);
-      room.startMatch(socket.id);
-      ack?.({ ok: true, code });
-    });
-
-    socket.on('room:setMaxPlayers', (payload, ack) => {
-      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
-      const room = getRoomForSocket(socket.id);
-      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      const res = room.setMaxPlayers(socket.id, payload.maxPlayers);
-      if (res.ok) broadcastRoomState(room);
-      ack?.(res);
-    });
-
-    socket.on('room:setTableLayout', (payload, ack) => {
-      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
-      const room = getRoomForSocket(socket.id);
-      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      const res = room.setTableLayout(socket.id, payload.tableLayout);
-      if (res.ok) broadcastRoomState(room);
-      ack?.(res);
-    });
-
-    socket.on('room:moveTable', (payload, ack) => {
-      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
-      const room = getRoomForSocket(socket.id);
-      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      const res = room.movePlayerToTable(socket.id, payload.playerId, payload.tableIndex);
-      if (res.ok) broadcastRoomState(room);
-      ack?.(res);
-    });
-
-    socket.on('room:spectateTable', (payload, ack) => {
-      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
-      const room = getRoomForSocket(socket.id);
-      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      const res = room.setSpectateTable(socket.id, payload.tableIndex);
-      if (res.ok) {
-        io.to(socket.id).emit('room:state', room.getStateForPlayer(socket.id));
-      }
-      ack?.(res);
-    });
-
-    socket.on('room:fillBots', (payload, ack) => {
-      const room = getRoomForSocket(socket.id);
-      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      if (room.hostId !== socket.id) return ack?.({ ok: false, error: 'Solo l’host può aggiungere bot.' });
-      room.fillWithBots(payload?.targetCount || room.maxPlayers);
-      broadcastRoomState(room);
-      ack?.({ ok: true });
-    });
-
-    socket.on('room:addBot', (_data, ack) => {
-      const room = getRoomForSocket(socket.id);
-      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      const res = room.addBot(socket.id);
-      if (res.ok) broadcastRoomState(room);
-      ack?.(res);
-    });
-
-    socket.on('room:removeBot', (_data, ack) => {
-      const room = getRoomForSocket(socket.id);
-      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      const res = room.removeBot(socket.id);
-      if (res.ok) broadcastRoomState(room);
-      ack?.(res);
-    });
-
-    socket.on('room:setGameMode', (payload, ack) => {
-      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
-      const room = getRoomForSocket(socket.id);
-      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      const res = room.setGameMode(socket.id, payload.gameMode);
-      if (res.ok) broadcastRoomState(room);
-      ack?.(res);
-    });
-
-    socket.on('room:join', (payload, ack) => {
-      if (!isPlainObject(payload) || typeof payload.roomCode !== 'string') {
-        return ack?.({ ok: false, error: 'Codice stanza non valido.' });
-      }
-      const { roomCode, playerName, characterId } = payload;
-      const normalized = roomCode.trim().toUpperCase();
-      const room = rooms.get(normalized);
-      if (!room) {
-        return ack?.({ ok: false, error: `Stanza "${normalized}" non trovata.` });
-      }
-
-      // Already seated in this exact room -> clean idempotent no-op
-      if (socketToRoom.get(socket.id) === normalized) {
-        broadcastRoomState(room);
-        return ack?.({ ok: true, code: normalized });
-      }
-
-      leaveCurrentRoom(socket);
-      const res = room.addPlayer(socket.id, playerName, characterId);
-      if (!res.ok) {
-        return ack?.(res);
-      }
-
-      socketToRoom.set(socket.id, normalized);
-      socket.join(normalized);
-      broadcastRoomState(room);
-      socket.to(normalized).emit('system:notice', { text: `${res.player.name} si è seduto al tavolo.` });
-      ack?.({ ok: true, code: normalized });
-    });
-
-    socket.on('room:leave', () => leaveCurrentRoom(socket));
-
-    socket.on('room:selectCharacter', (payload, ack) => {
-      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
-      const room = getRoomForSocket(socket.id);
-      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      const res = room.selectCharacter(socket.id, payload.characterId);
-      if (res.ok) broadcastRoomState(room);
-      ack?.(res);
-    });
-
-    socket.on('room:toggleDevilMode', (payload, ack) => {
-      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
-      const room = getRoomForSocket(socket.id);
-      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      const res = room.setDevilMode(socket.id, payload.devilMode);
-      if (res.ok) broadcastRoomState(room);
-      ack?.(res);
-    });
-
-    socket.on('room:start', (_data, ack) => {
-      const room = getRoomForSocket(socket.id);
-      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      ack?.(room.startMatch(socket.id));
-    });
-
-    socket.on('room:rematch', (_data, ack) => {
-      const room = getRoomForSocket(socket.id);
-      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      ack?.(room.startMatch(socket.id, { rematch: true }));
-    });
-
-    socket.on('room:returnLobby', (_data, ack) => {
-      const room = getRoomForSocket(socket.id);
-      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      ack?.(room.returnToLobby(socket.id));
-    });
-
-    socket.on('game:playCards', (payload, ack) => {
-      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
-      const room = getRoomForSocket(socket.id);
-      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      ack?.(room.playCards(socket.id, payload.cardIds));
-    });
-
-    socket.on('game:placeBid', (payload, ack) => {
-      if (!isPlainObject(payload)) return ack?.({ ok: false, error: 'Dati non validi.' });
-      const room = getRoomForSocket(socket.id);
-      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      ack?.(room.placeBid(socket.id, payload.quantity, payload.face));
-    });
-
-    const handleCallLiar = (_data, ack) => {
-      const room = getRoomForSocket(socket.id);
-      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      ack?.(room.callLiar(socket.id));
+      b.tokens -= 1;
+      return true;
     };
-    socket.on('game:callLiar', handleCallLiar);
-    socket.on('game:challenge', handleCallLiar);
 
-    socket.on('game:callSpotOn', (_data, ack) => {
-      const room = getRoomForSocket(socket.id);
-      if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' });
-      ack?.(room.callSpotOn(socket.id));
-    });
-
-    socket.on('player:look', (payload) => {
-      if (!isPlainObject(payload)) return;
-      const room = getRoomForSocket(socket.id);
-      if (!room) return;
-      const sender = room.players.find((p) => p.id === socket.id);
-      if (!sender) return;
-      const lookPayload = {
-        playerId: socket.id,
-        yaw: Number(payload.yaw) || 0,
-        pitch: Number(payload.pitch) || 0,
-        tableIndex: sender.tableIndex
-      };
-      for (const p of room.players) {
-        if (p.isBot || p.id === socket.id) continue;
-        const viewing = room.spectateMap.has(p.id) ? room.spectateMap.get(p.id) : p.tableIndex;
-        if (viewing === sender.tableIndex) {
-          io.to(p.id).volatile.emit('player:look', lookPayload);
+    /** Registra un evento: limiti, risposta sempre sicura, nessuna eccezione che esca dal gestore. */
+    const on = (event, handler, kind = 'default') => {
+      socket.on(event, (...args) => {
+        const ack = typeof args.at(-1) === 'function' ? args.pop() : () => {};
+        if (!allow(kind)) return ack({ ok: false, error: 'Troppe richieste: aspetta un momento.' });
+        try {
+          const res = handler(args[0]);
+          ack(res ?? { ok: true });
+        } catch (err) {
+          console.error(`[${event}]`, err);
+          ack({ ok: false, error: 'Qualcosa è andato storto al tavolo. Riprova.' });
         }
+      });
+    };
+
+    const myRoom = () => (seat ? rooms.get(seat.code) || null : null);
+
+    const attach = (s) => {
+      seat = s;
+      clearTimeout(s.timer);
+      s.timer = null;
+      s.socket = socket;
+      s.release = () => { seat = null; };
+      socket.join(`p:${s.playerId}`);
+      socket.join(`r:${s.code}`);
+    };
+
+    const takeSeat = (code, resumable) => {
+      const s = { playerId: socket.id, code, token: randomUUID(), resumable, timer: null };
+      seats.set(s.playerId, s);
+      tokens.set(s.token, s.playerId);
+      attach(s);
+      return s;
+    };
+
+    const vacate = (s, notice) => {
+      if (!s || seats.get(s.playerId) !== s) return;
+      clearTimeout(s.timer);
+      seats.delete(s.playerId);
+      tokens.delete(s.token);
+      s.socket?.leave(`p:${s.playerId}`);
+      s.socket?.leave(`r:${s.code}`);
+      s.release?.();
+      io.to(`r:${s.code}`).emit('rtc:peerLeft', { peerId: s.playerId });
+      const room = rooms.get(s.code);
+      if (!room) return;
+      if (room.removePlayer(s.playerId)) {
+        rooms.delete(s.code);
+        return;
       }
-    });
-
-    socket.on('player:emote', (payload) => {
-      if (!isPlainObject(payload) || !EMOTES[payload.emote]) return;
-      const room = getRoomForSocket(socket.id);
-      if (!room) return;
-      const player = room.players.find((p) => p.id === socket.id);
-      if (!player || !player.alive) return;
-      broadcastRoomEvent(room, 'player:emote', {
-        playerId: socket.id,
-        playerName: player.name,
-        emote: payload.emote,
-        tableIndex: player.tableIndex
-      });
-    });
-
-    socket.on('chat:send', (payload) => {
-      if (!isPlainObject(payload)) return;
-      const room = getRoomForSocket(socket.id);
-      if (!room) return;
-      const player = room.players.find((p) => p.id === socket.id);
-      if (!player) return;
-      const clean = String(payload.text || '').trim().slice(0, 140);
-      if (!clean) return;
-      io.to(room.code).emit('chat:message', {
-        playerId: player.id,
-        name: player.name,
-        text: clean,
-        ts: Date.now()
-      });
-    });
-
-    // WebRTC Voice Chat signaling (strictly bounded to players in the SAME room!)
-    socket.on('rtc:ready', () => {
-      const code = socketToRoom.get(socket.id);
-      if (!code) return;
-      socket.to(code).emit('rtc:peerReady', { peerId: socket.id });
-    });
-
-    socket.on('rtc:offer', (payload) => {
-      if (!isPlainObject(payload) || !payload.targetId || !payload.sdp) return;
-      if (!sameRoom(socket.id, payload.targetId)) return;
-      io.to(payload.targetId).emit('rtc:offer', { fromId: socket.id, sdp: payload.sdp });
-    });
-
-    socket.on('rtc:answer', (payload) => {
-      if (!isPlainObject(payload) || !payload.targetId || !payload.sdp) return;
-      if (!sameRoom(socket.id, payload.targetId)) return;
-      io.to(payload.targetId).emit('rtc:answer', { fromId: socket.id, sdp: payload.sdp });
-    });
-
-    socket.on('rtc:ice', (payload) => {
-      if (!isPlainObject(payload) || !payload.targetId || !payload.candidate) return;
-      if (!sameRoom(socket.id, payload.targetId)) return;
-      io.to(payload.targetId).emit('rtc:ice', { fromId: socket.id, candidate: payload.candidate });
-    });
-
-    socket.on('rtc:mute', (payload) => {
-      if (!isPlainObject(payload)) return;
-      const room = getRoomForSocket(socket.id);
-      if (!room) return;
-      const player = room.players.find((p) => p.id === socket.id);
-      if (!player) return;
-      player.muted = Boolean(payload.muted);
+      if (notice) broadcastRoomEvent(room, 'system:notice', { text: notice });
       broadcastRoomState(room);
+    };
+
+    // Un socket può sedersi una volta sola: il suo id è già in uso se ha un posto in sospeso altrove.
+    const freshSeatPossible = () => !seats.has(socket.id) || seats.get(socket.id) === seat;
+
+    const createRoom = (payload, solo) => {
+      if (payload !== undefined && !isPlainObject(payload)) return { ok: false, error: 'Dati del tavolo non validi.' };
+      if (!freshSeatPossible()) return { ok: false, error: 'Ricarica la pagina e riprova.' };
+      vacate(seat);
+      const room = openRoom(socket.id, payload || {}, { solo });
+      if (!room) return { ok: false, error: 'Il locale è pieno: troppi tavoli aperti. Riprova tra poco.' };
+      const s = takeSeat(room.code, payload?.resumable === true);
+      if (solo) {
+        room.fillWithBots(room.maxPlayers);
+        room.startMatch(socket.id);
+      } else {
+        broadcastRoomState(room);
+      }
+      return { ok: true, code: room.code, token: s.token };
+    };
+
+    const joinRoom = (payload) => {
+      if (!isPlainObject(payload) || typeof payload.roomCode !== 'string') {
+        return { ok: false, error: 'Codice del tavolo non valido.' };
+      }
+      const code = payload.roomCode.trim().toUpperCase().slice(0, 8);
+      const room = rooms.get(code);
+      if (!room) return { ok: false, error: `Nessun tavolo con il codice ${code}.` };
+      if (seat?.code === code) {
+        broadcastRoomState(room);
+        return { ok: true, code, token: seat.token };
+      }
+      if (!freshSeatPossible()) return { ok: false, error: 'Ricarica la pagina e riprova.' };
+      const name = cleanText(payload.playerName, 18);
+      const wantsToWatch = payload.spectate === true;
+      if (!wantsToWatch) {
+        const full = room.players.length >= room.maxPlayers;
+        if (room.inMatch) return { ok: false, error: 'La partita è già in corso.', canSpectate: true };
+        if (full) return { ok: false, error: `Il tavolo è pieno (massimo ${room.maxPlayers} giocatori).`, canSpectate: true };
+      }
+      vacate(seat);
+      const res = wantsToWatch && (room.inMatch || room.players.length >= room.maxPlayers)
+        ? room.addSpectator(socket.id, name)
+        : room.addPlayer(socket.id, name, payload.characterId);
+      if (!res.ok) return { ok: false, error: res.error };
+      const s = takeSeat(code, payload.resumable === true);
+      broadcastRoomState(room);
+      broadcastRoomEvent(room, 'system:notice', {
+        text: res.spectating ? `${res.player.name} osserva la partita.` : `${res.player.name} si è seduto al tavolo.`
+      }, { exceptId: socket.id });
+      return { ok: true, code, token: s.token, spectating: Boolean(res.spectating) };
+    };
+
+    on('room:create', (payload) => createRoom(payload, false));
+    on('room:createSolo', (payload) => createRoom(payload, true));
+    on('room:join', joinRoom);
+    on('room:leave', () => vacate(seat, null));
+    on('rooms:list', () => ({ ok: true, rooms: listPublicRooms() }));
+
+    on('room:quickMatch', (payload) => {
+      const data = isPlainObject(payload) ? payload : {};
+      const open = listPublicRooms()
+        .filter((r) => !r.inMatch && r.players < r.maxPlayers && r.code !== seat?.code)
+        .sort((a, b) => b.players - a.players)[0];
+      return open
+        ? joinRoom({ ...data, roomCode: open.code })
+        : createRoom({ ...data, isPublic: true }, false);
     });
+
+    on('room:resume', (payload) => {
+      const s = isPlainObject(payload) && typeof payload.token === 'string'
+        ? seats.get(tokens.get(payload.token))
+        : null;
+      const room = s && rooms.get(s.code);
+      if (!room) return { ok: false, error: 'Il tavolo non esiste più.' };
+      if (seat && seat !== s) vacate(seat);
+      if (s.socket && s.socket !== socket) {
+        // stesso posto aperto altrove: vince l'ultimo arrivato
+        s.release?.();
+        s.socket.leave(`p:${s.playerId}`);
+        s.socket.leave(`r:${s.code}`);
+        s.socket.emit('room:replaced');
+      }
+      attach(s);
+      room.setConnected(s.playerId, true);
+      broadcastRoomState(room);
+      return { ok: true, code: s.code, token: s.token };
+    });
+
+    on('room:kick', (payload) => {
+      const room = myRoom();
+      if (!room || !isPlainObject(payload)) return { ok: false, error: 'Dati non validi.' };
+      if (room.hostId !== seat.playerId || payload.playerId === seat.playerId) {
+        return { ok: false, error: 'Solo chi ha aperto il tavolo può allontanare un giocatore.' };
+      }
+      const target = [...room.players, ...room.spectators].find((p) => p.id === payload.playerId);
+      if (!target) return { ok: false, error: 'Giocatore non trovato.' };
+      if (target.isBot) {
+        const res = room.kickPlayer(seat.playerId, target.id);
+        broadcastRoomState(room);
+        return { ok: res.ok, error: res.error };
+      }
+      toPlayer(target.id).emit('room:kicked');
+      vacate(seats.get(target.id), `${target.name} è stato allontanato dal tavolo.`);
+      return { ok: true };
+    });
+
+    for (const name of COMMAND_NAMES) {
+      on(name, (payload) => {
+        const room = myRoom();
+        const { silent, ...res } = runCommand(room, seat?.playerId, name, payload);
+        if (res.ok && !silent) broadcastRoomState(room);
+        return res;
+      });
+    }
+
+    on('player:look', (payload) => {
+      const room = myRoom();
+      const look = buildLook(room, seat?.playerId, payload);
+      if (look) broadcastRoomEvent(room, 'player:look', look, { exceptId: seat.playerId, volatile: true });
+    }, 'look');
+
+    on('player:emote', (payload) => {
+      const room = myRoom();
+      const emote = buildEmote(room, seat?.playerId, payload);
+      if (emote) broadcastRoomEvent(room, 'player:emote', emote);
+    });
+
+    on('chat:send', (payload) => {
+      const room = myRoom();
+      const msg = buildChat(room, seat?.playerId, payload);
+      if (msg) broadcastRoomEvent(room, 'chat:message', msg);
+      return { ok: Boolean(msg) };
+    }, 'chat');
+
+    // Voce: il server passa solo i messaggi di segnalazione, e solo tra persone della stessa stanza.
+    on('rtc:ready', () => {
+      if (seat) socket.to(`r:${seat.code}`).emit('rtc:peerReady', { peerId: seat.playerId });
+    }, 'signal');
+    const relay = (event, field) => on(event, (payload) => {
+      if (!seat || !isPlainObject(payload) || typeof payload.targetId !== 'string' || !isPlainObject(payload[field])) return;
+      if (payload.targetId === seat.playerId || seats.get(payload.targetId)?.code !== seat.code) return;
+      toPlayer(payload.targetId).emit(event, { fromId: seat.playerId, [field]: payload[field] });
+    }, 'signal');
+    relay('rtc:offer', 'sdp');
+    relay('rtc:answer', 'sdp');
+    relay('rtc:ice', 'candidate');
 
     socket.on('disconnect', () => {
-      leaveCurrentRoom(socket);
+      const s = seat;
+      if (!s || s.socket !== socket) return;
+      const room = rooms.get(s.code);
+      s.socket = null;
+      if (!s.resumable || !room) {
+        vacate(s);
+        return;
+      }
+      room.setConnected(s.playerId, false);
+      io.to(`r:${s.code}`).emit('rtc:peerLeft', { peerId: s.playerId });
+      broadcastRoomState(room);
+      const name = [...room.players, ...room.spectators].find((p) => p.id === s.playerId)?.name;
+      s.timer = setTimeout(() => vacate(s, name ? `${name} non è tornato al tavolo.` : null), RECONNECT_GRACE_MS);
+      s.timer.unref?.();
     });
+  });
+
+  // Server spento: nessuna partita deve continuare a girare da sola
+  server.on('close', () => {
+    for (const s of seats.values()) clearTimeout(s.timer);
+    for (const room of rooms.values()) room.destroy();
+    rooms.clear();
+    seats.clear();
+    tokens.clear();
   });
 
   function start() {
@@ -470,7 +408,7 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
         const addr = server.address();
         const actualPort = typeof addr === 'object' && addr ? addr.port : port;
         const ips = getLocalIPs();
-        console.log(`\n🃏 LIAR'S BAR DEMO SERVER running!`);
+        console.log(`\n🃏 Dubito! — server attivo`);
         console.log(`   Local:   http://localhost:${actualPort}`);
         for (const ip of ips) {
           console.log(`   LAN:     http://${ip}:${actualPort}`);
