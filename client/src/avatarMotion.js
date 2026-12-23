@@ -180,8 +180,21 @@ export class Motion {
     this.time = 0;
   }
 
+  /** Un gesto interrotto lascia le carte dove sarebbero finite: in mano o sul mucchio. */
+  cut() {
+    const clip = this.clip;
+    this.clip = null;
+    if (clip?.name === 'deal') this.a.releaseHeldCards();
+    if (clip?.name === 'throw' && !clip.done) {
+      clip.done = true;
+      clip.onRelease?.();
+      this.a.layFan();
+    }
+  }
+
   play(name, data = {}) {
     this.idle = null;
+    this.cut();
     this.clip = { name, t: 0, length: LENGTH[name], ...data };
     if (name !== 'roulette') this.a.stow();
     return this.clip;
@@ -196,7 +209,7 @@ export class Motion {
 
   die(kind) {
     if (this.death) return;
-    this.clip = null;
+    this.cut();
     this.idle = null;
     this.death = { kind, t: 0, side: Math.random() > 0.5 ? 1 : -1 };
   }
