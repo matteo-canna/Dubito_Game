@@ -1,4 +1,4 @@
-const { app, BrowserWindow, session, shell, Menu, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, session, shell, Menu, ipcMain } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createUpdater, displayVersion } = require('./updater.cjs');
@@ -19,6 +19,7 @@ if (process.platform === 'darwin') {
 
 let mainWindow = null;
 let serverInstance = null;
+let closeAnyway = false;
 
 function openExternalSafely(url) {
   try {
@@ -91,6 +92,25 @@ function createWindow(url) {
     if (new URL(targetUrl).origin === home) return;
     event.preventDefault();
     openExternalSafely(targetUrl);
+  });
+
+  // Il gioco degli altri gira su questo Mac: prima di chiudere si chiede
+  mainWindow.on('close', (event) => {
+    const guests = closeAnyway ? 0 : serverInstance.guests();
+    if (!guests) return;
+    event.preventDefault();
+    dialog.showMessageBox(mainWindow, {
+      type: 'warning',
+      message: 'Chiudere il gioco?',
+      detail: `${guests === 1 ? 'C’è un’altra persona collegata' : `Ci sono altre ${guests} persone collegate`} a questo Mac: se chiudi, la partita finisce per tutti.`,
+      buttons: ['Continua a giocare', 'Chiudi per tutti'],
+      defaultId: 0,
+      cancelId: 0
+    }).then(({ response }) => {
+      if (response !== 1) return;
+      closeAnyway = true;
+      app.quit();
+    });
   });
 
   mainWindow.on('closed', () => {

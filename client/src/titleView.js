@@ -51,6 +51,29 @@ function heading(app, title) {
     h('h1', {}, title));
 }
 
+/** Chi rientra da un codice nuovo ritrova il posto scegliendo chi era. Si aggiorna da solo: la linea può cadere mentre si guarda. */
+function lostSeats(app) {
+  const list = h('ul', { class: 'faces-row' });
+  const box = h('section', { class: 'lost-seats', hidden: true }, h('h2', {}, t('Eri già al tavolo?')), h('p', {}, t('Tocca il tuo nome per riprendere il posto.')), list);
+  const draw = () => {
+    const seats = app.lostSeats || [];
+    box.hidden = !seats.length;
+    list.replaceChildren(...seats.map((s) => h('li', {}, h('button', { type: 'button', onClick: () => app.reclaim(s) }, portrait(s.characterId || 'scubby'), h('span', {}, s.name)))));
+  };
+  const refresh = async () => {
+    if (app.net.online) {
+      const res = await app.net.ask('room:lostSeats', { roomCode: app.invite });
+      const seats = res.seats || [];
+      if (JSON.stringify(seats) !== JSON.stringify(app.lostSeats || [])) { app.lostSeats = seats; draw(); }
+    }
+    clearTimeout(app.lostTimer);
+    if (box.isConnected) app.lostTimer = setTimeout(refresh, app.net.online ? 4000 : 500);
+  };
+  draw();
+  setTimeout(refresh);
+  return box;
+}
+
 function home(app, prefs) {
   const chosen = CHARACTERS.find((c) => c.id === prefs.character);
   const name = h('input', {
@@ -60,6 +83,7 @@ function home(app, prefs) {
   name.value = prefs.name;
   return [
     h('div', { class: 'logo' }, mark(), h('h1', {}, 'Dubito!'), h('p', {}, t('Bluffa, smaschera, resta in piedi.'))),
+    app.invite && app.net.hasServer && lostSeats(app),
     app.update && h('button', { type: 'button', class: 'notice', onClick: () => app.applyUpdate() }, app.update.text),
     h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'player-name' }, t('Il tuo nome')), name),
     h('div', { class: 'field' }, h('span', { class: 'field-label' }, t('Il tuo personaggio')),
@@ -108,7 +132,7 @@ function friends(app, prefs) {
       h('p', {}, t('Questa pagina gira tutta nel tuo browser: qui giochi contro i bot, ma non può ospitare altre persone.')),
       h('p', {}, t('Per giocare insieme, uno di voi avvia il server del gioco sul proprio computer e manda il link agli altri.')),
       h('pre', { class: 'code' }, 'npm install\nnpm run build\nnpm start'),
-      h('p', {}, h('a', { class: 'link', href: 'https://github.com/matteo-canna/liars-bar-3d-demo#readme', target: '_blank', rel: 'noopener' }, t('Istruzioni complete')))
+      h('p', {}, h('a', { class: 'link', href: 'https://github.com/matteo-canna/Dubito_Game#readme', target: '_blank', rel: 'noopener' }, t('Istruzioni complete')))
     ];
   }
   const code = h('input', { id: 'room-code', class: 'code-input', type: 'text', maxlength: '4', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'ABCD' });

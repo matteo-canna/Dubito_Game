@@ -2,7 +2,7 @@
 
 Gioco di bluff in 3D ambientato in un locale clandestino del 1924. Si gioca nel browser o nell'app per macOS, da 2 a 12 persone o da soli contro i bot, in italiano o in inglese.
 
-**Prova subito contro i bot:** https://matteo-canna.github.io/liars-bar-3d-demo/
+**Prova subito contro i bot:** https://matteo-canna.github.io/Dubito_Game/
 
 ## I due giochi
 
@@ -29,6 +29,8 @@ Per lavorare sul codice con ricarica automatica usa `npm run dev` (client su htt
 
 Da **Gioca con gli amici** scegli se questo schermo **gioca** o **fa da spettatore**, poi premi **Crea la partita**: compare un codice QR. Chi lo inquadra col telefono sceglie nome e personaggio ed entra, fino a 12 persone. Fino a 4 si gioca a un tavolo; da 5 in su, alla partenza, scegli fra tavolo unico e più tavoli con finale. Chi arriva a partita iniziata guarda e si siede alla prossima.
 
+Se il Mac fa da spettatore, i telefoni mostrano solo carte, giocatori e pulsanti e si aprono subito; il Mac passa da solo al tavolo dove si dubita e tiene un codice QR in un angolo per chi arriva tardi. Se il collegamento da internet cade, il Mac mostra un codice nuovo: chi lo inquadra tocca il proprio nome e ritrova posto e carte.
+
 - **Dall'app per Mac:** il codice funziona da qualsiasi rete, senza account. L'app apre un collegamento temporaneo con [cloudflared](https://github.com/cloudflare/cloudflared) (Cloudflare, licenza Apache 2.0), che scarica al primo uso. Il traffico della partita passa da Cloudflare, l'indirizzo cambia ogni volta che riapri l'app e chiunque abbia il link può entrare. Il Mac deve restare acceso con il gioco aperto. Se il collegamento non riesce, il codice vale per chi è sulla stessa rete Wi‑Fi.
 - **Dal server avviato con `npm start`:** il codice vale per la stessa rete Wi‑Fi. I browser però concedono il microfono solo su indirizzi `https://`, quindi lì la chat vocale funziona solo sul computer che ospita. Per giocare a distanza:
   - Render: `render.yaml` è pronto, basta collegare la repository.
@@ -51,7 +53,7 @@ Chi apre il tavolo può scegliere le regole, renderlo pubblico, silenziare o all
 
 ## App per macOS
 
-Scarica il file `.zip` dalla [pagina delle versioni](https://github.com/matteo-canna/liars-bar-3d-demo/releases/latest), aprilo e sposta l'app in Applicazioni. Va bene per i Mac Intel e Apple, da macOS 13. L'app non è firmata con un certificato Apple: la prima volta macOS può bloccarla, e si autorizza da Impostazioni di Sistema, Privacy e sicurezza, «Apri comunque».
+Scarica il file `.zip` dalla [pagina delle versioni](https://github.com/matteo-canna/Dubito_Game/releases/latest), aprilo e sposta l'app in Applicazioni. Va bene per i Mac Intel e Apple, da macOS 13. L'app non è firmata con un certificato Apple: la prima volta macOS può bloccarla, e si autorizza da Impostazioni di Sistema, Privacy e sicurezza, «Apri comunque».
 
 Poi si aggiorna da sola: scarica la nuova versione mentre giochi e la usa dalla volta dopo, oppure subito se premi l'avviso nella schermata iniziale.
 
@@ -75,7 +77,7 @@ Tutte facoltative, come variabili d'ambiente.
 | --- | --- | --- |
 | `PORT` | `3000` | Porta |
 | `MAX_ROOMS` | `500` | Tavoli aperti insieme |
-| `RECONNECT_GRACE_MS` | `60000` | Quanto resta riservato il posto di chi perde la connessione |
+| `RECONNECT_GRACE_MS` | `180000` | Quanto resta riservato il posto di chi perde la connessione |
 | `ALLOWED_ORIGINS` | vuoto | Altri siti che possono collegarsi, separati da virgola |
 | `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` | vuoto | Server TURN per la voce, quando le reti bloccano il collegamento diretto |
 

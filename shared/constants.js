@@ -1,7 +1,5 @@
-export const APP_VERSION = '2.2.0';
-export const APP_VERSION_LABEL = 'v 2.2';
-export const GITHUB_REPO = 'matteo-canna/liars-bar-3d-demo';
-export const REMOTE_VERSION_URL = 'https://matteo-canna.github.io/liars-bar-3d-demo/version.json';
+export const APP_VERSION = '2.3.0';
+export const APP_VERSION_LABEL = 'v 2.3';
 
 export const GAME_MODES = {
   DECK: 'DECK',

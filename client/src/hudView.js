@@ -1,7 +1,7 @@
 import { CARD_LABELS, CHARACTER_VARIANTS, EMOTES, GAME_MODES, GAME_PHASES } from '../../shared/constants.js';
 import { h, icon, iconButton, portrait, setText, show } from './dom.js';
 import { t, tServer } from './i18n.js';
-import { isModalOpen, openInvite, openPlayerCard, openSettings, confirmModal } from './panels.js';
+import { isModalOpen, miniInvite, openInvite, openPlayerCard, openSettings, confirmModal } from './panels.js';
 
 const SYMBOL = { ACE: 'A', KING: 'K', QUEEN: 'Q', JOKER: '★', DEVIL: 'Ψ' };
 export const TABLE_NAME = { ACE: 'Tavolo degli assi', KING: 'Tavolo dei re', QUEEN: 'Tavolo delle regine' };
@@ -76,6 +76,8 @@ export class Hud {
     this.roster = h('ul', { class: 'roster', 'aria-label': t('Giocatori') });
     this.tables = h('div', { class: 'tables', hidden: true });
     this.watchBar = h('div', { class: 'watch-bar', hidden: true });
+    this.tray = h('div', { class: 'tray', hidden: true });
+    this.corner = h('div', { class: 'corner', hidden: true });
 
     this.hint = h('p', { class: 'hint', 'aria-live': 'polite' });
     this.hand = h('div', { class: 'hand', role: 'group', 'aria-label': t('Le tue carte') });
@@ -123,7 +125,7 @@ export class Hud {
         h('div', { class: 'topbar-left' }, iconButton('back', t('Lascia la partita'), () => this.askLeave()), this.round, this.fps),
         this.plaque,
         h('div', { class: 'topbar-right' }, this.micBtn, this.chatBtn, this.inviteBtn, this.musicBtn, iconButton('gear', t('Impostazioni'), () => openSettings(app)))),
-      this.tables, this.watchBar, this.roster, this.bannerNode, this.emotes, this.coach, this.dock, this.chat, this.over);
+      this.tables, this.watchBar, this.roster, this.tray, this.corner, this.bannerNode, this.emotes, this.coach, this.dock, this.chat, this.over);
   }
 
   askLeave() {
@@ -229,12 +231,16 @@ export class Hud {
   renderTables(state) {
     show(this.tables, state.tableCount > 1);
     show(this.watchBar, state.isSpectatingOtherTable && !state.isScreen);
+    show(this.corner, state.isScreen);
+    if (state.isScreen && this.corner.firstElementChild?.dataset.code !== state.code) this.corner.replaceChildren(miniInvite(this.app, state.code));
     if (state.tableCount > 1) {
       this.tables.replaceChildren(...state.tablesSummary.map((tb) => h('button', {
         type: 'button', class: tb.tableIndex === state.viewingTableIndex ? 'is-current' : '', 'aria-pressed': String(tb.tableIndex === state.viewingTableIndex),
         onClick: () => this.app.net.ask('room:spectateTable', { tableIndex: tb.tableIndex })
       }, h('strong', {}, t('Tavolo {n}', { n: tb.tableIndex + 1 })),
-      h('small', {}, tb.phase === GAME_PHASES.MATCH_OVER ? t('Vince {name}', { name: tb.winnerName || '–' }) : t('{n} in gioco', { n: tb.aliveCount })))));
+      h('small', {}, tb.phase === GAME_PHASES.MATCH_OVER ? t('Vince {name}', { name: tb.winnerName || '–' }) : t('{n} in gioco', { n: tb.aliveCount })))),
+      ...(state.isScreen ? [h('button', { type: 'button', class: `auto ${state.autoTable ? 'is-current' : ''}`, 'aria-pressed': String(state.autoTable), onClick: () => this.app.net.ask('room:autoTable') },
+        h('strong', {}, t('Regia automatica')), h('small', {}, state.autoTable ? t('Va dove si dubita') : t('Premi per riaccenderla')))] : []));
     }
     if (state.isSpectatingOtherTable) {
       this.watchBar.classList.toggle('is-urgent', state.myTableNeedsAction);
@@ -322,6 +328,25 @@ export class Hud {
       onClick: () => this.app.scene.toggleCardSelectionById(c.id)
     }, h('b', {}, SYMBOL[c.type]), h('small', {}, t(CARD_LABELS[c.type].singular)))));
     if (focused) this.hand.querySelector(`[data-card="${CSS.escape(focused)}"]`)?.focus();
+  }
+
+  /** Vista leggera: le carte o i dadi scoperti compaiono al centro, dove il 3D non c'è. */
+  showTray(what) {
+    show(this.tray, Boolean(what));
+    if (!what) return;
+    const { state } = this.app;
+    this.tray.classList.toggle('tray-dice', Boolean(what.dice));
+    if (what.cards) {
+      this.tray.replaceChildren(...what.cards.map((c, i) => h('div', { class: `card card-${c.type.toLowerCase()} ${c.type === state.tableCard || c.type === 'JOKER' ? 'is-good' : 'is-lie'}`, style: { '--i': String(i) } },
+        h('b', {}, SYMBOL[c.type]), h('small', {}, t(CARD_LABELS[c.type].singular)))));
+      return;
+    }
+    this.tray.replaceChildren(...state.players.filter((p) => what.dice[p.id]).map((p) => h('p', {}, h('span', {}, p.name),
+      h('span', { class: 'tray-row' }, what.dice[p.id].map((d) => {
+        const die = dieFace(d, true);
+        die.classList.toggle('is-off', d !== what.face && d !== 1);
+        return die;
+      })))));
   }
 
   /* ---------- Mosse ---------- */
@@ -530,5 +555,6 @@ export class Hud {
     show(this.coach, false);
     show(this.over, false);
     show(this.bannerNode, false);
+    this.showTray(null);
   }
 }

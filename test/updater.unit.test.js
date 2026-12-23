@@ -10,7 +10,7 @@ import { APP_VERSION, APP_VERSION_LABEL } from '../shared/constants.js';
 
 const { createUpdater, compareVersions, displayVersion } = createRequire(import.meta.url)('../electron/updater.cjs');
 const json = (file) => JSON.parse(fs.readFileSync(new URL(`../${file}`, import.meta.url)));
-const REPO = 'https://github.com/matteo-canna/liars-bar-3d-demo';
+const REPO = 'https://github.com/matteo-canna/Dubito_Game';
 
 test('Every file announces the same version', () => {
   const lock = json('package-lock.json');
@@ -22,7 +22,7 @@ test('Every file announces the same version', () => {
 });
 
 /** Una finta app installata, una finta release e un finto Mac. */
-function setup(t, { asset = {}, assets, system = '15.0', body = 'pacchetto', broken = false } = {}) {
+function setup(t, { asset = {}, assets, system = '15.0', body = 'pacchetto', broken = false, repo = REPO } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dubito-test-'));
   const bundle = path.join(dir, 'Dubito.app');
   const write = (root, text) => {
@@ -30,7 +30,7 @@ function setup(t, { asset = {}, assets, system = '15.0', body = 'pacchetto', bro
     fs.writeFileSync(path.join(root, 'Contents', 'MacOS', 'Dubito'), text);
   };
   write(bundle, 'vecchia');
-  const url = `${REPO}/releases/download/v9.0.0/Dubito-9.0.0-mac.zip`;
+  const url = `${repo}/releases/download/v9.0.0/Dubito-9.0.0-mac.zip`;
   const digest = `sha256:${createHash('sha256').update('pacchetto').digest('hex')}`;
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (address) => {
@@ -68,6 +68,12 @@ test('The Mac app downloads in the background and changes only when it quits', a
   assert.equal(s.updater.installOnQuit(), false);
 });
 
+test('Renaming the repo again does not stop the updates', async (t) => {
+  const s = setup(t, { repo: 'https://github.com/matteo-canna/Nome-Nuovo' });
+  assert.equal((await s.updater.check()).updateAvailable, true);
+  assert.ok((await s.updater.prepare()).ready);
+});
+
 test('Pressing the notice installs and restarts at once', async (t) => {
   const s = setup(t);
   assert.deepEqual(await s.updater.perform(), { ok: true, restarting: true });
@@ -82,6 +88,7 @@ test('A bad package never replaces the app in use', async (t) => {
     'macOS too old': { system: '12.7' },
     'no app inside': { broken: true },
     'package from elsewhere': { asset: { browser_download_url: 'https://example.com/Dubito-mac.zip' } },
+    'package from another account': { repo: 'https://github.com/altri/Dubito_Game' },
     'release without a package': { assets: [] }
   })) {
     await t.test(why, async (sub) => {

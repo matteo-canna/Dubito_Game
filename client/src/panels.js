@@ -1,10 +1,11 @@
 import QRCode from 'qrcode';
-import { APP_VERSION_LABEL, CHARACTERS, TABLE_LAYOUTS, splitTables } from '../../shared/constants.js';
+import { APP_VERSION_LABEL, CHARACTERS, GAME_PHASES, TABLE_LAYOUTS, splitTables } from '../../shared/constants.js';
 import { FELT_STYLES, BACK_STYLES, getBackPreview } from './decoTextures.js';
-import { QUALITY_PRESETS } from './pubScene.js';
 import { ACHIEVEMENTS, isUnlocked } from './profile.js';
-import { h, icon, iconButton, portrait, choice, toggle, field } from './dom.js';
+import { h, icon, iconButton, isPhone, portrait, choice, toggle, field } from './dom.js';
 import { t, tServer, getLang, LANGUAGES } from './i18n.js';
+
+export const QUALITIES = { high: 'Alta', balanced: 'Equilibrata', turbo: 'Leggera' };
 
 /** Finestra modale: <dialog> nativo, quindi fuoco e tasto Esc li gestisce il browser. */
 export function openModal(title, content, { wide = false, onClose = null, footer = null } = {}) {
@@ -59,7 +60,6 @@ const SHORTCUTS = [
 export function openSettings(app) {
   const s = app.settings;
   const set = (patch) => app.applySettings({ ...s, ...Object.assign(s, patch) });
-  const quality = { high: t('Alta'), balanced: t('Equilibrata'), turbo: t('Leggera') };
   const rebuild = () => openSettings(app);
   openModal(t('Impostazioni'), [
     h('section', {}, h('h3', {}, t('Suono')),
@@ -70,11 +70,14 @@ export function openSettings(app) {
       slider(t('Volume voci'), s.voiceVolume, {}, (v) => set({ voiceVolume: v }))
     ),
     h('section', {}, h('h3', {}, t('Immagine')),
-      field(t('Qualità'), choice(t('Qualità'), Object.keys(QUALITY_PRESETS).map((k) => ({ value: k, label: quality[k] })), s.quality, (v) => { set({ quality: v }); rebuild(); }),
+      isPhone() && toggle(t('Mostra il locale in 3D'), Boolean(app.loading3d), (v) => app.setScene3d(v),
+        { hint: t('Senza, il gioco si apre prima e consuma meno batteria.') }),
+      app.loading3d && field(t('Qualità'), choice(t('Qualità'), Object.entries(QUALITIES).map(([value, label]) => ({ value, label: t(label) })), s.quality, (v) => { set({ quality: v }); rebuild(); }),
         t('Se il gioco va a scatti, scegli «Leggera».')),
-      toggle(t('Mostra i fotogrammi al secondo'), s.showFps, (v) => set({ showFps: v }))
+      app.loading3d && toggle(t('Mostra i fotogrammi al secondo'), s.showFps, (v) => set({ showFps: v }))
     ),
     h('section', {}, h('h3', {}, t('Controlli')),
+      toggle(t('Avvisami quando tocca a me'), s.turnAlert, (v) => set({ turnAlert: v }), { hint: t('Nelle partite con altre persone: campanello, lampo e vibrazione, se il telefono la permette.') }),
       slider(t('Velocità dello sguardo'), s.sensitivity, { min: 0.4, max: 2, step: 0.1, unit: '×' }, (v) => set({ sensitivity: v })),
       h('p', { class: 'muted' }, t('Per guardarti intorno trascina sullo schermo, o col tasto destro del mouse.')),
       h('dl', { class: 'keys' }, SHORTCUTS.map(([k, d]) => [h('dt', {}, t(k)), h('dd', {}, t(d))]))
@@ -185,7 +188,7 @@ const isLocalHost = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i.test(locati
 let lanBase = null;
 // Collegamento da internet, solo nell'app per Mac: '' (mai chiesto), 'opening', 'open' o 'failed'.
 const desktop = window.dubitoDesktop;
-const tunnel = { status: '', url: '' };
+const tunnel = { status: '', url: '', again: false };
 
 export async function loadServerInfo(app) {
   try {
@@ -211,26 +214,42 @@ async function openTunnel(app) {
   refreshInvites(app);
 }
 
-/** Se il collegamento cade, il codice già mostrato non vale più. */
+/** Se il collegamento cade, il codice già mostrato non vale più: se ne prepara subito un altro e i posti si tengono. */
 export function watchTunnel(app) {
   desktop?.onTunnelDown?.(() => {
-    Object.assign(tunnel, { status: 'failed', url: '' });
+    Object.assign(tunnel, { status: '', url: '' });
+    if (!app.state || app.net.isLocal) return;
+    tunnel.again = true;
+    app.net.emit('room:hold');
+    openTunnel(app);
+    if (app.state.phase === GAME_PHASES.LOBBY) {
+      app.lobbyTab = 'invite';
+      app.render();
+    } else openInvite(app);
     refreshInvites(app);
-    if (app.state && !app.net.isLocal) app.toast(t('Il collegamento da internet è caduto. Apri «Invita» e premi «Riprova» per avere un codice nuovo.'));
   });
 }
 
 function refreshInvites(app) {
   for (const node of document.querySelectorAll('.invite')) node.replaceWith(inviteContent(app, node.dataset.code));
+  for (const node of document.querySelectorAll('.mini-invite')) node.replaceWith(miniInvite(app, node.dataset.code));
 }
 
-let qr = { link: '', canvas: null };
-function qrCanvas(link, code) {
-  if (qr.link === link) return qr.canvas;
+/** Il codice sempre in vista sullo schermo che fa da spettatore, per chi arriva tardi. */
+export function miniInvite(app, code) {
+  if (desktop?.openTunnel && !tunnel.status) openTunnel(app);
+  const ready = tunnel.status !== 'opening';
+  return h('button', { type: 'button', class: 'mini-invite', dataset: { code }, 'aria-label': t('Invita'), onClick: () => openInvite(app) },
+    ready && qrCanvas(inviteUrl(code), code, 'mini'), h('span', {}, h('strong', {}, code), h('small', {}, ready ? t('Inquadra per entrare') : t('Preparo il codice…'))));
+}
+
+const qrs = {};
+function qrCanvas(link, code, place = 'card') {
+  if (qrs[place]?.link === link) return qrs[place].canvas;
   const canvas = h('canvas', { class: 'qr', role: 'img', 'aria-label': t('Codice QR del tavolo {code}', { code }) });
   QRCode.toCanvas(canvas, link, { width: 640, margin: 2, color: { dark: '#1b0f0a', light: '#f6e7c4' } })
     .then(() => canvas.removeAttribute('style'), () => canvas.remove());
-  qr = { link, canvas };
+  qrs[place] = { link, canvas };
   return canvas;
 }
 
@@ -245,7 +264,8 @@ export function inviteContent(app, code) {
   const failed = tunnel.status === 'failed';
   return root(
     qrCanvas(link, code),
-    h('p', {}, failed ? t('Il collegamento da internet non è riuscito: con questo codice entra solo chi è sulla tua stessa rete Wi‑Fi.')
+    h('p', {}, tunnel.again && tunnel.url ? t('Il collegamento era caduto. Inquadrate questo codice nuovo e scegliete il vostro nome: i posti sono ancora vostri.')
+      : failed ? t('Il collegamento da internet non è riuscito: con questo codice entra solo chi è sulla tua stessa rete Wi‑Fi.')
       : tunnel.url ? t('Inquadra il codice col telefono: funziona da qualsiasi rete. Il gioco deve restare aperto su questo computer.')
         : lanBase ? t('Inquadra il codice col telefono. Funziona per chi è sulla tua stessa rete Wi‑Fi.')
           : t('Inquadra il codice col telefono, oppure manda il link.')),
@@ -255,7 +275,7 @@ export function inviteContent(app, code) {
 }
 
 export function openInvite(app) {
-  openModal(t('Invita al tavolo {code}', { code: app.state.code }), inviteContent(app, app.state.code));
+  openModal(t('Invita al tavolo {code}', { code: app.state.code }), inviteContent(app, app.state.code), { onClose: () => { tunnel.again = false; } });
 }
 
 /* ---------- Un tavolo o più tavoli ---------- */

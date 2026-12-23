@@ -14,7 +14,9 @@ import {
 } from './roomCommands.js';
 
 const MAX_ROOMS = Number(process.env.MAX_ROOMS || 500);
-const RECONNECT_GRACE_MS = Number(process.env.RECONNECT_GRACE_MS || 60_000);
+const RECONNECT_GRACE_MS = Number(process.env.RECONNECT_GRACE_MS || 180_000);
+// Quando cade il collegamento di chi ospita serve il tempo di mostrare un codice nuovo e inquadrarlo
+const HOLD_MS = 300_000;
 // Limite di messaggi per connessione: [ricarica al secondo, scorta massima]
 const LIMITS = { chat: [1, 5], signal: [40, 200], look: [20, 40], default: [12, 40] };
 const MAX_DROPPED = 600;
@@ -149,6 +151,47 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
     return room;
   }
 
+  const nameOf = (room, playerId) => [...room.players, ...room.spectators].find((p) => p.id === playerId)?.name;
+
+  function startGrace(s, room) {
+    clearTimeout(s.timer);
+    s.timer = setTimeout(() => {
+      const name = nameOf(room, s.playerId);
+      vacate(s, name ? `${name} non è tornato al tavolo.` : null);
+    }, Math.max(RECONNECT_GRACE_MS, room.holdUntil - Date.now()));
+    s.timer.unref?.();
+  }
+
+  function vacate(s, notice) {
+    if (!s || seats.get(s.playerId) !== s) return;
+    clearTimeout(s.timer);
+    seats.delete(s.playerId);
+    tokens.delete(s.token);
+    s.socket?.leave(`p:${s.playerId}`);
+    s.socket?.leave(`r:${s.code}`);
+    s.release?.();
+    io.to(`r:${s.code}`).emit('rtc:peerLeft', { peerId: s.playerId });
+    const room = rooms.get(s.code);
+    if (!room) return;
+    if (room.removePlayer(s.playerId)) {
+      rooms.delete(s.code);
+      return;
+    }
+    if (notice) broadcastRoomEvent(room, 'system:notice', { text: notice });
+    broadcastRoomState(room);
+  }
+
+  /**
+   * Posti di chi ha perso la linea. Un codice QR nuovo è un sito nuovo per il telefono, che non ha più il
+   * gettone: si riprende il posto scegliendo chi si era. Mai ai tavoli aperti a sconosciuti.
+   */
+  const lostSeats = (room) => (!room || room.isPublic ? [] : [...room.players, ...room.spectators.filter((p) => !p.screen)]
+    .filter((p) => !p.isBot && p.connected === false && seats.get(p.id)?.socket === null)
+    .map((p) => ({ id: p.id, name: p.name, characterId: p.characterId || null })));
+
+  const findRoom = (payload) => (isPlainObject(payload) && typeof payload.roomCode === 'string'
+    ? rooms.get(payload.roomCode.trim().toUpperCase().slice(0, 8)) : undefined);
+
   const listPublicRooms = () => [...rooms.values()]
     .filter((r) => r.isPublic && everyone(r).some((p) => p.connected !== false))
     .slice(0, 40)
@@ -214,25 +257,6 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
       tokens.set(s.token, s.playerId);
       attach(s);
       return s;
-    };
-
-    const vacate = (s, notice) => {
-      if (!s || seats.get(s.playerId) !== s) return;
-      clearTimeout(s.timer);
-      seats.delete(s.playerId);
-      tokens.delete(s.token);
-      s.socket?.leave(`p:${s.playerId}`);
-      s.socket?.leave(`r:${s.code}`);
-      s.release?.();
-      io.to(`r:${s.code}`).emit('rtc:peerLeft', { peerId: s.playerId });
-      const room = rooms.get(s.code);
-      if (!room) return;
-      if (room.removePlayer(s.playerId)) {
-        rooms.delete(s.code);
-        return;
-      }
-      if (notice) broadcastRoomEvent(room, 'system:notice', { text: notice });
-      broadcastRoomState(room);
     };
 
     // Un socket può sedersi una volta sola: il suo id è già in uso se ha un posto in sospeso altrove.
@@ -306,6 +330,30 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
       const s = isPlainObject(payload) && typeof payload.token === 'string'
         ? seats.get(tokens.get(payload.token))
         : null;
+      return resume(s);
+    });
+
+    on('room:lostSeats', (payload) => ({ ok: true, seats: lostSeats(findRoom(payload)) }));
+
+    on('room:reclaim', (payload) => {
+      const room = findRoom(payload);
+      if (!lostSeats(room).some((p) => p.id === payload.playerId)) return { ok: false, error: 'Quel posto non è più libero.' };
+      const res = resume(seats.get(payload.playerId));
+      const name = nameOf(room, payload.playerId);
+      if (res.ok) broadcastRoomEvent(room, 'system:notice', { text: `${name} è tornato al tavolo.` }, { exceptId: payload.playerId });
+      return res;
+    });
+
+    on('room:hold', () => {
+      const room = myRoom();
+      if (!room || room.hostId !== seat.playerId) return { ok: false, error: 'Dati non validi.' };
+      room.holdSeats(HOLD_MS);
+      for (const s of seats.values()) if (s.code === room.code && !s.socket) startGrace(s, room);
+      broadcastRoomState(room);
+      return { ok: true };
+    });
+
+    function resume(s) {
       const room = s && rooms.get(s.code);
       if (!room) return { ok: false, error: 'Il tavolo non esiste più.' };
       if (seat && seat !== s) vacate(seat);
@@ -320,7 +368,7 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
       room.setConnected(s.playerId, true);
       broadcastRoomState(room);
       return { ok: true, code: s.code, token: s.token };
-    });
+    }
 
     on('room:kick', (payload) => {
       const room = myRoom();
@@ -393,9 +441,7 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
       room.setConnected(s.playerId, false);
       io.to(`r:${s.code}`).emit('rtc:peerLeft', { peerId: s.playerId });
       broadcastRoomState(room);
-      const name = [...room.players, ...room.spectators].find((p) => p.id === s.playerId)?.name;
-      s.timer = setTimeout(() => vacate(s, name ? `${name} non è tornato al tavolo.` : null), RECONNECT_GRACE_MS);
-      s.timer.unref?.();
+      startGrace(s, room);
     });
   });
 
@@ -407,6 +453,9 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
     seats.clear();
     tokens.clear();
   });
+
+  /** Persone collegate oltre a chi ospita: chiudendo il gioco resterebbero senza tavolo. */
+  const guests = () => [...rooms.values()].reduce((n, room) => n + Math.max(0, everyone(room).filter((p) => p.connected !== false).length - 1), 0);
 
   function start() {
     return new Promise((resolve, reject) => {
@@ -421,7 +470,7 @@ export function createGameServer(port = Number(process.env.PORT || 3000)) {
           console.log(`   LAN:     http://${ip}:${actualPort}`);
         }
         console.log('');
-        resolve({ server, io, port: actualPort, ips });
+        resolve({ server, io, port: actualPort, ips, guests });
       });
     });
   }

@@ -57,6 +57,8 @@ const ROULETTE_REVEAL_MS = 2100;
 const POISON_REVEAL_MS = 1900;
 const AWAY_TURN_MS = 6000;
 const FAST_FORWARD_SPEED = 5;
+const WINNER_ON_SCREEN_MS = 6500;
+const DRAMA = new Set([GAME_PHASES.REVEALING, GAME_PHASES.ROULETTE, GAME_PHASES.POISON]);
 
 /** Un errore in una transizione non deve fermare il server né gli altri tavoli. */
 const guarded = (fn) => {
@@ -149,6 +151,8 @@ class TableEngine {
     this.currentRoulette = null;
     this.currentPoison = null;
     for (const p of this.players) p.dying = p.rolling = false;
+    this.endedAt = Date.now();
+    if (this.room.tables.length > 1) this.schedule(() => this.room.leaveFinishedTable(this.tableIndex), WINNER_ON_SCREEN_MS);
     if (!announce) return;
     this.room.onStateChange();
     this.emitEvent('game:matchOver', {
@@ -172,7 +176,8 @@ class TableEngine {
     const p = this.players.find((x) => x.id === this.currentTurnId);
     if (!p || p.isBot || !p.alive) return;
     const away = p.connected === false;
-    const limit = away ? AWAY_TURN_MS : this.rules.turnSeconds * 1000;
+    // se è caduto il collegamento di tutti, si aspetta che rientrino invece di giocare al posto loro
+    const limit = away ? Math.max(AWAY_TURN_MS, this.room.holdUntil - Date.now()) : this.rules.turnSeconds * 1000;
     if (!limit) return;
     this.turnTotalMs = limit;
     this.turnEndsAt = Date.now() + limit;
@@ -593,6 +598,7 @@ class TableEngine {
 
   triggerDeckReveal(challengerId, autoReveal = false) {
     this.phase = GAME_PHASES.REVEALING;
+    this.room.cueScreens(this.tableIndex);
     this.clearTurnTimer();
     const accusedId = this.lastPlay.playerId;
     const playedCards = this.lastPlay.cards;
@@ -725,6 +731,7 @@ class TableEngine {
 
   triggerDiceReveal(challengerId, isSpotOn = false) {
     this.phase = GAME_PHASES.REVEALING;
+    this.room.cueScreens(this.tableIndex);
     this.clearTurnTimer();
     const bidderId = this.currentBid.playerId;
     const targetFace = this.currentBid.face;
@@ -912,6 +919,7 @@ export class GameRoom {
     this.rules = normalizeRules({ turnSeconds: 0, ...(options?.rules || {}) });
     this.isPublic = Boolean(options?.isPublic);
     this.speed = 1;
+    this.holdUntil = 0;
 
     this.players = [];
     this.spectators = []; // chi guarda: arrivati a partita iniziata, o esclusi dalla finale
@@ -924,8 +932,7 @@ export class GameRoom {
 
     // un computer che fa da schermo per tutti comanda la stanza ma non si siede mai
     if (options?.hostPlays === false) {
-      this.addSpectator(hostSocketId, hostName);
-      this.spectators[0].screen = true;
+      Object.assign(this.addSpectator(hostSocketId, hostName).player, { screen: true, autoTable: true, characterId: preferredChar });
     } else this.addPlayer(hostSocketId, hostName, preferredChar, false);
   }
 
@@ -1024,6 +1031,62 @@ export class GameRoom {
     const table = this.getTableForPlayer(id);
     if (table?.currentTurnId === id) table.armTurn();
     return true;
+  }
+
+  /** Il computer che ospita passa da giocatore a schermo per tutti, o viceversa, senza rifare la stanza. */
+  setHostPlays(requesterId, plays) {
+    if (requesterId !== this.hostId) return { ok: false, error: 'Solo chi ha aperto il tavolo può scegliere se giocare o guardare.' };
+    if (this.inMatch) return { ok: false, error: 'Puoi cambiare solo prima di iniziare.' };
+    const seated = this.players.find((p) => p.id === requesterId);
+    if (Boolean(seated) === Boolean(plays)) return { ok: true };
+    if (seated) {
+      const res = this.addSpectator(requesterId, seated.name);
+      if (!res.ok) return res;
+      Object.assign(res.player, { screen: true, autoTable: true, characterId: seated.characterId });
+      this.players = this.players.filter((p) => p !== seated);
+      this.syncLobbyTables(false);
+      return { ok: true };
+    }
+    const watching = this.spectators.find((s) => s.id === requesterId);
+    const res = this.addPlayer(requesterId, watching?.name, watching?.characterId);
+    if (res.ok) this.spectators = this.spectators.filter((s) => s !== watching);
+    return res.ok ? { ok: true } : res;
+  }
+
+  /** Il collegamento di tutti è caduto: per un po' nessun posto si perde e nessun turno si gioca da solo. */
+  holdSeats(ms) {
+    this.holdUntil = Date.now() + ms;
+    for (const table of this.tables) {
+      if (this.players.find((p) => p.id === table.currentTurnId)?.connected === false) table.armTurn();
+    }
+  }
+
+  /** Lo schermo per tutti va dove succede qualcosa, ma non lascia a metà la scena che sta mostrando. */
+  cueScreens(tableIndex) {
+    if (this.tables.length < 2) return;
+    for (const s of this.spectators) {
+      if (!s.screen || !s.autoTable) continue;
+      const seen = this.tables[this.getViewingTable(s.id)];
+      const busy = DRAMA.has(seen.phase) || (seen.phase === GAME_PHASES.MATCH_OVER && Date.now() - seen.endedAt < WINNER_ON_SCREEN_MS);
+      if (seen.tableIndex === tableIndex || !busy) this.spectateMap.set(s.id, tableIndex);
+    }
+  }
+
+  leaveFinishedTable(tableIndex) {
+    const next = this.tables.find((t) => t.phase !== GAME_PHASES.MATCH_OVER);
+    if (!next) return;
+    for (const s of this.spectators) {
+      if (s.screen && s.autoTable && this.getViewingTable(s.id) === tableIndex) this.spectateMap.set(s.id, next.tableIndex);
+    }
+    this.onStateChange();
+  }
+
+  setAutoTable(viewerId) {
+    const screen = this.spectators.find((s) => s.id === viewerId && s.screen);
+    if (!screen) return { ok: false, error: 'Giocatore non trovato.' };
+    screen.autoTable = true;
+    if (this.tables[this.getViewingTable(viewerId)]?.phase === GAME_PHASES.MATCH_OVER) this.leaveFinishedTable(this.getViewingTable(viewerId));
+    return { ok: true };
   }
 
   getViewingTable(viewerId) {
@@ -1408,7 +1471,9 @@ export class GameRoom {
       return { ok: false, error: 'Tavolo non valido.' };
     }
     const viewer = this.players.find((p) => p.id === viewerId);
-    if (!viewer && !this.spectators.some((p) => p.id === viewerId)) return { ok: false, error: 'Giocatore non trovato.' };
+    const watching = this.spectators.find((p) => p.id === viewerId);
+    if (!viewer && !watching) return { ok: false, error: 'Giocatore non trovato.' };
+    if (watching) watching.autoTable = false;
     if (ti === (viewer?.tableIndex ?? 0)) {
       this.spectateMap.delete(viewerId);
     } else {
@@ -1625,6 +1690,7 @@ export class GameRoom {
 
     this.clearTimers();
     this.spectateMap.clear();
+    for (const s of this.spectators) if (s.screen) s.autoTable = true;
     this.inMatch = true;
     this.ensureBotLookLoop();
 
@@ -1782,6 +1848,7 @@ export class GameRoom {
       isFinal: this.isFinal,
       isSpectator: !viewer,
       isScreen: this.spectators.some((s) => s.id === viewerId && s.screen),
+      autoTable: this.spectators.some((s) => s.id === viewerId && s.autoTable),
       spectators: this.spectators.filter((s) => !s.isBot).map((s) => ({ id: s.id, name: s.name, connected: s.connected !== false, silenced: Boolean(s.silenced), screen: Boolean(s.screen) })),
       canFastForward: this.canFastForward(),
       canStartFinal: this.canStartFinal(),
