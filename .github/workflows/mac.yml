@@ -8,9 +8,13 @@ on:
 permissions:
   contents: read
 
+env:
+  # La firma è solo locale, senza certificati: anche le pull request provano l'app come verrà pubblicata
+  CSC_FOR_PULL_REQUEST: "true"
+
 concurrency:
   group: mac-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Si lavora solo quando il numero di versione è nuovo

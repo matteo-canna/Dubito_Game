@@ -73,17 +73,30 @@ if (how === 'quit') {
   if (bundleVersion() !== before.version) throw new Error('App cambiata prima della chiusura.');
   await evaluate(`setTimeout(() => ${electron}.app.quit(), 100), true`);
   await until('chiusura', () => child.exitCode !== null);
-  spawn(exe, [`--inspect=${PORT}`], { stdio: 'inherit', detached: true }).unref();
+  spawn(exe, [], { stdio: 'inherit', detached: true }).unref();
 } else {
   const done = await inPage('dubitoDesktop.performAutoUpdate()');
   if (!done.restarting) throw new Error(`Non riavviata: ${JSON.stringify(done)}`);
 }
 
-const after = await until('avvio della versione nuova', async () => { const s = await state(); return s.pid !== before.pid && s.page && s; });
+// Il riavvio può perdere le opzioni del debugger: la versione nuova si riconosce da fuori,
+// dal processo, dalla sua finestra e da ciò che risponde il suo server.
+const sh = (cmd, ...args) => execFileSync(cmd, args).toString();
+async function running() {
+  const processes = sh('/bin/ps', '-axo', 'pid=,ppid=,args=').split('\n').map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean);
+  const main = processes.find(([, pid, , args]) => args.startsWith(exe) && Number(pid) !== before.pid);
+  if (!main || !processes.some(([, , parent, args]) => parent === main[1] && args.includes('--type=renderer'))) return null;
+  const port = /:(\d+)$/m.exec(sh('/usr/sbin/lsof', '-nP', '-a', '-p', main[1], '-iTCP:3000-65535', '-sTCP:LISTEN', '-Fn').replaceAll(`:${PORT}`, ''))?.[1];
+  if (!port) return null;
+  const site = await (await fetch(`http://localhost:${port}/version.json`)).json();
+  return { pid: Number(main[1]), version: site.version };
+}
+const after = await until('avvio della versione nuova', running);
 console.log('dopo', after, bundleVersion());
 if (after.version !== version || bundleVersion() !== version) throw new Error('La versione non è cambiata.');
 if (existsSync(`${bundle}.bak`)) throw new Error('È rimasta la copia della vecchia app.');
 execFileSync('/usr/bin/codesign', ['--verify', '--deep', bundle], { stdio: 'inherit' });
 process.kill(after.pid);
-console.log(`ok: ${before.version} → ${after.version} (${how}, ${after.arch})`);
+await until('chiusura della versione nuova', async () => !(await running()));
+console.log(`ok: ${before.version} → ${after.version} (${how}, ${before.arch})`);
 process.exit(0);
