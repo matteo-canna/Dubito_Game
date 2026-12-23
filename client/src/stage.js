@@ -66,7 +66,7 @@ export function buildStage(glowTexture) {
   const stool = add(new THREE.CylinderGeometry(0.19, 0.17, 0.09, 18), velvet, -0.05, 0.57, -0.60);
   add(new THREE.CylinderGeometry(0.035, 0.12, 0.36, 10), brass, stool.position.x, 0.35, stool.position.z);
 
-  return { root, regulars: [pianist] };
+  return { root, regulars: [pianist], glow, curtain };
 }
 
 export function buildBarRegulars() {
