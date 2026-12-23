@@ -67,6 +67,7 @@ export const EN = {
   'Gioca {cards}': 'Play {cards}',
   'Scegli le carte': 'Pick your cards',
   'Gli altri hanno finito le carte: devi dubitare.': 'Everyone else is out of cards: you must call liar.',
+  'Scegli da 1 a 3 carte da giocare.': 'Pick 1 to 3 cards to play.',
   'Scegli da 1 a 3 carte, oppure dubita di chi ha giocato prima.': 'Pick 1 to 3 cards, or call the previous player a liar.',
   '{name} sta pensando…': '{name} is thinking…',
   'Vince la squadra di {names}': 'The team of {names} wins',

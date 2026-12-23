@@ -362,6 +362,7 @@ export class PubScene {
     this.tmpCamUp = new THREE.Vector3(0, 1, 0);
     this.lobbyLookTarget = new THREE.Vector3(0, 0.98, 0);
     this.heroLookTarget = new THREE.Vector3(0, 1.0, -1.2);
+    this.heroLookPortrait = new THREE.Vector3(0, 1.22, -1.2);
 
     this.fpsFrames = 0;
     this.fpsLastSample = performance.now();
@@ -560,6 +561,8 @@ export class PubScene {
 
   /** Schermata iniziale: inquadratura più vicina al personaggio scelto. */
   setCloseup(on) {
+    // dal titolo si può passare dritti in partita: lo zoom non deve restare
+    if (this.closeup && !on) this.targetFov = this.baseFov;
     this.closeup = Boolean(on);
     this.faceFill.intensity = on ? 11 : 6;
     this.faceFill.position.z = on ? -0.35 : 0;
@@ -3303,7 +3306,7 @@ export class PubScene {
         const portrait = this.camera.aspect < 0.8;
         const orbitAngle = watching ? elapsed * 0.12 : Math.sin(elapsed * 0.16) * (this.closeup ? 0.2 : 0.32);
         const near = this.closeup && !portrait;
-        const dist = (watching ? 3.25 : portrait ? 4.1 : near ? 1.5 : 3.7) * far;
+        const dist = (watching ? 3.25 : portrait ? (this.closeup ? 3.1 : 4.1) : near ? 1.5 : 3.7) * far;
         const camY = watching ? 2.25 : near ? 1.5 : 1.85 * far;
         if (this.focusOverride && now < this.focusOverride.until) {
           this.camera.position.lerp(this.focusOverride.targetPos, Math.min(1, dt * 4.2));
@@ -3314,7 +3317,7 @@ export class PubScene {
           this.focusOverride = null;
           this.tmpTargetPos.set(Math.sin(orbitAngle) * dist, camY, Math.cos(orbitAngle) * dist);
           this.camera.position.lerp(this.tmpTargetPos, Math.min(1, dt * 4.5));
-          this.tmpLookMat.lookAt(this.camera.position, near ? this.heroLookTarget : this.lobbyLookTarget, this.tmpCamUp);
+          this.tmpLookMat.lookAt(this.camera.position, near ? this.heroLookTarget : this.closeup ? this.heroLookPortrait : this.lobbyLookTarget, this.tmpCamUp);
           this.tmpQuat.setFromRotationMatrix(this.tmpLookMat);
           this.camera.quaternion.slerp(this.tmpQuat, Math.min(1, dt * 5.5));
           this.targetFov = near ? 36 : this.baseFov;

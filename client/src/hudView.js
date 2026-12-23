@@ -299,7 +299,7 @@ export class Hud {
       scene.setCanSelectCards(mine && !must);
       this.renderHand(state, mine && !must);
       if (!hint && must) hint = t('Gli altri hanno finito le carte: devi dubitare.');
-      else if (!hint && mine) hint = n ? '' : t('Scegli da 1 a 3 carte, oppure dubita di chi ha giocato prima.');
+      else if (!hint && mine) hint = n ? '' : this.liarBtn.disabled ? t('Scegli da 1 a 3 carte da giocare.') : t('Scegli da 1 a 3 carte, oppure dubita di chi ha giocato prima.');
     }
     if (!hint && !mine && state.phase === GAME_PHASES.PLAYING && turn) hint = t('{name} sta pensando…', { name: turn.name });
     setText(this.hint, hint);
