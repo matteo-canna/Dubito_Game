@@ -48,7 +48,7 @@ Ogni evento passa da un unico punto che applica i limiti di frequenza, risponde 
 ## App per macOS e nuove versioni
 
 - [main.cjs](electron/main.cjs) apre la finestra e il server interno; [updater.cjs](electron/updater.cjs) cerca l'ultima release, la scarica, ne controlla l'impronta e la installa alla chiusura o quando si preme l'avviso.
-- Per pubblicare una versione cambia il numero in `package.json`, `package-lock.json`, `shared/constants.js` e `client/public/version.json`: un test fallisce se non coincidono. All'unione in `main`, [mac.yml](.github/workflows/mac.yml) crea l'app universale, la prova su un Mac Apple e uno Intel con [mac-update.mjs](test/mac/mac-update.mjs) e pubblica la release.
+- Per pubblicare una versione cambia il numero in `package.json`, `package-lock.json`, `shared/constants.js` e `client/public/version.json`: un test fallisce se non coincidono. All'unione in `main`, [mac.yml](.github/workflows/mac.yml) crea l'app universale, la prova su un Mac Apple e uno Intel con [mac-update.mjs](test/mac/mac-update.mjs) e pubblica la release. La prova su Intel è obbligatoria; quella su Apple può mancare solo se GitHub non ha Mac liberi ([ready.mjs](test/mac/ready.mjs)).
 
 ## Scena 3D
 

@@ -104,9 +104,25 @@ jobs:
       - run: node test/mac/mac-update.mjs apps/perform.app "Dubito-$VERSION-mac.zip" "$VERSION" perform
       - run: node test/mac/mac-update.mjs apps/quit.app "Dubito-$VERSION-mac.zip" "$VERSION" quit
 
+  # Intel deve riuscire. Apple non può fallire, ma può mancare: GitHub annulla il lavoro
+  # senza farlo partire quando non ha Mac liberi, e la versione resterebbe ferma.
+  ready:
+    needs: [build, update]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: gh api "$RUN/jobs?per_page=100" | node test/mac/ready.mjs
+
   publish:
-    needs: [version, build, update]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [version, ready]
+    if: always() && needs.ready.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
