@@ -3,14 +3,11 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SEAT_POSITIONS, getSeatPositions, getTableMetrics } from '../../shared/constants.js';
 import {
-  getCardBackTexture,
   getCardFaceTexture,
   getCardLinenNormalMap,
-  createFeltMaps,
   createWoodMaps,
   createBrickMaps,
   createLeatherMaps,
@@ -21,7 +18,6 @@ import {
   createNoirPosterTexture,
   createDartboardTexture,
   createMirrorTexture,
-  createRugMaps,
   createRugFringeTexture,
   createChalkboardTexture,
   createSoftGlowTexture,
@@ -43,6 +39,9 @@ import {
   cloneBlenderProp,
   preloadBlenderProps
 } from './characterBuilder.js';
+import { createDecoFelt, createDecoRug, createDecoWallpaper, createDrapeGeometry, getCardBackTexture, setCardBackStyle } from './decoTextures.js';
+import { buildBarRegulars, buildStage, createVelvet } from './stage.js';
+import { removeMeshTree, share } from './meshResources.js';
 
 const CARD_W = 0.142;
 const CARD_H = 0.204;
@@ -55,13 +54,29 @@ export const QUALITY_PRESETS = {
   turbo: { label: 'Turbo (Max FPS)', maxPixelRatio: 1.0, bloom: false, noirGrade: false, shadowSize: 512 }
 };
 
-// Single ultra-fast Noir Cinema Shader: Filmic S-Curve + Teal/Orange Grading + 35mm Grain + Tension Chromatic Aberration
+// Un solo sviluppo del colore per tutte le qualita': pellicola ACES, ombre petrolio, luci ambra.
+// Senza post-processing gira dentro i materiali (costo quasi nullo), con il post nell'ultimo passaggio.
+const GRADE_GLSL = `
+  vec3 noirGrade(vec3 color) {
+    color = ACESFilmicToneMapping(color);
+    float luma = dot(color, vec3(0.299, 0.587, 0.114));
+    color = mix(vec3(luma), color, 0.94);
+    color *= mix(vec3(0.86, 1.02, 1.12), vec3(1.05, 1.0, 0.92), smoothstep(0.0, 0.42, luma));
+    return mix(color, color * color * (3.0 - 2.0 * color), 0.16);
+  }
+`;
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+  'vec3 CustomToneMapping( vec3 color ) { return color; }',
+  `${GRADE_GLSL} vec3 CustomToneMapping( vec3 color ) { return noirGrade( color ); }`
+);
+
 const NoirGradeShader = {
   uniforms: {
     tDiffuse: { value: null },
+    toneMappingExposure: { value: 1.1 },
     uTime: { value: 0 },
-    uGrain: { value: 0.036 },
-    uChromatic: { value: 0.0 }
+    uGrain: { value: 0.03 },
+    uChromatic: { value: 0 }
   },
   vertexShader: `
     varying vec2 vUv;
@@ -76,6 +91,7 @@ const NoirGradeShader = {
     uniform float uGrain;
     uniform float uChromatic;
     varying vec2 vUv;
+    #include <tonemapping_pars_fragment>
 
     float rand(vec2 co) {
       return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
@@ -83,27 +99,14 @@ const NoirGradeShader = {
 
     void main() {
       vec2 dir = vUv - 0.5;
-      float dist = length(dir);
       vec2 shift = dir * uChromatic * 0.018;
-
-      float r = texture2D(tDiffuse, vUv + shift).r;
-      float g = texture2D(tDiffuse, vUv).g;
-      float b = texture2D(tDiffuse, vUv - shift).b;
-      vec3 col = vec3(r, g, b);
-
-      // Subtle Teal shadows & Warm Amber highlights (Film Noir split-tone)
-      float luma = dot(col, vec3(0.299, 0.587, 0.114));
-      vec3 shadowTint = vec3(0.92, 0.98, 1.08);
-      vec3 highlightTint = vec3(1.06, 0.99, 0.90);
-      col *= mix(shadowTint, highlightTint, smoothstep(0.12, 0.72, luma));
-
-      // Filmic S-curve contrast punch
-      col = mix(col, col * col * (3.0 - 2.0 * col), 0.18);
-
-      // Subtle 35mm film grain
-      float grain = (rand(vUv * vec2(800.0, 450.0) + fract(uTime * 17.3)) - 0.5) * uGrain;
-      col += grain * (0.65 + dist * 0.7);
-
+      vec3 col = vec3(
+        texture2D(tDiffuse, vUv + shift).r,
+        texture2D(tDiffuse, vUv).g,
+        texture2D(tDiffuse, vUv - shift).b
+      );
+      col = sRGBTransferOETF(vec4(noirGrade(col), 1.0)).rgb;
+      col += (rand(vUv * vec2(800.0, 450.0) + fract(uTime * 17.3)) - 0.5) * uGrain;
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
   `
@@ -152,10 +155,11 @@ function createCardMesh(cardType) {
       bevelEnabled: false,
       curveSegments: 3
     });
+    share(sharedCardBodyGeo);
     sharedCardBodyGeo.translate(0, 0, -CARD_THICK * 0.5);
   }
   if (!sharedCardFaceGeo) {
-    sharedCardFaceGeo = createRoundedCardFaceGeo(CARD_W * 0.996, CARD_H * 0.996, CARD_CORNER_R * 0.96);
+    sharedCardFaceGeo = share(createRoundedCardFaceGeo(CARD_W * 0.996, CARD_H * 0.996, CARD_CORNER_R * 0.96));
   }
   const linenNormal = getCardLinenNormalMap();
   if (!sharedCardEdgeMat) {
@@ -174,6 +178,9 @@ function createCardMesh(cardType) {
       metalness: 0.08
     });
   }
+
+  share(sharedCardEdgeMat);
+  share(sharedCardBackMat);
 
   const group = new THREE.Group();
   const body = new THREE.Mesh(sharedCardBodyGeo, sharedCardEdgeMat);
@@ -315,12 +322,12 @@ export class PubScene {
     this.renderer.shadowMap.needsUpdate = true;
     this.frameCounter = 0;
     this.pointerMoved = true;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.10;
+    this.renderer.toneMapping = THREE.CustomToneMapping;
+    this.renderer.toneMappingExposure = 1.22;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x070504);
-    this.scene.fog = new THREE.FogExp2(0x0a0705, 0.044);
+    this.scene.fog = new THREE.FogExp2(0x0b1112, 0.036);
     this.scene.environment = buildDarkPubEnvMap(this.renderer);
 
     this.baseFov = 58;
@@ -328,7 +335,7 @@ export class PubScene {
     this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.08, 42);
     this.camera.position.set(0, 2.2, 3.8);
 
-    // Post-processing: RenderPass -> UnrealBloomPass -> OutputPass (ToneMap + sRGB) -> NoirGradeShader (LDR!)
+    // Post-processing: scena -> bagliore -> sviluppo del colore con grana.
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
@@ -339,9 +346,8 @@ export class PubScene {
     );
     this.bloomPass.enabled = QUALITY_PRESETS[this.qualityKey].bloom;
     this.composer.addPass(this.bloomPass);
-    this.composer.addPass(new OutputPass());
     this.noirPass = new ShaderPass(NoirGradeShader);
-    this.noirPass.enabled = QUALITY_PRESETS[this.qualityKey].noirGrade;
+    this.noirPass.material.toneMapped = false;
     this.composer.addPass(this.noirPass);
 
     this.clock = new THREE.Clock();
@@ -355,6 +361,7 @@ export class PubScene {
     this.tmpLookMat = new THREE.Matrix4();
     this.tmpCamUp = new THREE.Vector3(0, 1, 0);
     this.lobbyLookTarget = new THREE.Vector3(0, 0.98, 0);
+    this.heroLookTarget = new THREE.Vector3(0, 1.0, -1.2);
 
     this.fpsFrames = 0;
     this.fpsLastSample = performance.now();
@@ -410,12 +417,8 @@ export class PubScene {
     this.myDiceMeshesGroup.position.set(0, 0.785, 0.92);
     this.myDiceGroup.add(this.myDiceMeshesGroup);
     this.myPoisonVials = [];
-    for (let v = 0; v < 2; v++) {
-      const vial = createPoisonVialMesh();
-      vial.position.set(0.24 + v * 0.095, 0.762, 0.64);
-      this.myDiceGroup.add(vial);
-      this.myPoisonVials.push(vial);
-    }
+    this.vialCount = 2;
+    this.buildMyVials();
     this.peekingDice = false;
     this.myDiceSignature = '';
 
@@ -456,20 +459,24 @@ export class PubScene {
     this.legacyPoolLamp = null;
     this.lampShadeSlot = new THREE.Group();
     this.contactShadowTex = createContactShadowTexture();
+    this.glowTexture = createSoftGlowTexture();
+    this.stage = null;
+    this.regulars = [];
+    this.feltStyle = 'verde';
+    this.viewShift = { x: 0, y: 0 };
+    this.targetShift = { x: 0, y: 0 };
 
     this.smokeSprites = [];
     this.ashtraySmokeSprites = [];
     this.candleFlames = [];
     this.dustPoints = null;
-    this.bgPatrons = [];
-    this.bartender = null;
     this.lampPivot = null;
     this.lampLight = null;
     this.wallRakeLeft = null;
     this.wallRakeRight = null;
     this.tensionLevel = 0;
     this.targetTension = 0;
-    this.warmLampColor = new THREE.Color(0xffbe64);
+    this.warmLampColor = new THREE.Color(0xffcf94);
     this.tensionLampColor = new THREE.Color(0xff6b3d);
     this.volumetricCone = null;
     this.ceilingFan = null;
@@ -488,26 +495,19 @@ export class PubScene {
       for (const entry of this.avatars.values()) {
         entry.avatar.refreshBlenderAssets();
       }
-      this.camera.remove(this.fpRevolver.group);
+      removeMeshTree(this.fpRevolver.group);
       this.fpRevolver = createRevolverMesh();
       this.fpRevolver.group.visible = false;
       this.camera.add(this.fpRevolver.group);
 
-      this.camera.remove(this.fpPoisonVial);
+      removeMeshTree(this.fpPoisonVial);
       this.fpPoisonVial = createPoisonVialMesh();
       this.fpPoisonVial.visible = false;
       this.camera.add(this.fpPoisonVial);
 
-      while (this.myCupPivot.children.length) this.myCupPivot.remove(this.myCupPivot.children[0]);
+      while (this.myCupPivot.children.length) removeMeshTree(this.myCupPivot.children[0]);
       this.myCupPivot.add(createDiceCupMesh());
-      for (const v of this.myPoisonVials) this.myDiceGroup.remove(v);
-      this.myPoisonVials = [];
-      for (let i = 0; i < 2; i++) {
-        const vial = createPoisonVialMesh();
-        vial.position.set(0.24 + i * 0.095, 0.762, 0.64);
-        this.myDiceGroup.add(vial);
-        this.myPoisonVials.push(vial);
-      }
+      this.buildMyVials();
 
       // Pre-compile WebGL shaders before opening curtain so frame 1 of the Title Screen is already 60 FPS!
       this.renderer.shadowMap.needsUpdate = true;
@@ -518,6 +518,61 @@ export class PubScene {
     });
 
     window.addEventListener('resize', () => this.onResize());
+  }
+
+  // Panno e dorso delle carte scelti da chi gioca.
+  setCosmetics({ felt, back }) {
+    if (back) setCardBackStyle(back);
+    if (!felt || felt === this.feltStyle) return;
+    this.feltStyle = felt;
+    const maps = createDecoFelt(felt);
+    const material = this.feltTop.material;
+    material.map.dispose();
+    material.normalMap.dispose();
+    material.map = maps.map;
+    material.normalMap = maps.normalMap;
+  }
+
+  // Con la grafica al minimo le comparse restano a casa.
+  applyExtras() {
+    for (const regular of this.regulars) regular.root.visible = this.qualityKey !== 'turbo';
+  }
+
+  // Sposta l'inquadratura quando un pannello copre parte dello schermo (frazioni di larghezza e altezza).
+  buildMyVials() {
+    for (const v of this.myPoisonVials) removeMeshTree(v);
+    this.myPoisonVials = Array.from({ length: this.vialCount }, (_, i) => {
+      const vial = createPoisonVialMesh();
+      vial.position.set(0.24 + i * 0.095, 0.762, 0.64);
+      this.myDiceGroup.add(vial);
+      return vial;
+    });
+  }
+
+  /** Quante fiale di veleno prevede la partita (regola della stanza). */
+  setVialCount(count) {
+    const n = Math.max(1, Math.min(4, Number(count) || 2));
+    if (n === this.vialCount) return;
+    this.vialCount = n;
+    this.buildMyVials();
+    for (const { avatar } of this.avatars.values()) avatar.setVialCount(n);
+  }
+
+  /** Schermata iniziale: inquadratura più vicina al personaggio scelto. */
+  setCloseup(on) {
+    this.closeup = Boolean(on);
+    this.faceFill.intensity = on ? 11 : 6;
+    this.faceFill.position.z = on ? -0.35 : 0;
+  }
+
+  /** Avanti veloce: niente cinematiche, restano solo gli esiti. */
+  setFastMode(on) {
+    this.fastMode = Boolean(on);
+    if (this.fastMode) this.focusOverride = null;
+  }
+
+  setViewShift(x = 0, y = 0) {
+    this.targetShift = { x, y };
   }
 
   setLookSensitivity(value) {
@@ -532,7 +587,6 @@ export class PubScene {
     this.highFpsStreak = 0;
     const preset = QUALITY_PRESETS[key];
     this.bloomPass.enabled = preset.bloom;
-    this.noirPass.enabled = preset.noirGrade;
     if (this.lampLight && preset.shadowSize && this.lampLight.shadow.mapSize.x !== preset.shadowSize) {
       this.lampLight.shadow.mapSize.set(preset.shadowSize, preset.shadowSize);
       if (this.lampLight.shadow.map) {
@@ -540,6 +594,7 @@ export class PubScene {
         this.lampLight.shadow.map = null;
       }
     }
+    this.applyExtras();
     this.applyEffectivePixelRatio();
   }
 
@@ -757,9 +812,7 @@ export class PubScene {
   }
 
   mountBlenderCageLamp() {
-    while (this.lampShadeSlot.children.length) {
-      this.lampShadeSlot.remove(this.lampShadeSlot.children[0]);
-    }
+    while (this.lampShadeSlot.children.length) removeMeshTree(this.lampShadeSlot.children[0]);
     const glbLamp = cloneBlenderProp('cage_lamp');
     if (glbLamp) {
       glbLamp.position.set(0, -1.92, 0);
@@ -775,9 +828,7 @@ export class PubScene {
   }
 
   populateTableProps() {
-    while (this.tablePropsGroup.children.length > 0) {
-      this.tablePropsGroup.remove(this.tablePropsGroup.children[0]);
-    }
+    while (this.tablePropsGroup.children.length) removeMeshTree(this.tablePropsGroup.children[0]);
     this.ashtraySmokeSprites = [];
 
     const metalPbr = getBrushedMetalPbrMaps();
@@ -970,9 +1021,7 @@ export class PubScene {
   }
 
   populateEnvironmentProps() {
-    while (this.envPropsGroup.children.length > 0) {
-      this.envPropsGroup.remove(this.envPropsGroup.children[0]);
-    }
+    while (this.envPropsGroup.children.length) removeMeshTree(this.envPropsGroup.children[0]);
     this.candleFlames = [];
 
     // 1. 6 Sculpted Blender Speakeasy Bar Stools along the back bar
@@ -1105,7 +1154,7 @@ export class PubScene {
     // 10. Turned Wooden Coat Rack with hanging Noir Fedora Hat in the left-rear corner
     const rack = cloneBlenderProp('coat_rack');
     if (rack) {
-      rack.position.set(-5.45, 0, 1.85);
+      rack.position.set(-3.95, 0, 5.85);
       rack.rotation.y = 0.9;
       this.envPropsGroup.add(rack);
     }
@@ -1169,8 +1218,8 @@ export class PubScene {
     // 16. Floor-Standing Wood & Iron Wine/Whiskey Rack filled with 16 horizontal bottles!
     const wine = cloneBlenderProp('wine_rack');
     if (wine) {
-      wine.position.set(-6.02, 0, -1.35);
-      wine.rotation.y = Math.PI / 2;
+      wine.position.set(5.98, 0, 1.75);
+      wine.rotation.y = -Math.PI / 2;
       this.envPropsGroup.add(wine);
     }
 
@@ -1183,7 +1232,7 @@ export class PubScene {
     }
 
     // 18. 3 Glowing Brass Speakeasy Floor Lamps with fringed shades creating warm pools along the walls!
-    for (const [lx, lz] of [[-5.55, -2.05], [5.55, -4.45], [-5.55, 4.75]]) {
+    for (const [lx, lz] of [[-5.6, -4.35], [5.55, -4.45], [-5.55, 4.75]]) {
       const flamp = cloneBlenderProp('floor_lamp_noir');
       if (flamp) {
         flamp.position.set(lx, 0, lz);
@@ -1197,7 +1246,7 @@ export class PubScene {
       glbTable.traverse((c) => {
         if (c.isMesh && c.name === 'FeltSurface') c.visible = false;
       });
-      while (this.pokerTableSlot.children.length) this.pokerTableSlot.remove(this.pokerTableSlot.children[0]);
+      while (this.pokerTableSlot.children.length) removeMeshTree(this.pokerTableSlot.children[0]);
       this.pokerTableSlot.add(glbTable);
     }
 
@@ -1212,7 +1261,7 @@ export class PubScene {
     // 21. Sculpted Blender Vintage Brass & Walnut Ceiling Fan (replaces box blades!)
     const glbFan = cloneBlenderProp('ceiling_fan_noir');
     if (glbFan && this.ceilingFan) {
-      while (this.ceilingFan.children.length) this.ceilingFan.remove(this.ceilingFan.children[0]);
+      while (this.ceilingFan.children.length) removeMeshTree(this.ceilingFan.children[0]);
       this.ceilingFan.position.set(0, 5.20, -3.5);
       this.ceilingFan.add(glbFan);
     }
@@ -1256,6 +1305,15 @@ export class PubScene {
       this.envPropsGroup.add(stag2);
     }
 
+    if (this.stage) removeMeshTree(this.stage.root);
+    this.stage = buildStage(this.glowTexture);
+    this.scene.add(this.stage.root);
+    for (const regular of this.regulars) removeMeshTree(regular.root);
+    const barRegulars = buildBarRegulars();
+    for (const regular of barRegulars) this.scene.add(regular.root);
+    this.regulars = [...this.stage.regulars, ...barRegulars];
+    this.applyExtras();
+
     // Batch all static repeated Blender environment props by shared material (slashes ~120+ draw calls for 45–60 FPS!)
     const animatedSkip = new Set();
     for (const cf of this.candleFlames) animatedSkip.add(cf.mesh);
@@ -1265,16 +1323,16 @@ export class PubScene {
 
   buildPubEnvironment() {
     const woodMaps = createWoodMaps(6);
-    const feltMaps = createFeltMaps();
+    const feltMaps = createDecoFelt(this.feltStyle);
     const brickMaps = createBrickMaps(4, 2);
-    const rugMaps = createRugMaps();
+    const rugMaps = createDecoRug();
     const ceilingMaps = createCeilingMaps(5);
     const richWoodPbr = getRichWoodPbrMaps();
     const metalPbr = getBrushedMetalPbrMaps();
     const rainyWinTex = createRainyWindowTexture();
 
     // 1. DRAMATIC CHIAROSCURO SPEAKEASY LIGHTING (1 shadow caster + 3 warm raking bounce lights so 1024px brick & hardwood normal maps pop!)
-    const hemi = new THREE.HemisphereLight(0x526480, 0x26160e, 0.58);
+    const hemi = new THREE.HemisphereLight(0x6f93a8, 0x2c1a12, 0.92);
     this.scene.add(hemi);
 
     // Swaying Industrial Wire-Cage Pendant Lamp
@@ -1312,8 +1370,8 @@ export class PubScene {
     this.lampPivot.add(lampTarget);
     this.lampLight.target = lampTarget;
 
-    const faceFill = new THREE.PointLight(0xffb454, 2.5, 7.6, 1.65);
-    faceFill.position.set(0, -2.58, 0);
+    const faceFill = this.faceFill = new THREE.PointLight(0xffc88c, 6, 5.5, 1.5);
+    faceFill.position.set(0, -3.35, 0);
     this.lampPivot.add(faceFill);
 
     this.volumetricCone = createVolumetricCone();
@@ -1327,7 +1385,7 @@ export class PubScene {
 
     // Raking warm amber sconce/floor-lamp fill lights on BOTH sides so 1024px brick walls, slot machine, dartboard & hardwood planks shine in 3D relief!
     const wallRakeLeft = new THREE.PointLight(0xffa44c, 7.2, 12.5, 1.5);
-    wallRakeLeft.position.set(-4.15, 2.35, -1.15);
+    wallRakeLeft.position.set(-3.9, 2.9, 0.1);
     this.scene.add(wallRakeLeft);
     this.wallRakeLeft = wallRakeLeft;
 
@@ -1369,14 +1427,13 @@ export class PubScene {
     const rugMat = new THREE.MeshStandardMaterial({
       map: rugMaps.map,
       normalMap: rugMaps.normalMap,
-      normalScale: new THREE.Vector2(1.35, 1.35),
-      roughnessMap: rugMaps.roughnessMap,
-      roughness: 0.92,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      roughness: 0.95,
       metalness: 0.02,
       envMapIntensity: 0.72
     });
-    const rugW = 5.15;
-    const rugD = 4.95;
+    const rugW = 5.6;
+    const rugD = 5.6;
     // Tight realistic shadow rim right under the Persian rug's thickness (grounds the woven edge cleanly onto oak planks!)
     const rugDropShadow = new THREE.Mesh(
       new THREE.PlaneGeometry(rugW + 0.09, rugD + 0.09),
@@ -1524,6 +1581,12 @@ export class PubScene {
       metalness: 0.03,
       envMapIntensity: 0.85
     });
+    const wallpaperMat = new THREE.MeshStandardMaterial({
+      map: createDecoWallpaper(),
+      roughness: 0.62,
+      metalness: 0.12,
+      envMapIntensity: 0.9
+    });
     const trimMat = new THREE.MeshStandardMaterial({
       color: 0x351c0f,
       map: richWoodPbr.map,
@@ -1545,7 +1608,7 @@ export class PubScene {
       wg.position.set(w.pos[0], 0, w.pos[2]);
       wg.rotation.y = w.rot;
 
-      const wall = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 5.5), brickWallMat);
+      const wall = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 5.5), w.rot === 0 ? brickWallMat : wallpaperMat);
       wall.position.y = 2.65;
       wall.receiveShadow = true;
       wg.add(wall);
@@ -1607,8 +1670,8 @@ export class PubScene {
     }
 
     // 3. TALL PUB WINDOWS WITH RAINY MIDNIGHT ALLEY BOKEH, WARM WOOD VENETIAN BLINDS & PLEATED VELVET DRAPES!
-    const winGlassMat = new THREE.MeshBasicMaterial({ map: rainyWinTex });
-    const drapeMat = new THREE.MeshStandardMaterial({ color: 0x3b0f14, roughness: 0.90, metalness: 0.02 });
+    const winGlassMat = new THREE.MeshBasicMaterial({ map: rainyWinTex, color: new THREE.Color(1.3, 1.45, 1.6) });
+    const drapeMat = createVelvet(0x6d1420);
     const shaftMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
@@ -1617,7 +1680,8 @@ export class PubScene {
       depthWrite: false,
       side: THREE.DoubleSide
     });
-    for (const side of [-1, 1]) {
+    // Solo a destra: a sinistra c'e' il palco.
+    for (const side of [1]) {
       const winGroup = new THREE.Group();
       winGroup.position.set(side * 6.32, 3.05, 0.0);
       winGroup.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
@@ -1651,9 +1715,8 @@ export class PubScene {
         const finial = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), brassDecorMat);
         finial.position.set(ds * 1.28, 1.18, 0.13);
         winGroup.add(finial);
-        const drape = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, 2.48, 12), drapeMat);
-        drape.scale.set(1.0, 1.0, 0.55);
-        drape.position.set(ds * 0.99, -0.04, 0.13);
+        const drape = new THREE.Mesh(createDrapeGeometry(0.62, 2.9, 5, 0.05, 0.42), drapeMat);
+        drape.position.set(ds * 1.0, -0.26, 0.16);
         winGroup.add(drape);
       }
 
@@ -1934,7 +1997,7 @@ export class PubScene {
     this.scene.add(capInst);
 
     // Soft additive warm atmospheric glow sprites around focal wall sconces, neon & bistro table candles (0 extra GPU lights!)
-    const glowTex = createSoftGlowTexture();
+    const glowTex = this.glowTexture;
     const glowSpots = [
       { pos: [-6.12, 3.44, -2.75], scale: 1.55, color: 0xffb357, opacity: 0.34 },
       { pos: [6.12, 3.44, -2.75], scale: 1.55, color: 0xffb357, opacity: 0.34 },
@@ -2069,12 +2132,12 @@ export class PubScene {
         map: feltMaps.map,
         normalMap: feltMaps.normalMap,
         normalScale: new THREE.Vector2(0.55, 0.55),
-        roughnessMap: feltMaps.roughnessMap,
         roughness: 0.92,
         metalness: 0.02
       })
     );
     feltTop.position.y = 0.742;
+    feltTop.rotation.y = Math.PI / 2;
     feltTop.receiveShadow = true;
     this.feltTop = feltTop;
     this.scene.add(feltTop);
@@ -2129,7 +2192,7 @@ export class PubScene {
       const sMat = new THREE.SpriteMaterial({
         map: smokeTex,
         transparent: true,
-        opacity: 0.08 + Math.random() * 0.07,
+        opacity: 0.045 + Math.random() * 0.04,
         depthWrite: false,
         color: 0xe8d5bf
       });
@@ -2355,6 +2418,7 @@ export class PubScene {
     this.mySeatIndex = mySeatIndex;
     const seat = this.getSeatPos(mySeatIndex);
     this.camBaseYaw = Math.atan2(seat.x, seat.z);
+    this.feltTop.rotation.y = this.camBaseYaw + Math.PI / 2;
 
     if (
       (myCharacterId && myCharacterId !== this.myCharacterId) ||
@@ -2363,7 +2427,7 @@ export class PubScene {
       this.myCharacterId = myCharacterId || this.myCharacterId;
       this.myVariantIndex = Number(myVariantIndex) || 0;
       if (this.fpHandsMesh) {
-        this.handGroup.remove(this.fpHandsMesh);
+        removeMeshTree(this.fpHandsMesh);
         this.fpHandsMesh = null;
       }
     }
@@ -2411,7 +2475,7 @@ export class PubScene {
 
     for (const [id, entry] of this.avatars.entries()) {
       if (!activeIds.has(id)) {
-        this.scene.remove(entry.avatar.root);
+        removeMeshTree(entry.avatar.root);
         this.avatars.delete(id);
       }
     }
@@ -2425,11 +2489,12 @@ export class PubScene {
       let entry = this.avatars.get(p.id);
 
       if (!entry || entry.avatar.characterId !== p.characterId || entry.avatar.variantIndex !== variantIdx) {
-        if (entry) this.scene.remove(entry.avatar.root);
+        if (entry) removeMeshTree(entry.avatar.root);
         const avatar = new CharacterAvatar(p.characterId, p.name, variantIdx);
         avatar.root.position.set(seat.x, 0, seat.z);
         avatar.root.rotation.y = seat.yaw;
         avatar.root.scale.setScalar(avScale);
+        avatar.setVialCount(this.vialCount);
         this.scene.add(avatar.root);
         entry = { avatar, seatIndex: p.seatIndex, player: p };
         this.avatars.set(p.id, entry);
@@ -2473,9 +2538,7 @@ export class PubScene {
     if (sig === this.myDiceSignature) return;
     this.myDiceSignature = sig;
 
-    while (this.myDiceMeshesGroup.children.length) {
-      this.myDiceMeshesGroup.remove(this.myDiceMeshesGroup.children[0]);
-    }
+    while (this.myDiceMeshesGroup.children.length) removeMeshTree(this.myDiceMeshesGroup.children[0]);
     const offsets = [
       [-0.068, -0.032],
       [0.0, -0.042],
@@ -2526,6 +2589,10 @@ export class PubScene {
   }
 
   animatePoison(targetId, seatIndex, fatal, onDrink) {
+    if (this.fastMode) {
+      onDrink?.(fatal);
+      return;
+    }
     const entry = this.avatars.get(targetId);
     const seat = this.getSeatPos(seatIndex);
     this.targetFov = 48;
@@ -2586,7 +2653,7 @@ export class PubScene {
   }
 
   clearHand() {
-    for (const item of this.handMeshes) this.handGroup.remove(item.mesh);
+    for (const item of this.handMeshes) removeMeshTree(item.mesh);
     this.handMeshes = [];
     this.handSignature = '';
     this.prevHandIds.clear();
@@ -2605,7 +2672,7 @@ export class PubScene {
     for (const item of this.handMeshes) {
       prevPosMap.set(item.card.id, item.mesh.position.clone());
       prevRotMap.set(item.card.id, item.mesh.rotation.clone());
-      this.handGroup.remove(item.mesh);
+      removeMeshTree(item.mesh);
     }
     const prevCount = this.handMeshes.length;
     const isFreshDeal =
@@ -2630,7 +2697,8 @@ export class PubScene {
 
     const count = list.length;
     // Golden ergonomic card fan: 100% ABOVE the slim bottom brass dock AND 100% BELOW the center played pile!
-    const spread = Math.min(0.144, 0.68 / Math.max(count, 1));
+    const fit = Math.min(1, (window.innerWidth / window.innerHeight) * 1.05);
+    const spread = Math.min(0.144, 0.68 / Math.max(count, 1)) * fit;
     const seatRadius = Math.hypot(seat.x, seat.z);
 
     list.forEach((card, i) => {
@@ -2681,9 +2749,7 @@ export class PubScene {
   }
 
   clearPile() {
-    while (this.pileGroup.children.length > 0) {
-      this.pileGroup.remove(this.pileGroup.children[0]);
-    }
+    while (this.pileGroup.children.length) removeMeshTree(this.pileGroup.children[0]);
     this.flyingCards = [];
     this.revealCards = [];
   }
@@ -2798,6 +2864,10 @@ export class PubScene {
   }
 
   animateRoulette(targetId, seatIndex, fired, onTriggerPull) {
+    if (this.fastMode) {
+      onTriggerPull?.(fired);
+      return;
+    }
     const entry = this.avatars.get(targetId);
     const seat = this.getSeatPos(seatIndex);
     this.targetFov = 48;
@@ -2891,7 +2961,7 @@ export class PubScene {
   animate(onFrame) {
     const loop = () => {
       requestAnimationFrame(loop);
-      const dt = Math.min(this.clock.getDelta(), 0.05);
+      const dt = Math.min(this.clock.getDelta(), 0.15);
       const elapsed = this.clock.elapsedTime;
       const now = performance.now();
 
@@ -2937,7 +3007,7 @@ export class PubScene {
       if (this.lampLight) {
         this.tensionLevel = THREE.MathUtils.lerp(this.tensionLevel, this.targetTension, Math.min(1, dt * 3.2));
         const flicker = Math.sin(elapsed * 7.3) * 0.65 + Math.sin(elapsed * 19.1) * 0.3;
-        this.lampLight.intensity = THREE.MathUtils.lerp(35.5, 43.0, this.tensionLevel) + flicker;
+        this.lampLight.intensity = THREE.MathUtils.lerp(34, 43.0, this.tensionLevel) + flicker;
         this.lampLight.color.lerpColors(this.warmLampColor, this.tensionLampColor, this.tensionLevel);
         const baseAngle = this.tableSeatCount > 4 ? 0.96 : 0.78;
         this.lampLight.angle = THREE.MathUtils.lerp(baseAngle, Math.max(0.56, baseAngle - 0.20), this.tensionLevel);
@@ -2979,6 +3049,8 @@ export class PubScene {
         entry.avatar.update(dt, elapsed);
       }
 
+      for (const regular of this.regulars) regular.update(dt, elapsed);
+
       for (const cf of this.candleFlames) {
         const flick = 0.9 + Math.sin(elapsed * 9.5 + cf.phase) * 0.14 + Math.cos(elapsed * 16.2 + cf.phase) * 0.08;
         cf.mesh.scale.set(0.8 * flick, 1.45 * flick, 0.8 * flick);
@@ -3005,9 +3077,11 @@ export class PubScene {
 
       // Smoothly lift & slide aside player's own 3D leather dice cup when peeking so all 5 ivory dice shine clearly!
       if (this.myDiceGroup.visible) {
-        const targetY = this.peekingDice ? 1.04 : 0.762;
-        const targetX = this.peekingDice ? -0.18 : 0.0;
-        const targetRot = this.peekingDice ? -0.32 : 0;
+        // Scoperti: il bicchiere si alza e si posa di fianco, senza coprire il tavolo.
+        const targetX = this.peekingDice ? -0.4 : 0.0;
+        const travel = Math.abs(this.myCupPivot.position.x - targetX) / 0.4;
+        const targetY = 0.762 + Math.sin(Math.min(1, travel) * Math.PI) * 0.22;
+        const targetRot = 0;
         this.myCupPivot.position.y = THREE.MathUtils.lerp(this.myCupPivot.position.y, targetY, Math.min(1, dt * 10));
         this.myCupPivot.position.x = THREE.MathUtils.lerp(this.myCupPivot.position.x, targetX, Math.min(1, dt * 10));
         this.myCupPivot.rotation.z = THREE.MathUtils.lerp(this.myCupPivot.rotation.z, targetRot, Math.min(1, dt * 10));
@@ -3223,9 +3297,14 @@ export class PubScene {
 
       // Camera & subtle first-person chest breathing
       if (this.mode === 'LOBBY' || this.mode === 'SPECTATE') {
-        const orbitAngle = elapsed * (this.mode === 'SPECTATE' ? 0.22 : 0.15);
-        const dist = (this.mode === 'SPECTATE' ? 3.25 : 3.6) * (this.tableMetrics?.cameraDistFactor || 1.0);
-        const camY = this.mode === 'SPECTATE' ? 2.25 : 2.05 * (this.tableMetrics?.cameraDistFactor || 1.0);
+        // In lobby la camera ondeggia davanti al bancone; da spettatore gira piano intorno al tavolo.
+        const watching = this.mode === 'SPECTATE';
+        const far = this.tableMetrics?.cameraDistFactor || 1.0;
+        const portrait = this.camera.aspect < 0.8;
+        const orbitAngle = watching ? elapsed * 0.12 : Math.sin(elapsed * 0.16) * (this.closeup ? 0.2 : 0.32);
+        const near = this.closeup && !portrait;
+        const dist = (watching ? 3.25 : portrait ? 4.1 : near ? 1.5 : 3.7) * far;
+        const camY = watching ? 2.25 : near ? 1.5 : 1.85 * far;
         if (this.focusOverride && now < this.focusOverride.until) {
           this.camera.position.lerp(this.focusOverride.targetPos, Math.min(1, dt * 4.2));
           this.tmpLookMat.lookAt(this.camera.position, this.focusOverride.lookAt, this.tmpCamUp);
@@ -3235,10 +3314,10 @@ export class PubScene {
           this.focusOverride = null;
           this.tmpTargetPos.set(Math.sin(orbitAngle) * dist, camY, Math.cos(orbitAngle) * dist);
           this.camera.position.lerp(this.tmpTargetPos, Math.min(1, dt * 4.5));
-          this.tmpLookMat.lookAt(this.camera.position, this.lobbyLookTarget, this.tmpCamUp);
+          this.tmpLookMat.lookAt(this.camera.position, near ? this.heroLookTarget : this.lobbyLookTarget, this.tmpCamUp);
           this.tmpQuat.setFromRotationMatrix(this.tmpLookMat);
           this.camera.quaternion.slerp(this.tmpQuat, Math.min(1, dt * 5.5));
-          this.targetFov = this.baseFov;
+          this.targetFov = near ? 36 : this.baseFov;
         }
       } else {
         if (this.focusOverride && now < this.focusOverride.until) {
@@ -3286,6 +3365,14 @@ export class PubScene {
         }
       }
 
+      const shift = this.viewShift;
+      if (Math.abs(shift.x - this.targetShift.x) + Math.abs(shift.y - this.targetShift.y) > 0.0005) {
+        const k = Math.min(1, dt * 4);
+        shift.x += (this.targetShift.x - shift.x) * k;
+        shift.y += (this.targetShift.y - shift.y) * k;
+        this.applyViewShift();
+      }
+
       if (Math.abs(this.camera.fov - this.targetFov) > 0.05) {
         this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, this.targetFov, Math.min(1, dt * 4.5));
         this.camera.updateProjectionMatrix();
@@ -3321,9 +3408,15 @@ export class PubScene {
     loop();
   }
 
+  applyViewShift() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.camera.setViewOffset(w, h, -this.viewShift.x * w, -this.viewShift.y * h, w, h);
+  }
+
   onResize() {
     this.camera.aspect = window.innerWidth / window.innerHeight;
-    this.camera.updateProjectionMatrix();
+    this.applyViewShift();
     this.applyEffectivePixelRatio();
   }
 }

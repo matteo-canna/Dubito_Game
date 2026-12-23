@@ -1,0 +1,138 @@
+import { BOT_LEVELS, CHARACTERS, GAME_MODES, RULE_LIMITS, TABLE_LAYOUTS } from '../../shared/constants.js';
+import { h, icon, portrait, choice, toggle, field } from './dom.js';
+import { t, tServer } from './i18n.js';
+import { openProfile, openRules, openSettings } from './panels.js';
+
+export const modeName = (mode) => (mode === GAME_MODES.DICE ? t('Dadi e veleno') : t('Carte e revolver'));
+
+export function characterPicker(selected, onPick, taken = {}) {
+  return h('div', { class: 'cast', role: 'radiogroup', 'aria-label': t('Personaggio') }, CHARACTERS.map((c) => h('button', {
+    type: 'button', role: 'radio', class: 'cast-card', 'aria-checked': String(c.id === selected),
+    disabled: Boolean(taken[c.id]), title: taken[c.id] ? t('Già scelto da {name}', { name: taken[c.id] }) : t(c.species),
+    onClick: () => c.id !== selected && onPick(c.id)
+  }, portrait(c.id), h('span', { class: 'cast-name' }, c.name))));
+}
+
+const mark = () => h('span', { class: 'fan', 'aria-hidden': 'true' });
+
+/** Regole su misura, usate sia per la partita coi bot sia in lobby. */
+export function ruleControls(rules, mode, onChange, { solo = false } = {}) {
+  const stepper = (key, label, format = String) => {
+    const { min, max } = RULE_LIMITS[key];
+    const step = key === 'turnSeconds' ? 15 : 1;
+    const v = rules[key];
+    const go = (d) => onChange({ [key]: Math.max(min, Math.min(max, v + d)) });
+    return field(label, h('div', { class: 'stepper' },
+      h('button', { type: 'button', disabled: v <= min, 'aria-label': t('Diminuisci: {label}', { label }), onClick: () => go(-step) }, icon('remove')),
+      h('output', {}, format(v)),
+      h('button', { type: 'button', disabled: v >= max, 'aria-label': t('Aumenta: {label}', { label }), onClick: () => go(step) }, icon('add'))));
+  };
+  const dice = mode === GAME_MODES.DICE;
+  return [
+    field(solo ? t('Avversari') : t('Bravura dei bot'),
+      choice(t('Bravura dei bot'), Object.values(BOT_LEVELS).map((l) => ({ value: l.id, label: t(l.label), hint: t(l.hint) })), rules.botLevel, (v) => onChange({ botLevel: v })),
+      t(BOT_LEVELS[rules.botLevel].hint)),
+    stepper('turnSeconds', t('Tempo per giocare'), (v) => (v ? t('{n} secondi', { n: v }) : t('Senza limiti'))),
+    dice ? stepper('vials', t('Fiale prima di morire')) : stepper('chambers', t('Colpi nel tamburo')),
+    !dice && stepper('jokers', t('Jolly nel mazzo')),
+    toggle(t('Due squadre'), rules.teams, (v) => onChange({ teams: v }), { hint: t('Vince la squadra con almeno un superstite. Serve un numero pari di giocatori, almeno 4.') })
+  ];
+}
+
+export function renderTitle(app) {
+  const { prefs, titlePage } = app;
+  const pages = { home, solo, friends };
+  return h('main', { class: 'sheet title-sheet', dataset: { page: titlePage } }, pages[titlePage](app, prefs));
+}
+
+function heading(app, title) {
+  return h('header', { class: 'sheet-head' },
+    h('button', { type: 'button', class: 'back', onClick: () => app.goTitle('home') }, icon('back'), t('Indietro')),
+    h('h1', {}, title));
+}
+
+function home(app, prefs) {
+  const chosen = CHARACTERS.find((c) => c.id === prefs.character);
+  const name = h('input', {
+    id: 'player-name', type: 'text', maxlength: '18', autocomplete: 'nickname', placeholder: t('Come ti chiamano al tavolo?'),
+    onInput: () => app.savePrefs({ name: name.value.trim() })
+  });
+  name.value = prefs.name;
+  return [
+    h('div', { class: 'logo' }, mark(), h('h1', {}, 'Dubito!'), h('p', {}, t('Bluffa, smaschera, resta in piedi.'))),
+    app.update && h('button', { type: 'button', class: 'notice', onClick: () => app.applyUpdate() }, app.update.text),
+    h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'player-name' }, t('Il tuo nome')), name),
+    h('div', { class: 'field' }, h('span', { class: 'field-label' }, t('Il tuo personaggio')),
+      characterPicker(prefs.character, (id) => { app.savePrefs({ character: id }); app.sound.playCardSelect(); app.render(); }),
+      h('p', { class: 'bio' }, h('strong', {}, `${chosen.name}, ${t(chosen.species).toLowerCase()}. `), t(chosen.bio))),
+    h('nav', { class: 'menu' },
+      app.invite && h('button', { type: 'button', class: 'btn btn-red btn-big', onClick: () => app.join(app.invite) }, t('Entra al tavolo {code}', { code: app.invite })),
+      h('button', { type: 'button', class: `btn btn-big ${app.invite ? '' : 'btn-red'}`, onClick: () => app.goTitle('solo') }, t('Gioca contro i bot')),
+      h('button', { type: 'button', class: 'btn btn-big', onClick: () => app.goTitle('friends') }, t('Gioca con gli amici'))),
+    h('nav', { class: 'menu-small' },
+      h('button', { type: 'button', class: 'link', onClick: () => app.startTutorial() }, icon('book'), app.profile.tutorialDone ? t('Partita guidata') : t('Impara giocando')),
+      h('button', { type: 'button', class: 'link', onClick: () => openRules(app) }, icon('eye'), t('Regole')),
+      h('button', { type: 'button', class: 'link', onClick: () => openProfile(app) }, icon('person'), t('Profilo')),
+      h('button', { type: 'button', class: 'link', onClick: () => openSettings(app) }, icon('gear'), t('Impostazioni')))
+  ];
+}
+
+export function modeCards(value, onPick) {
+  return choice(t('Gioco'), [
+    { value: GAME_MODES.DECK, node: [h('span', { class: 'mode-art mode-deck', 'aria-hidden': 'true' }), h('strong', {}, t('Carte e revolver')), h('small', {}, t('Posa carte coperte e menti bene.'))] },
+    { value: GAME_MODES.DICE, node: [h('span', { class: 'mode-art mode-dice', 'aria-hidden': 'true' }), h('strong', {}, t('Dadi e veleno')), h('small', {}, t('Punta sui dadi di tutto il tavolo.'))] }
+  ], value, onPick, { className: 'mode-cards' });
+}
+
+function solo(app, prefs) {
+  const set = (patch) => { app.savePrefs(patch); app.sound.playCardSelect(); app.render(); };
+  const parallel = prefs.seats > 4 && prefs.layout === TABLE_LAYOUTS.MULTI;
+  return [
+    heading(app, t('Contro i bot')),
+    modeCards(prefs.mode, (mode) => set({ mode })),
+    field(t('Posti al tavolo'), choice(t('Posti al tavolo'), [2, 3, 4, 6, 8, 10, 12].map((n) => ({ value: n, label: String(n) })), prefs.seats, (seats) => set({ seats }), { className: 'choice-tight' }),
+      parallel ? t('Tavoli da 4 in contemporanea: i vincitori vanno in finale.') : ''),
+    prefs.seats > 4 && toggle(t('Torneo a più tavoli'), parallel, (v) => set({ layout: v ? TABLE_LAYOUTS.MULTI : TABLE_LAYOUTS.SINGLE })),
+    h('details', { class: 'more', open: app.rulesOpen, onToggle: (e) => { app.rulesOpen = e.target.open; } },
+      h('summary', {}, t('Regole su misura')),
+      prefs.mode === GAME_MODES.DECK && toggle(t('Carta del Diavolo'), prefs.devil, (devil) => set({ devil }), { hint: t('Una trappola nel mazzo: chi la scopre fa sparare tutti gli altri.') }),
+      ruleControls(prefs.rules, prefs.mode, (patch) => set({ rules: { ...prefs.rules, ...patch } }), { solo: true })),
+    h('div', { class: 'sheet-foot' }, h('button', { type: 'button', class: 'btn btn-red btn-big', onClick: () => app.playSolo() }, t('Siediti al tavolo')))
+  ];
+}
+
+function friends(app) {
+  if (!app.net.hasServer) {
+    return [
+      heading(app, t('Con gli amici')),
+      h('p', {}, t('Questa pagina gira tutta nel tuo browser: qui giochi contro i bot, ma non può ospitare altre persone.')),
+      h('p', {}, t('Per giocare insieme, uno di voi avvia il server del gioco sul proprio computer e manda il link agli altri.')),
+      h('pre', { class: 'code' }, 'npm install\nnpm run build\nnpm start'),
+      h('p', {}, h('a', { class: 'link', href: 'https://github.com/matteo-canna/liars-bar-3d-demo#readme', target: '_blank', rel: 'noopener' }, t('Istruzioni complete')))
+    ];
+  }
+  const code = h('input', { id: 'room-code', class: 'code-input', type: 'text', maxlength: '4', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'ABCD' });
+  const list = h('ul', { class: 'rooms', 'aria-live': 'polite' });
+  const refresh = async () => {
+    const res = await app.net.ask('rooms:list');
+    const rooms = res.rooms || [];
+    list.replaceChildren(...(rooms.length ? rooms.map((r) => {
+      const full = r.players >= r.maxPlayers;
+      const watch = r.inMatch || full;
+      return h('li', {},
+        h('span', {}, h('strong', {}, r.host), h('small', {}, `${modeName(r.gameMode)}, ${t('{n} su {max}', { n: r.players, max: r.maxPlayers })}`)),
+        h('button', { type: 'button', class: 'btn btn-small', onClick: () => app.join(r.code, watch) }, watch ? t('Guarda') : t('Siediti')));
+    }) : [h('li', { class: 'muted' }, res.ok ? t('Nessun tavolo aperto adesso. Aprine uno tu.') : tServer(res.error))]));
+  };
+  refresh();
+  return [
+    heading(app, t('Con gli amici')),
+    h('div', { class: 'menu' }, h('button', { type: 'button', class: 'btn btn-red btn-big', onClick: () => app.createRoom() }, t('Apri un tavolo'))),
+    h('form', { class: 'join', onSubmit: (e) => { e.preventDefault(); app.join(code.value.trim().toUpperCase()); } },
+      h('label', { class: 'field-label', for: 'room-code' }, t('Hai un codice?')), code, h('button', { type: 'submit', class: 'btn' }, t('Entra'))),
+    h('section', { class: 'open-tables' },
+      h('div', { class: 'row' }, h('h2', {}, t('Tavoli aperti')), h('button', { type: 'button', class: 'link', onClick: refresh }, t('Aggiorna'))),
+      list,
+      h('button', { type: 'button', class: 'btn', onClick: () => app.quickMatch() }, t('Trovami un posto')))
+  ];
+}

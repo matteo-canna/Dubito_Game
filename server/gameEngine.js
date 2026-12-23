@@ -8,7 +8,9 @@ import {
   MAX_PLAYERS,
   DEFAULT_MAX_PLAYERS,
   MAX_PLAYERS_PER_PARALLEL_TABLE,
-  TABLE_LAYOUTS
+  TABLE_LAYOUTS,
+  BOT_LEVELS,
+  RULE_LIMITS
 } from '../shared/constants.js';
 import { decideBotMove, getBotProfile } from './botAI.js';
 
@@ -49,6 +51,39 @@ function rollFiveDice() {
   return Array.from({ length: 5 }, () => 1 + Math.floor(Math.random() * 6));
 }
 
+// Tempi (ms) allineati alle animazioni del client: l'esito si vede solo dopo lo sparo o il sorso.
+const ROULETTE_REVEAL_MS = 2100;
+const POISON_REVEAL_MS = 1900;
+const AWAY_TURN_MS = 6000;
+const FAST_FORWARD_SPEED = 5;
+
+/** Un errore in una transizione non deve fermare il server né gli altri tavoli. */
+const guarded = (fn) => {
+  try {
+    fn();
+  } catch (err) {
+    console.error('[tavolo]', err);
+  }
+};
+
+const newStats = () => ({
+  plays: 0, bluffs: 0, caught: 0, goodCalls: 0, badCalls: 0, risks: 0, outRound: null
+});
+
+export function normalizeRules(raw = {}, base = null) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const out = {};
+  for (const [key, { min, max, def }] of Object.entries(RULE_LIMITS)) {
+    const n = Math.floor(Number(src[key] ?? base?.[key] ?? def));
+    out[key] = Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : (base?.[key] ?? def);
+  }
+  if (out.turnSeconds > 0 && out.turnSeconds < 10) out.turnSeconds = 10;
+  const level = src.botLevel ?? base?.botLevel;
+  out.botLevel = Object.hasOwn(BOT_LEVELS, String(level)) ? level : 'NORMAL';
+  out.teams = Boolean(src.teams ?? base?.teams ?? false);
+  return out;
+}
+
 function clampMaxPlayers(val) {
   const n = Math.floor(Number(val));
   if (!Number.isFinite(n)) return DEFAULT_MAX_PLAYERS;
@@ -85,7 +120,86 @@ class TableEngine {
     this.currentRoulette = null;
     this.winnerId = null;
     this.lastLoserId = null;
+    this.winnerTeam = null;
     this.timers = [];
+
+    // Orologio del turno: separato dai timer delle transizioni
+    this.turnTimer = null;
+    this.turnEndsAt = null;
+    this.turnTotalMs = 0;
+  }
+
+  get rules() {
+    return this.room.rules;
+  }
+
+  /** La partita al tavolo è decisa: un solo vivo, o una sola squadra. */
+  isDecided(alive = this.getAlivePlayers()) {
+    if (alive.length <= 1) return true;
+    return this.room.teamsActive && new Set(alive.map((p) => p.team)).size === 1;
+  }
+
+  finishMatch(announce = true) {
+    const alive = this.getAlivePlayers();
+    this.clearTurnTimer();
+    this.winnerId = alive[0]?.id || null;
+    this.winnerTeam = this.room.teamsActive && alive[0] ? alive[0].team : null;
+    this.phase = GAME_PHASES.MATCH_OVER;
+    this.currentRoulette = null;
+    this.currentPoison = null;
+    for (const p of this.players) p.dying = p.rolling = false;
+    if (!announce) return;
+    this.room.onStateChange();
+    this.emitEvent('game:matchOver', {
+      winnerId: this.winnerId,
+      winnerTeam: this.winnerTeam,
+      winnerName: alive[0]?.name || 'Nessuno'
+    });
+  }
+
+  clearTurnTimer() {
+    clearTimeout(this.turnTimer);
+    this.turnTimer = null;
+    this.turnEndsAt = null;
+    this.turnTotalMs = 0;
+  }
+
+  /** Avvia il conto alla rovescia di chi deve muovere (mai per i bot). */
+  armTurn() {
+    this.clearTurnTimer();
+    if (this.phase !== GAME_PHASES.PLAYING) return;
+    const p = this.players.find((x) => x.id === this.currentTurnId);
+    if (!p || p.isBot || !p.alive) return;
+    const away = p.connected === false;
+    const limit = away ? AWAY_TURN_MS : this.rules.turnSeconds * 1000;
+    if (!limit) return;
+    this.turnTotalMs = limit;
+    this.turnEndsAt = Date.now() + limit;
+    this.turnTimer = setTimeout(() => guarded(() => this.autoPlay(p.id)), limit + 250);
+    this.turnTimer.unref?.();
+  }
+
+  /** Mossa automatica quando il tempo scade: la più semplice tra quelle valide. */
+  autoPlay(playerId) {
+    if (this.phase !== GAME_PHASES.PLAYING || this.currentTurnId !== playerId) return;
+    const p = this.players.find((x) => x.id === playerId);
+    if (!p) return;
+    this.emitEvent('game:autoPlayed', { playerId, playerName: p.name, away: p.connected === false });
+    if (this.gameMode === GAME_MODES.DICE) {
+      const bid = this.currentBid;
+      const total = this.getAlivePlayers().length * 5;
+      if (!bid) this.placeBid(playerId, 1, p.dice.find((d) => d !== 1) || 2);
+      else if (bid.quantity >= Math.ceil(total * 0.4)) this.callLiar(playerId);
+      else if (bid.face < 6) this.placeBid(playerId, bid.quantity, bid.face + 1);
+      else this.placeBid(playerId, bid.quantity + 1, 2);
+      return;
+    }
+    if (this.mustCurrentPlayerCallLiar()) {
+      this.callLiar(playerId);
+      return;
+    }
+    const card = p.hand.find((c) => c.type === this.tableCard || c.type === CARD_TYPES.JOKER) || p.hand[0];
+    if (card) this.playCards(playerId, [card.id]);
   }
 
   get players() {
@@ -103,15 +217,17 @@ class TableEngine {
   clearTimers() {
     for (const t of this.timers) clearTimeout(t);
     this.timers = [];
+    this.clearTurnTimer();
   }
 
-  schedule(fn, ms) {
+  schedule(fn, baseMs) {
+    const ms = baseMs / this.room.speed;
     if (this.tableIndex === 0 && this.room.tables.length === 1) {
       return this.room.schedule(fn, ms);
     }
     const t = setTimeout(() => {
       this.timers = this.timers.filter((x) => x !== t);
-      fn();
+      guarded(fn);
     }, ms);
     this.timers.push(t);
     return t;
@@ -137,6 +253,7 @@ class TableEngine {
     this.rouletteQueue = [];
     this.poisonQueue = [];
     this.winnerId = null;
+    this.winnerTeam = null;
     this.lastLoserId = null;
   }
 
@@ -163,7 +280,7 @@ class TableEngine {
       ...Array(6 * deckCount).fill(CARD_TYPES.ACE),
       ...Array(6 * deckCount).fill(CARD_TYPES.KING),
       ...Array(6 * deckCount).fill(CARD_TYPES.QUEEN),
-      ...Array(2 * deckCount).fill(CARD_TYPES.JOKER)
+      ...Array(this.rules.jokers * deckCount).fill(CARD_TYPES.JOKER)
     ];
 
     if (this.devilMode) {
@@ -182,16 +299,13 @@ class TableEngine {
     this.clearTimers();
     this.roundNumber = 0;
     this.winnerId = null;
+    this.winnerTeam = null;
     this.lastLoserId = null;
 
-    for (const p of this.players) {
-      p.alive = true;
-      p.chambersFired = 0;
-      p.bulletChamber = Math.floor(Math.random() * 6);
-      p.poisonDrunk = 0;
-      p.hand = [];
-      p.dice = [];
-    }
+    this.players.forEach((p, i) => {
+      this.room.resetPlayer(p);
+      p.team = i % 2;
+    });
 
     this.startRound();
   }
@@ -199,10 +313,8 @@ class TableEngine {
   startRound() {
     this.clearTimers();
     const alive = this.getAlivePlayers();
-    if (alive.length <= 1) {
-      this.winnerId = alive[0]?.id || null;
-      this.phase = GAME_PHASES.MATCH_OVER;
-      this.room.onStateChange();
+    if (this.isDecided(alive)) {
+      this.finishMatch();
       return;
     }
 
@@ -251,6 +363,7 @@ class TableEngine {
         this.currentTurnId = aliveNow[0]?.id || null;
       }
       this.phase = GAME_PHASES.PLAYING;
+      this.armTurn();
       this.room.onStateChange();
       this.maybeScheduleBotTurn();
     }, 1700);
@@ -305,7 +418,7 @@ class TableEngine {
 
   playCards(socketId, cardIds) {
     if (this.gameMode !== GAME_MODES.DECK) {
-      return { ok: false, error: 'Questa partita è in modalità Liar’s Dice.' };
+      return { ok: false, error: 'A questo tavolo si gioca a dadi.' };
     }
     if (this.phase !== GAME_PHASES.PLAYING) {
       return { ok: false, error: 'Non è il momento di giocare carte.' };
@@ -314,7 +427,7 @@ class TableEngine {
       return { ok: false, error: 'Non è il tuo turno!' };
     }
     if (this.mustCurrentPlayerCallLiar()) {
-      return { ok: false, error: 'Tutti gli altri hanno finito le carte: devi chiamare LIAR!' };
+      return { ok: false, error: 'Tutti gli altri hanno finito le carte: devi dubitare!' };
     }
     if (!Array.isArray(cardIds) || cardIds.length < 1 || cardIds.length > 3) {
       return { ok: false, error: 'Puoi giocare da 1 a 3 carte.' };
@@ -349,6 +462,10 @@ class TableEngine {
       count: selectedCards.length
     };
     this.tablePileCount += selectedCards.length;
+    player.stats.plays += 1;
+    if (!hasDevil && selectedCards.some((c) => c.type !== this.tableCard && c.type !== CARD_TYPES.JOKER)) {
+      player.stats.bluffs += 1;
+    }
 
     const nextId = this.getNextTurnPlayerId(socketId);
 
@@ -366,6 +483,7 @@ class TableEngine {
     }
 
     this.currentTurnId = nextId;
+    this.armTurn();
     this.room.onStateChange();
     this.maybeScheduleBotTurn();
     return { ok: true };
@@ -373,10 +491,10 @@ class TableEngine {
 
   placeBid(socketId, rawQuantity, rawFace) {
     if (this.gameMode !== GAME_MODES.DICE) {
-      return { ok: false, error: 'Questa partita è in modalità Liar’s Deck.' };
+      return { ok: false, error: 'A questo tavolo si gioca a carte.' };
     }
     if (this.phase !== GAME_PHASES.PLAYING) {
-      return { ok: false, error: 'Non è il momento di scommettere.' };
+      return { ok: false, error: 'Non è il momento di puntare.' };
     }
     if (this.currentTurnId !== socketId) {
       return { ok: false, error: 'Non è il tuo turno!' };
@@ -399,7 +517,7 @@ class TableEngine {
       if (!higherQty && !sameQtyHigherFace) {
         return {
           ok: false,
-          error: `Devi rilanciare rispetto a ${this.currentBid.quantity} × [${this.currentBid.face}]!`
+          error: `Devi superare la puntata: ${this.currentBid.quantity} dadi da ${this.currentBid.face}.`
         };
       }
     }
@@ -417,6 +535,9 @@ class TableEngine {
 
     const nextId = this.getNextTurnPlayerId(socketId);
     this.currentTurnId = nextId || socketId;
+    player.stats.plays += 1;
+    if (player.dice.filter((d) => d === face || (face !== 1 && d === 1)).length === 0) player.stats.bluffs += 1;
+    this.armTurn();
 
     this.emitEvent('game:bidPlaced', this.currentBid);
     this.room.onStateChange();
@@ -426,16 +547,16 @@ class TableEngine {
 
   callSpotOn(challengerId) {
     if (this.gameMode !== GAME_MODES.DICE) {
-      return { ok: false, error: 'SPOT ON esiste solo in modalità Liar’s Dice.' };
+      return { ok: false, error: '«Esatto!» vale solo ai dadi.' };
     }
     if (this.phase !== GAME_PHASES.PLAYING) {
-      return { ok: false, error: 'Non puoi chiamare SPOT ON adesso.' };
+      return { ok: false, error: 'Non puoi chiamare «Esatto!» adesso.' };
     }
     if (this.currentTurnId !== challengerId) {
       return { ok: false, error: 'Non è il tuo turno!' };
     }
     if (!this.currentBid || this.currentBid.playerId === challengerId) {
-      return { ok: false, error: 'Nessuna scommessa attiva da verificare.' };
+      return { ok: false, error: 'Non c’è ancora nessuna puntata.' };
     }
 
     this.triggerDiceReveal(challengerId, true);
@@ -444,7 +565,7 @@ class TableEngine {
 
   callLiar(challengerId) {
     if (this.phase !== GAME_PHASES.PLAYING) {
-      return { ok: false, error: 'Non puoi chiamare LIAR adesso.' };
+      return { ok: false, error: 'Non puoi dubitare adesso.' };
     }
     if (this.currentTurnId !== challengerId) {
       return { ok: false, error: 'Non è il tuo turno!' };
@@ -452,14 +573,14 @@ class TableEngine {
 
     if (this.gameMode === GAME_MODES.DICE) {
       if (!this.currentBid || this.currentBid.playerId === challengerId) {
-        return { ok: false, error: 'Nessuna scommessa attiva da contestare.' };
+        return { ok: false, error: 'Non c’è ancora nessuna puntata.' };
       }
       this.triggerDiceReveal(challengerId, false);
       return { ok: true };
     }
 
     if (!this.lastPlay) {
-      return { ok: false, error: 'Nessuno ha ancora giocato carte in questo round.' };
+      return { ok: false, error: 'Nessuno ha ancora giocato carte in questo giro.' };
     }
     if (this.lastPlay.playerId === challengerId) {
       return { ok: false, error: 'Non puoi accusare te stesso!' };
@@ -471,6 +592,7 @@ class TableEngine {
 
   triggerDeckReveal(challengerId, autoReveal = false) {
     this.phase = GAME_PHASES.REVEALING;
+    this.clearTurnTimer();
     const accusedId = this.lastPlay.playerId;
     const playedCards = this.lastPlay.cards;
 
@@ -508,7 +630,13 @@ class TableEngine {
       outcome,
       victims
     };
+    if (this.room.teamsActive && isDevil) {
+      const team = this.players.find((p) => p.id === accusedId)?.team;
+      victims = victims.filter((id) => this.players.find((p) => p.id === id)?.team !== team);
+      this.revealData.victims = victims;
+    }
     this.rouletteQueue = [...victims];
+    if (!autoReveal) this.scoreCall(challengerId, accusedId, outcome === 'LIED');
     this.lastLoserId = victims[0] || accusedId;
 
     this.room.onStateChange();
@@ -521,13 +649,26 @@ class TableEngine {
     }, revealDelay);
   }
 
-  runNextRoulette() {
-    const alive = this.getAlivePlayers();
-    if (alive.length <= 1) {
-      this.winnerId = alive[0]?.id || null;
-      this.phase = GAME_PHASES.MATCH_OVER;
-      this.currentRoulette = null;
+  scoreCall(callerId, accusedId, wasLie) {
+    const caller = this.players.find((p) => p.id === callerId);
+    const accused = this.players.find((p) => p.id === accusedId);
+    if (caller) caller.stats[wasLie ? 'goodCalls' : 'badCalls'] += 1;
+    if (accused && wasLie) accused.stats.caught += 1;
+  }
+
+  /** Mostra l'esito (vivo o morto) solo quando il client ha finito l'animazione, poi prosegue. */
+  scheduleOutcome(target, revealMs, afterMs, next) {
+    this.schedule(() => {
+      target.dying = false;
+      target.rolling = false;
       this.room.onStateChange();
+      this.schedule(next, afterMs);
+    }, revealMs);
+  }
+
+  runNextRoulette() {
+    if (this.isDecided()) {
+      this.finishMatch();
       return;
     }
 
@@ -540,7 +681,13 @@ class TableEngine {
       const chamberBefore = target.chambersFired;
       const fired = chamberBefore === target.bulletChamber;
       target.chambersFired += 1;
-      if (fired) target.alive = false;
+      target.stats.risks += 1;
+      target.rolling = true;
+      if (fired) {
+        target.alive = false;
+        target.dying = true;
+        target.stats.outRound = this.roundNumber;
+      }
 
       this.currentRoulette = {
         targetId: target.id,
@@ -554,9 +701,7 @@ class TableEngine {
       this.room.onStateChange();
       this.emitEvent('game:roulette', this.currentRoulette);
 
-      this.schedule(() => {
-        this.afterRouletteStep();
-      }, fired ? 4200 : 3400);
+      this.scheduleOutcome(target, ROULETTE_REVEAL_MS, fired ? 2100 : 1300, () => this.afterRouletteStep());
       return;
     }
 
@@ -564,16 +709,9 @@ class TableEngine {
   }
 
   afterRouletteStep() {
-    const alive = this.getAlivePlayers();
-    if (alive.length <= 1) {
-      this.winnerId = alive[0]?.id || null;
-      this.phase = GAME_PHASES.MATCH_OVER;
-      this.currentRoulette = null;
-      this.room.onStateChange();
-      this.emitEvent('game:matchOver', {
-        winnerId: this.winnerId,
-        winnerName: alive[0]?.name || 'Nessuno'
-      });
+    for (const p of this.players) p.dying = p.rolling = false;
+    if (this.isDecided()) {
+      this.finishMatch();
       return;
     }
 
@@ -586,6 +724,7 @@ class TableEngine {
 
   triggerDiceReveal(challengerId, isSpotOn = false) {
     this.phase = GAME_PHASES.REVEALING;
+    this.clearTurnTimer();
     const bidderId = this.currentBid.playerId;
     const targetFace = this.currentBid.face;
     const bidQty = this.currentBid.quantity;
@@ -609,7 +748,8 @@ class TableEngine {
     if (isSpotOn) {
       if (actualCount === bidQty) {
         outcome = 'SPOT_ON_HIT';
-        victims = alive.filter((p) => p.id !== challengerId).map((p) => p.id);
+        const team = this.room.teamsActive ? alive.find((p) => p.id === challengerId)?.team : null;
+        victims = alive.filter((p) => p.id !== challengerId && (team === null || p.team !== team)).map((p) => p.id);
       } else {
         outcome = 'SPOT_ON_MISS';
         victims = [challengerId];
@@ -633,6 +773,11 @@ class TableEngine {
       victims
     };
     this.poisonQueue = [...victims];
+    if (!isSpotOn) this.scoreCall(challengerId, bidderId, outcome === 'LIED');
+    else {
+      const caller = this.players.find((p) => p.id === challengerId);
+      if (caller) caller.stats[outcome === 'SPOT_ON_HIT' ? 'goodCalls' : 'badCalls'] += 1;
+    }
     this.lastLoserId = victims[0] || bidderId;
 
     this.room.onStateChange();
@@ -644,12 +789,8 @@ class TableEngine {
   }
 
   runNextPoison() {
-    const alive = this.getAlivePlayers();
-    if (alive.length <= 1) {
-      this.winnerId = alive[0]?.id || null;
-      this.phase = GAME_PHASES.MATCH_OVER;
-      this.currentPoison = null;
-      this.room.onStateChange();
+    if (this.isDecided()) {
+      this.finishMatch();
       return;
     }
 
@@ -660,8 +801,14 @@ class TableEngine {
 
       this.phase = GAME_PHASES.POISON;
       target.poisonDrunk += 1;
-      const fatal = target.poisonDrunk >= 2;
-      if (fatal) target.alive = false;
+      const fatal = target.poisonDrunk >= this.rules.vials;
+      target.stats.risks += 1;
+      target.rolling = true;
+      if (fatal) {
+        target.alive = false;
+        target.dying = true;
+        target.stats.outRound = this.roundNumber;
+      }
 
       this.currentPoison = {
         targetId: target.id,
@@ -675,9 +822,7 @@ class TableEngine {
       this.room.onStateChange();
       this.emitEvent('game:poison', this.currentPoison);
 
-      this.schedule(() => {
-        this.afterPoisonStep();
-      }, fatal ? 4000 : 3200);
+      this.scheduleOutcome(target, POISON_REVEAL_MS, fatal ? 2100 : 1300, () => this.afterPoisonStep());
       return;
     }
 
@@ -685,16 +830,9 @@ class TableEngine {
   }
 
   afterPoisonStep() {
-    const alive = this.getAlivePlayers();
-    if (alive.length <= 1) {
-      this.winnerId = alive[0]?.id || null;
-      this.phase = GAME_PHASES.MATCH_OVER;
-      this.currentPoison = null;
-      this.room.onStateChange();
-      this.emitEvent('game:matchOver', {
-        winnerId: this.winnerId,
-        winnerName: alive[0]?.name || 'Nessuno'
-      });
+    for (const p of this.players) p.dying = p.rolling = false;
+    if (this.isDecided()) {
+      this.finishMatch();
       return;
     }
 
@@ -708,10 +846,9 @@ class TableEngine {
   handlePlayerRemoved(removed, wasCurrentTurn, nextCandidateId) {
     if (this.phase === GAME_PHASES.LOBBY || this.phase === GAME_PHASES.MATCH_OVER) return;
     const alive = this.getAlivePlayers();
-    if (alive.length <= 1) {
+    if (this.isDecided(alive)) {
       this.clearTimers();
-      this.winnerId = alive[0]?.id || null;
-      this.phase = GAME_PHASES.MATCH_OVER;
+      this.finishMatch(false);
       return;
     }
 
@@ -732,7 +869,7 @@ class TableEngine {
         this.currentBid?.playerId === removed.id
       ) {
         this.clearTimers();
-        this.emitEvent('system:notice', { text: `${removed.name} ha lasciato il tavolo. Nuovo round!` });
+        this.emitEvent('system:notice', { text: `${removed.name} ha lasciato il tavolo. Si ricomincia il giro.` });
         this.startRound();
         return;
       }
@@ -771,8 +908,13 @@ export class GameRoom {
     this.maxPlayers = clampMaxPlayers(options?.maxPlayers ?? DEFAULT_MAX_PLAYERS);
     this.tableLayout = options?.tableLayout === TABLE_LAYOUTS.MULTI ? TABLE_LAYOUTS.MULTI : TABLE_LAYOUTS.SINGLE;
     this.inMatch = false;
+    this.rules = normalizeRules({ turnSeconds: 0, ...(options?.rules || {}) });
+    this.isPublic = Boolean(options?.isPublic);
+    this.speed = 1;
 
     this.players = [];
+    this.spectators = []; // chi guarda: arrivati a partita iniziata, o esclusi dalla finale
+    this.isFinal = false;
     this.tables = [new TableEngine(this, 0)];
     this.spectateMap = new Map(); // viewerId -> viewingTableIndex
     this.botLookInterval = null;
@@ -816,6 +958,133 @@ export class GameRoom {
   get timers() { return this.tables[0].timers; }
   set timers(v) { this.tables[0].timers = v; }
 
+  get teamsActive() {
+    return this.rules.teams && this.inMatch && this.tables.length === 1 && this.players.length >= 4 && this.players.length % 2 === 0;
+  }
+
+  resetPlayer(p) {
+    p.alive = true;
+    p.dying = false;
+    p.rolling = false;
+    p.chambersFired = 0;
+    p.bulletChamber = Math.floor(Math.random() * this.rules.chambers);
+    p.poisonDrunk = 0;
+    p.hand = [];
+    p.dice = [];
+    p.stats = newStats();
+  }
+
+  setRules(requesterId, raw) {
+    if (requesterId !== this.hostId) return { ok: false, error: 'Solo chi ha aperto il tavolo può cambiare le regole.' };
+    if (this.inMatch) return { ok: false, error: 'Puoi cambiare le regole solo prima di iniziare.' };
+    this.rules = normalizeRules(raw, this.rules);
+    if (raw && 'isPublic' in raw) this.isPublic = Boolean(raw.isPublic);
+    return { ok: true };
+  }
+
+  addSpectator(id, name) {
+    if (this.spectators.length >= 12) return { ok: false, error: 'Ci sono già troppi spettatori.' };
+    const spectator = { id, name: String(name || '').trim().slice(0, 18) || 'Spettatore', connected: true, isBot: false };
+    this.spectators.push(spectator);
+    return { ok: true, player: spectator, spectating: true };
+  }
+
+  /** Rimette al tavolo gli spettatori finché ci sono posti. Chi era già seduto ha la precedenza. */
+  seatSpectators() {
+    const waiting = this.spectators;
+    this.spectators = [];
+    waiting.sort((a, b) => Number(Boolean(b.seated)) - Number(Boolean(a.seated)));
+    for (const s of waiting) {
+      if (this.players.length >= this.maxPlayers) {
+        if (!s.isBot) {
+          const bot = this.players.findLastIndex((p) => p.isBot);
+          if (bot === -1) { this.spectators.push(s); continue; }
+          this.players.splice(bot, 1);
+        } else continue;
+      }
+      if (s.seated) {
+        s.seated.connected = s.connected;
+        this.players.push(s.seated);
+      } else {
+        const res = this.addPlayer(s.id, s.name, s.characterId, s.isBot);
+        if (res.ok) res.player.connected = s.connected;
+      }
+    }
+  }
+
+  setConnected(id, connected) {
+    const person = this.players.find((p) => p.id === id) || this.spectators.find((p) => p.id === id);
+    if (!person) return false;
+    person.connected = connected;
+    const table = this.getTableForPlayer(id);
+    if (table?.currentTurnId === id) table.armTurn();
+    return true;
+  }
+
+  getViewingTable(viewerId) {
+    if (this.spectateMap.has(viewerId)) return this.spectateMap.get(viewerId);
+    return this.players.find((p) => p.id === viewerId)?.tableIndex ?? 0;
+  }
+
+  kickPlayer(requesterId, targetId) {
+    if (requesterId !== this.hostId) return { ok: false, error: 'Solo chi ha aperto il tavolo può allontanare un giocatore.' };
+    if (targetId === requesterId) return { ok: false, error: 'Non puoi allontanare te stesso.' };
+    const target = this.players.find((p) => p.id === targetId) || this.spectators.find((p) => p.id === targetId);
+    if (!target) return { ok: false, error: 'Giocatore non trovato.' };
+    this.removePlayer(targetId);
+    return { ok: true, target };
+  }
+
+  silencePlayer(requesterId, targetId) {
+    if (requesterId !== this.hostId) return { ok: false, error: 'Solo chi ha aperto il tavolo può silenziare un giocatore.' };
+    const target = this.players.find((p) => p.id === targetId) || this.spectators.find((p) => p.id === targetId);
+    if (!target || targetId === requesterId) return { ok: false, error: 'Giocatore non trovato.' };
+    target.silenced = !target.silenced;
+    return { ok: true };
+  }
+
+  /** Se nessun umano è più in gioco, il resto della partita scorre veloce. */
+  canFastForward() {
+    if (!this.inMatch || this.speed > 1 || this.isAllTablesFinished()) return false;
+    return !this.players.some((p) => !p.isBot && (p.alive || p.dying) &&
+      this.tables[p.tableIndex]?.phase !== GAME_PHASES.MATCH_OVER);
+  }
+
+  fastForward(requesterId) {
+    if (![...this.players, ...this.spectators].some((p) => p.id === requesterId)) {
+      return { ok: false, error: 'Non sei a nessun tavolo.' };
+    }
+    if (!this.canFastForward()) return { ok: false, error: 'C’è ancora qualcuno in gioco: niente avanti veloce.' };
+    this.speed = FAST_FORWARD_SPEED;
+    return { ok: true };
+  }
+
+  /** Torneo: i vincitori dei tavoli paralleli si sfidano a un tavolo solo. */
+  startFinal(requesterId) {
+    if (requesterId !== this.hostId) return { ok: false, error: 'Solo chi ha aperto il tavolo può avviare la finale.' };
+    const winners = this.tables.map((t) => t.players.find((p) => p.id === t.winnerId)).filter(Boolean);
+    if (!this.canStartFinal()) return { ok: false, error: 'La finale si gioca quando tutti i tavoli hanno un vincitore.' };
+    this.clearTimers();
+    this.spectateMap.clear();
+    for (const p of this.players) {
+      if (winners.includes(p)) continue;
+      this.spectators.push({ id: p.id, name: p.name, connected: p.connected, isBot: p.isBot, seated: p, silenced: p.silenced });
+    }
+    this.players = winners;
+    winners.forEach((p, i) => { p.tableIndex = 0; p.seatIndex = i; });
+    this.tables.length = 1;
+    this.isFinal = true;
+    this.speed = 1;
+    this.tables[0].resetStateToLobby();
+    this.tables[0].startMatchOnTable();
+    return { ok: true };
+  }
+
+  canStartFinal() {
+    return this.inMatch && this.tables.length > 1 && this.isAllTablesFinished() &&
+      this.tables.filter((t) => t.winnerId).length > 1;
+  }
+
   clearTimers() {
     for (const t of this.tables) t.clearTimers();
   }
@@ -832,7 +1101,7 @@ export class GameRoom {
     const table0 = this.tables[0];
     const t = setTimeout(() => {
       table0.timers = table0.timers.filter((x) => x !== t);
-      fn();
+      guarded(fn);
     }, ms);
     table0.timers.push(t);
     return t;
@@ -1009,15 +1278,9 @@ export class GameRoom {
     }
 
     // Pick the least-used character first for maximum visual diversity around the table
-    let bestChar = CHARACTERS[0].id;
-    let minCount = Infinity;
-    for (const c of CHARACTERS) {
-      const cnt = countByChar.get(c.id) || 0;
-      if (cnt < minCount) {
-        minCount = cnt;
-        bestChar = c.id;
-      }
-    }
+    const minCount = Math.min(...countByChar.values());
+    const least = CHARACTERS.filter((c) => countByChar.get(c.id) === minCount);
+    const bestChar = least[Math.floor(Math.random() * least.length)].id;
     return {
       characterId: bestChar,
       variantIndex: this.getFreeVariantForCharacter(bestChar)
@@ -1026,10 +1289,10 @@ export class GameRoom {
 
   addPlayer(socketId, rawName, preferredChar, isBot = false) {
     if (this.inMatch || this.phase !== GAME_PHASES.LOBBY) {
-      return { ok: false, error: 'La partita è già in corso.' };
+      return { ok: false, error: 'La partita è già in corso.', canSpectate: true };
     }
     if (this.players.length >= this.maxPlayers) {
-      return { ok: false, error: `La stanza è piena (massimo ${this.maxPlayers} giocatori).` };
+      return { ok: false, error: `Il tavolo è pieno (massimo ${this.maxPlayers} giocatori).` };
     }
 
     const tableIndex = this.pickTargetTableForNewPlayer();
@@ -1049,11 +1312,16 @@ export class GameRoom {
       variantIndex,
       alive: true,
       chambersFired: 0,
-      bulletChamber: Math.floor(Math.random() * 6),
+      bulletChamber: 0,
       poisonDrunk: 0,
       hand: [],
       dice: [],
-      muted: isBot,
+      team: 0,
+      connected: true,
+      silenced: false,
+      stats: newStats(),
+      // bot sempre muti; gli umani finché non accendono il microfono
+      muted: true,
       isBot: Boolean(isBot)
     };
 
@@ -1065,14 +1333,14 @@ export class GameRoom {
   }
 
   setMaxPlayers(requesterId, rawMax) {
-    if (requesterId !== this.hostId) return { ok: false, error: 'Solo l’host può cambiare la capienza.' };
+    if (requesterId !== this.hostId) return { ok: false, error: 'Solo chi ha aperto il tavolo può cambiare la capienza.' };
     if (this.inMatch || this.phase !== GAME_PHASES.LOBBY) {
-      return { ok: false, error: 'Puoi cambiare la capienza solo in lobby.' };
+      return { ok: false, error: 'Puoi cambiare la capienza solo prima di iniziare.' };
     }
     const nextMax = clampMaxPlayers(rawMax);
     const humans = this.players.filter((p) => !p.isBot).length;
     if (nextMax < humans) {
-      return { ok: false, error: `Ci sono già ${humans} giocatori umani nella stanza.` };
+      return { ok: false, error: `Ci sono già ${humans} persone al tavolo.` };
     }
     this.maxPlayers = nextMax;
     // Trim excess bots if maxPlayers decreased
@@ -1088,9 +1356,9 @@ export class GameRoom {
   }
 
   setTableLayout(requesterId, layout) {
-    if (requesterId !== this.hostId) return { ok: false, error: 'Solo l’host può cambiare disposizione tavoli.' };
+    if (requesterId !== this.hostId) return { ok: false, error: 'Solo chi ha aperto il tavolo può cambiare disposizione tavoli.' };
     if (this.inMatch || this.phase !== GAME_PHASES.LOBBY) {
-      return { ok: false, error: 'Puoi cambiare disposizione tavoli solo in lobby.' };
+      return { ok: false, error: 'Puoi cambiare disposizione tavoli solo prima di iniziare.' };
     }
     if (layout !== TABLE_LAYOUTS.SINGLE && layout !== TABLE_LAYOUTS.MULTI) {
       return { ok: false, error: 'Disposizione tavoli non valida.' };
@@ -1102,14 +1370,14 @@ export class GameRoom {
 
   movePlayerToTable(requesterId, targetPlayerId, targetTableIndex) {
     if (this.inMatch || this.phase !== GAME_PHASES.LOBBY) {
-      return { ok: false, error: 'Puoi cambiare tavolo solo in lobby.' };
+      return { ok: false, error: 'Puoi cambiare tavolo solo prima di iniziare.' };
     }
     if (this.tableLayout !== TABLE_LAYOUTS.MULTI) {
       return { ok: false, error: 'Siete tutti sullo stesso tavolo unico.' };
     }
     const playerId = targetPlayerId || requesterId;
     if (playerId !== requesterId && requesterId !== this.hostId) {
-      return { ok: false, error: 'Solo l’host può spostare gli altri giocatori.' };
+      return { ok: false, error: 'Solo chi ha aperto il tavolo può spostare gli altri giocatori.' };
     }
     const player = this.players.find((p) => p.id === playerId);
     if (!player) return { ok: false, error: 'Giocatore non trovato.' };
@@ -1137,8 +1405,8 @@ export class GameRoom {
       return { ok: false, error: 'Tavolo non valido.' };
     }
     const viewer = this.players.find((p) => p.id === viewerId);
-    if (!viewer) return { ok: false, error: 'Giocatore non trovato.' };
-    if (ti === viewer.tableIndex) {
+    if (!viewer && !this.spectators.some((p) => p.id === viewerId)) return { ok: false, error: 'Giocatore non trovato.' };
+    if (ti === (viewer?.tableIndex ?? 0)) {
       this.spectateMap.delete(viewerId);
     } else {
       this.spectateMap.set(viewerId, ti);
@@ -1147,15 +1415,15 @@ export class GameRoom {
   }
 
   setDevilMode(requesterId, devilMode) {
-    if (requesterId !== this.hostId) return { ok: false, error: 'Solo l’host può cambiare le regole.' };
-    if (this.inMatch || this.phase !== GAME_PHASES.LOBBY) return { ok: false, error: 'Puoi cambiare le regole solo in lobby.' };
+    if (requesterId !== this.hostId) return { ok: false, error: 'Solo chi ha aperto il tavolo può cambiare le regole.' };
+    if (this.inMatch || this.phase !== GAME_PHASES.LOBBY) return { ok: false, error: 'Puoi cambiare le regole solo prima di iniziare.' };
     this.devilMode = Boolean(devilMode);
     return { ok: true };
   }
 
   setGameMode(requesterId, mode) {
-    if (requesterId !== this.hostId) return { ok: false, error: 'Solo l’host può cambiare modalità.' };
-    if (this.inMatch || this.phase !== GAME_PHASES.LOBBY) return { ok: false, error: 'Puoi cambiare modalità solo in lobby.' };
+    if (requesterId !== this.hostId) return { ok: false, error: 'Solo chi ha aperto il tavolo può cambiare modalità.' };
+    if (this.inMatch || this.phase !== GAME_PHASES.LOBBY) return { ok: false, error: 'Puoi cambiare modalità solo prima di iniziare.' };
     if (mode !== GAME_MODES.DECK && mode !== GAME_MODES.DICE) {
       return { ok: false, error: 'Modalità non valida.' };
     }
@@ -1164,10 +1432,10 @@ export class GameRoom {
   }
 
   addBot(requesterId) {
-    if (requesterId !== this.hostId) return { ok: false, error: 'Solo l’host può aggiungere bot.' };
-    if (this.inMatch || this.phase !== GAME_PHASES.LOBBY) return { ok: false, error: 'Puoi aggiungere bot solo in lobby.' };
+    if (requesterId !== this.hostId) return { ok: false, error: 'Solo chi ha aperto il tavolo può aggiungere bot.' };
+    if (this.inMatch || this.phase !== GAME_PHASES.LOBBY) return { ok: false, error: 'Puoi aggiungere bot solo prima di iniziare.' };
     if (this.players.length >= this.maxPlayers) {
-      return { ok: false, error: `La stanza è già piena (${this.maxPlayers}/${this.maxPlayers}).` };
+      return { ok: false, error: `Il tavolo è già pieno (${this.maxPlayers}/${this.maxPlayers}).` };
     }
 
     const { characterId, variantIndex } = this.getFreeCharacterAndVariant();
@@ -1178,8 +1446,8 @@ export class GameRoom {
   }
 
   removeBot(requesterId) {
-    if (requesterId !== this.hostId) return { ok: false, error: 'Solo l’host può rimuovere bot.' };
-    if (this.inMatch || this.phase !== GAME_PHASES.LOBBY) return { ok: false, error: 'Puoi rimuovere bot solo in lobby.' };
+    if (requesterId !== this.hostId) return { ok: false, error: 'Solo chi ha aperto il tavolo può rimuovere bot.' };
+    if (this.inMatch || this.phase !== GAME_PHASES.LOBBY) return { ok: false, error: 'Puoi rimuovere bot solo prima di iniziare.' };
     const bot = [...this.players].reverse().find((p) => p.isBot);
     if (!bot) return { ok: false, error: 'Nessun bot presente al tavolo.' };
     this.players = this.players.filter((p) => p.id !== bot.id);
@@ -1254,6 +1522,12 @@ export class GameRoom {
   }
 
   removePlayer(socketId) {
+    const watching = this.spectators.findIndex((p) => p.id === socketId);
+    if (watching !== -1) {
+      this.spectators.splice(watching, 1);
+      this.spectateMap.delete(socketId);
+      return this.settleRoomAfterExit(socketId);
+    }
     const idx = this.players.findIndex((p) => p.id === socketId);
     if (idx === -1) return false;
 
@@ -1263,15 +1537,7 @@ export class GameRoom {
     const [removed] = this.players.splice(idx, 1);
     this.spectateMap.delete(socketId);
 
-    const humanPlayers = this.players.filter((p) => !p.isBot);
-    if (humanPlayers.length === 0) {
-      this.destroy();
-      return true;
-    }
-
-    if (this.hostId === socketId) {
-      this.hostId = humanPlayers[0].id;
-    }
+    if (this.settleRoomAfterExit(socketId)) return true;
 
     if (!this.inMatch) {
       this.syncLobbyTables(false);
@@ -1279,6 +1545,19 @@ export class GameRoom {
       table.handlePlayerRemoved(removed, wasCurrentTurn, nextCandidateId);
     }
 
+    return false;
+  }
+
+  /** Passa il ruolo di host o chiude la stanza. Restituisce true se è rimasta vuota. */
+  settleRoomAfterExit(leftId) {
+    const humans = [...this.players, ...this.spectators].filter((p) => !p.isBot);
+    if (humans.length === 0) {
+      this.destroy();
+      return true;
+    }
+    if (this.hostId === leftId) {
+      this.hostId = (humans.find((p) => p.connected !== false) || humans[0]).id;
+    }
     return false;
   }
 
@@ -1299,7 +1578,7 @@ export class GameRoom {
   }
 
   startMatch(requesterId, { rematch = false } = {}) {
-    if (requesterId !== this.hostId) return { ok: false, error: 'Solo l’host può avviare la partita.' };
+    if (requesterId !== this.hostId) return { ok: false, error: 'Solo chi ha aperto il tavolo può avviare la partita.' };
     if (rematch) {
       if (this.tableLayout === TABLE_LAYOUTS.MULTI) {
         if (!this.isAllTablesFinished()) {
@@ -1311,7 +1590,16 @@ export class GameRoom {
     } else if (this.inMatch || this.phase !== GAME_PHASES.LOBBY) {
       return { ok: false, error: 'La partita è già in corso.' };
     }
-    if (this.players.length < 2) return { ok: false, error: 'Servono almeno 2 giocatori nella stanza.' };
+    if (rematch && this.spectators.length) {
+      // chi guardava si siede prima della rivincita
+      this.inMatch = false;
+      this.tables[0].phase = GAME_PHASES.LOBBY;
+      this.seatSpectators();
+      this.syncLobbyTables(this.isFinal);
+    }
+    this.isFinal = false;
+    this.speed = 1;
+    if (this.players.length < 2) return { ok: false, error: 'Servono almeno 2 giocatori al tavolo.' };
 
     // Ensure every active table has at least 2 players before starting
     if (this.tableLayout === TABLE_LAYOUTS.MULTI) {
@@ -1339,31 +1627,29 @@ export class GameRoom {
   }
 
   returnToLobby(requesterId) {
-    if (requesterId !== this.hostId) return { ok: false, error: 'Solo l’host può tornare in lobby.' };
+    if (requesterId !== this.hostId) return { ok: false, error: 'Solo chi ha aperto il tavolo può tornare alla sala d’attesa.' };
     if (this.tableLayout === TABLE_LAYOUTS.MULTI) {
       if (this.inMatch && !this.isAllTablesFinished()) {
-        return { ok: false, error: 'Puoi tornare in lobby solo quando tutti i tavoli hanno concluso.' };
+        return { ok: false, error: 'Puoi tornare alla sala d’attesa solo quando tutti i tavoli hanno concluso.' };
       }
     } else if (this.phase !== GAME_PHASES.MATCH_OVER && this.phase !== GAME_PHASES.LOBBY) {
-      return { ok: false, error: 'Puoi tornare in lobby solo a partita conclusa.' };
+      return { ok: false, error: 'Puoi tornare alla sala d’attesa solo a partita conclusa.' };
     }
 
     this.clearTimers();
     this.spectateMap.clear();
     this.inMatch = false;
+    this.isFinal = false;
+    this.speed = 1;
 
     for (const table of this.tables) {
       table.resetStateToLobby();
     }
 
     for (const p of this.players) {
-      p.alive = true;
-      p.chambersFired = 0;
-      p.bulletChamber = Math.floor(Math.random() * 6);
-      p.poisonDrunk = 0;
-      p.hand = [];
-      p.dice = [];
+      this.resetPlayer(p);
     }
+    this.seatSpectators();
 
     this.syncLobbyTables(false);
     this.onStateChange();
@@ -1408,9 +1694,13 @@ export class GameRoom {
       seatIndex: p.seatIndex,
       characterId: p.characterId,
       variantIndex: p.variantIndex ?? 0,
-      alive: p.alive,
-      chambersFired: p.chambersFired,
-      poisonDrunk: p.poisonDrunk,
+      // l'esito resta nascosto finché l'animazione non lo mostra
+      alive: p.alive || Boolean(p.dying),
+      chambersFired: p.chambersFired - (p.rolling && this.gameMode === GAME_MODES.DECK ? 1 : 0),
+      poisonDrunk: p.poisonDrunk - (p.rolling && this.gameMode === GAME_MODES.DICE ? 1 : 0),
+      team: this.teamsActive ? p.team : null,
+      connected: p.connected !== false,
+      silenced: Boolean(p.silenced),
       cardCount: p.hand.length,
       diceCount: p.dice.length,
       muted: p.muted,
@@ -1421,7 +1711,7 @@ export class GameRoom {
   getTablesSummary() {
     return this.tables.map((t) => {
       const tPlayers = t.players;
-      const aliveCount = tPlayers.filter((p) => p.alive).length;
+      const aliveCount = tPlayers.filter((p) => p.alive || p.dying).length;
       const winner = t.winnerId ? tPlayers.find((p) => p.id === t.winnerId) : null;
       return {
         tableIndex: t.tableIndex,
@@ -1450,7 +1740,7 @@ export class GameRoom {
 
     const viewedTable = this.tables[viewingTableIndex] || this.tables[0];
     const myTable = this.tables[myTableIndex] || this.tables[0];
-    const isSpectatingOtherTable = this.inMatch && viewingTableIndex !== myTableIndex;
+    const isSpectatingOtherTable = this.inMatch && (!viewer || viewingTableIndex !== myTableIndex);
     const myTableNeedsAction =
       isSpectatingOtherTable &&
       myTable.phase === GAME_PHASES.PLAYING &&
@@ -1468,8 +1758,28 @@ export class GameRoom {
           ? this.players.length
           : 4);
 
+    const hideOutcome = ({ fired, fatal, ...rest }) => rest;
+    const recap = this.inMatch && viewedTable.phase === GAME_PHASES.MATCH_OVER
+      ? viewedTable.players
+        .map((p) => ({ id: p.id, name: p.name, characterId: p.characterId, variantIndex: p.variantIndex ?? 0, isBot: p.isBot, alive: p.alive, team: this.teamsActive ? p.team : null, ...p.stats }))
+        .sort((a, b) => Number(b.alive) - Number(a.alive) || (b.outRound ?? 0) - (a.outRound ?? 0))
+      : null;
+
     return {
       code: this.code,
+      rules: this.rules,
+      isPublic: this.isPublic,
+      speed: this.speed,
+      isFinal: this.isFinal,
+      isSpectator: !viewer,
+      spectators: this.spectators.filter((s) => !s.isBot).map((s) => ({ id: s.id, name: s.name, connected: s.connected !== false, silenced: Boolean(s.silenced) })),
+      canFastForward: this.canFastForward(),
+      canStartFinal: this.canStartFinal(),
+      teamsActive: this.teamsActive,
+      winnerTeam: viewedTable.winnerTeam,
+      turnMsLeft: viewedTable.turnEndsAt ? Math.max(0, viewedTable.turnEndsAt - Date.now()) : null,
+      turnTotalMs: viewedTable.turnTotalMs || null,
+      recap,
       hostId: this.hostId,
       gameMode: this.gameMode,
       devilMode: this.devilMode,
@@ -1495,8 +1805,8 @@ export class GameRoom {
       currentBid: viewedTable.currentBid,
       revealData: viewedTable.revealData,
       diceRevealData: viewedTable.diceRevealData,
-      currentRoulette: viewedTable.currentRoulette,
-      currentPoison: viewedTable.currentPoison,
+      currentRoulette: viewedTable.currentRoulette && hideOutcome(viewedTable.currentRoulette),
+      currentPoison: viewedTable.currentPoison && hideOutcome(viewedTable.currentPoison),
       winnerId: viewedTable.winnerId,
       yourId: viewerId,
       yourHand: !isSpectatingOtherTable && viewer ? viewer.hand : [],

@@ -139,12 +139,25 @@ function sendUpdateProgress(payload) {
   }
 }
 
-async function performMacAutoUpdate(updateInfo) {
+/** Si scarica e si installa solo da qui: mai da un indirizzo passato dalla pagina. */
+const REPO_URL = 'https://github.com/matteo-canna/liars-bar-3d-demo';
+const isRepoUrl = (url) => typeof url === 'string' && (url === REPO_URL || url.startsWith(`${REPO_URL}/`)) && !url.includes('..');
+
+function openExternalSafely(url) {
+  try {
+    if (new URL(url).protocol === 'https:') shell.openExternal(url);
+  } catch { /* indirizzo non valido: non si apre nulla */ }
+}
+
+async function performMacAutoUpdate() {
+  const updateInfo = await checkRemoteVersion();
+  if (!updateInfo.updateAvailable) return { ok: false, message: 'Hai già l’ultima versione.' };
+
   const emit = (stage, percent, message) => sendUpdateProgress({ stage, percent, message });
 
   try {
     // Path A: Download macOS .zip asset from GitHub Release, extract with ditto, replace .app & relaunch!
-    if (updateInfo?.downloadUrl && process.platform === 'darwin') {
+    if (isRepoUrl(updateInfo.downloadUrl) && process.platform === 'darwin') {
       emit('downloading', 15, `Scaricamento ${updateInfo.latestDisplay || 'aggiornamento'}…`);
       const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dubito-update-'));
       const zipPath = path.join(tmpDir, 'update.zip');
@@ -220,9 +233,7 @@ async function performMacAutoUpdate(updateInfo) {
     }
 
     // Path C: Packaged app without a direct .zip asset — open release page cleanly and continue
-    if (updateInfo?.releaseUrl) {
-      shell.openExternal(updateInfo.releaseUrl);
-    }
+    openExternalSafely(isRepoUrl(updateInfo.releaseUrl) ? updateInfo.releaseUrl : REPO_URL);
     return { ok: false, openedBrowser: true, message: 'Aperto il link di aggiornamento su GitHub.' };
   } catch (err) {
     return { ok: false, error: err.message || 'Impossibile completare l’aggiornamento automatico.' };
@@ -250,7 +261,7 @@ function createWindow(url) {
     minWidth: 1024,
     minHeight: 680,
     title: 'Dubito!',
-    backgroundColor: '#0b0807',
+    backgroundColor: '#0a1719',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 14, y: 14 },
     webPreferences: {
@@ -266,8 +277,16 @@ function createWindow(url) {
 
   // Open external links (like GitHub/docs) in default macOS browser
   mainWindow.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
-    shell.openExternal(targetUrl);
+    openExternalSafely(targetUrl);
     return { action: 'deny' };
+  });
+
+  // La finestra resta sempre sul gioco: gli altri siti si aprono nel browser
+  const home = new URL(url).origin;
+  mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
+    if (new URL(targetUrl).origin === home) return;
+    event.preventDefault();
+    openExternalSafely(targetUrl);
   });
 
   mainWindow.on('closed', () => {
@@ -319,7 +338,7 @@ ipcMain.handle('app:getVersion', () => ({
   displayVersion: formatDisplayVersion(app.getVersion() || '1.0.0')
 }));
 ipcMain.handle('app:checkForUpdates', () => checkRemoteVersion());
-ipcMain.handle('app:performAutoUpdate', (_ev, info) => performMacAutoUpdate(info));
+ipcMain.handle('app:performAutoUpdate', () => performMacAutoUpdate());
 ipcMain.handle('app:relaunch', () => {
   app.relaunch();
   app.exit(0);

@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- Rigenera i ritratti dell'interfaccia dai modelli 3D: apri questa pagina con `npm run dev:client`
+     e salva le immagini in client/public/portraits/. Non entra nella build. -->
+<body style="background:#12282b"><script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { preloadBlenderProps, CharacterAvatar } from '../src/characterBuilder.js';
+import { CHARACTERS } from '../../shared/constants.js';
+
+const SIZE = 320;
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setSize(SIZE, SIZE);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.25;
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.35;
+const key = new THREE.SpotLight(0xffd2a0, 30, 0, 1);
+key.position.set(0.9, 2.6, 2.4);
+const rim = new THREE.PointLight(0x7fd6e8, 9);
+rim.position.set(-1.6, 2.1, -1.2);
+const rim2 = new THREE.PointLight(0xff5a40, 5);
+rim2.position.set(1.7, 1.5, -0.9);
+scene.add(key, rim, rim2);
+await preloadBlenderProps();
+const camera = new THREE.PerspectiveCamera(22, 1, 0.05, 20);
+for (const { id, name } of CHARACTERS) {
+  const avatar = new CharacterAvatar(id, name, 0);
+  avatar.chairSlot.visible = false;
+  scene.add(avatar.root);
+  avatar.root.rotation.y = -0.32;
+  avatar.update(1 / 60, 0);
+  avatar.root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(avatar.headGroup);
+  const c = box.getCenter(new THREE.Vector3());
+  const h = Math.min(0.78, Math.max(box.max.y - box.min.y, (box.max.x - box.min.x) * 0.92));
+  const dist = (h * 0.62) / Math.tan((22 * Math.PI) / 360);
+  camera.position.set(c.x, c.y + 0.02, c.z + dist);
+  camera.lookAt(c.x, c.y - 0.03, c.z);
+  renderer.render(scene, camera);
+  const img = new Image();
+  img.id = id;
+  img.src = renderer.domElement.toDataURL('image/webp', 0.88);
+  document.body.append(img);
+  scene.remove(avatar.root);
+}
+document.title = 'pronto';
+</script>

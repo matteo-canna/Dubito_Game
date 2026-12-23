@@ -6,3 +6,4 @@ build/icon.iconset/
 *.log
 *.blend1
 
+__pycache__/

@@ -1,5 +1,5 @@
-export const APP_VERSION = '1.0.0';
-export const APP_VERSION_LABEL = 'v 1.0';
+export const APP_VERSION = '2.0.0';
+export const APP_VERSION_LABEL = 'v 2.0';
 export const GITHUB_REPO = 'matteo-canna/liars-bar-3d-demo';
 export const REMOTE_VERSION_URL = 'https://matteo-canna.github.io/liars-bar-3d-demo/version.json';
 
@@ -48,7 +48,7 @@ export const CHARACTERS = [
     id: 'scubby',
     name: 'Scubby',
     species: 'Cane da Guardia',
-    bio: 'Rottweiler in canotta nera e catena d’oro: non toglie mai gli occhi dal piatto.',
+    bio: 'Coppola, bretelle e catena d’oro: non toglie mai gli occhi dal piatto.',
     furColor: 0x222020,
     snoutColor: 0xa06a3c,
     jacketColor: 0x151518,
@@ -59,7 +59,7 @@ export const CHARACTERS = [
     id: 'foxy',
     name: 'Foxy',
     species: 'Volpe Gotica',
-    bio: 'Volpe gotica con croce d’argento e bluff chirurgico. Mai fidarsi del suo sorriso.',
+    bio: 'Cappellino, croce d’argento e bluff chirurgico. Mai fidarsi del suo sorriso.',
     furColor: 0xb4431c,
     snoutColor: 0xead8c4,
     jacketColor: 0x121016,
@@ -70,7 +70,7 @@ export const CHARACTERS = [
     id: 'bristle',
     name: 'Bristle',
     species: 'Maiale Macellaio',
-    bio: 'Pesante, barbuto, in t-shirt bianca stretta: suda freddo solo all’ultimo colpo.',
+    bio: 'Bombetta, barba nera e grembiule di cuoio: suda freddo solo all’ultimo colpo.',
     furColor: 0xc98c82,
     snoutColor: 0xd89c92,
     jacketColor: 0xd2cec6,
@@ -81,14 +81,50 @@ export const CHARACTERS = [
     id: 'toar',
     name: 'Toar',
     species: 'Bufalo Rissoso',
-    bio: 'Colosso in camicia nera con corna ricurve. Quando grida «Dubito!» trema il tavolo.',
+    bio: 'Gilet gessato, cravatta rossa e corna d’oro. Quando grida «Dubito!» trema il tavolo.',
     furColor: 0x2a1f1b,
     snoutColor: 0x1e1816,
     jacketColor: 0x161618,
     accentColor: 0xc8922e,
     eyeColor: 0xd94426
+  },
+  {
+    id: 'corvo',
+    name: 'Corvo',
+    species: 'Corvo Croupier',
+    bio: 'Visiera verde, monocolo e memoria di ferro: conta ogni carta che tocca il tavolo.',
+    furColor: 0x23242e,
+    snoutColor: 0x4a4440,
+    jacketColor: 0x24344a,
+    accentColor: 0x2f8f56,
+    eyeColor: 0xdcb233
+  },
+  {
+    id: 'velvet',
+    name: 'Velvet',
+    species: 'Gatta Flapper',
+    bio: 'Perle, piuma e abito smeraldo: sorride sempre, soprattutto quando mente.',
+    furColor: 0x6c7384,
+    snoutColor: 0xdcdce0,
+    jacketColor: 0x0d5a40,
+    accentColor: 0xeee4d2,
+    eyeColor: 0x7ad94f
   }
 ];
+
+export const BOT_LEVELS = {
+  EASY: { id: 'EASY', label: 'Facile', hint: 'Si fidano spesso e bluffano male' },
+  NORMAL: { id: 'NORMAL', label: 'Normale', hint: 'Avversari equilibrati' },
+  EXPERT: { id: 'EXPERT', label: 'Esperto', hint: 'Contano carte e probabilità' }
+};
+
+// Regole che l'host può cambiare in lobby: min, max e valore predefinito.
+export const RULE_LIMITS = {
+  turnSeconds: { min: 0, max: 120, def: 45 }, // 0 = nessun limite di tempo
+  chambers: { min: 3, max: 6, def: 6 },
+  vials: { min: 1, max: 4, def: 2 },
+  jokers: { min: 0, max: 4, def: 2 }
+};
 
 export const MAX_PLAYERS = 12;
 export const DEFAULT_MAX_PLAYERS = 4;
@@ -164,3 +200,6 @@ export function getSeatPositions(seatCount = 4) {
 }
 
 export const SEAT_POSITIONS = getSeatPositions(4);
+
+// Siti da cui il gioco pubblicato può collegarsi a un server (altri: variabile ALLOWED_ORIGINS).
+export const APP_ORIGINS = ['https://matteo-canna.github.io'];

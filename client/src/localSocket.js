@@ -1,23 +1,7 @@
 import { io } from 'socket.io-client';
-import { GameRoom, generateRoomCode } from '../../server/gameEngine.js';
-import { EMOTES, GAME_MODES, MAX_PLAYERS, TABLE_LAYOUTS } from '../../shared/constants.js';
-
-const TABLE_SCOPED_EVENTS = new Set([
-  'game:roundStart',
-  'game:cardsPlayed',
-  'game:liarCalled',
-  'game:challenged',
-  'game:roulette',
-  'game:bidPlaced',
-  'game:diceReveal',
-  'game:poison',
-  'player:look',
-  'player:emote'
-]);
-
-function isPlainObject(v) {
-  return v !== null && typeof v === 'object' && !Array.isArray(v);
-}
+import { GameRoom, generateRoomCode, normalizeRules } from '../../server/gameEngine.js';
+import { COMMAND_NAMES, buildChat, buildEmote, canSeeEvent, cleanText, isPlainObject, runCommand } from '../../server/roomCommands.js';
+import { GAME_MODES, MAX_PLAYERS, TABLE_LAYOUTS } from '../../shared/constants.js';
 
 /**
  * Detects whether the app is served from a static host (like GitHub Pages)
@@ -41,7 +25,7 @@ export function detectStaticHost() {
  * Enables full Solo vs 3 Bots (Liar's Deck + Devil Card + Liar's Dice), custom
  * lobby setup, emotes, chat, and 3D animations on GitHub Pages with zero backend.
  */
-class LocalSocketClient {
+export class LocalSocketClient {
   constructor() {
     this.id = 'local-player-1';
     this.connected = true;
@@ -86,300 +70,89 @@ class LocalSocketClient {
   }
 
   _broadcastState(room) {
-    if (!room) return;
-    const state = room.getStateForPlayer(this.id);
-    if (state) this._dispatch('room:state', state);
+    if (room && room === this._getRoom()) this._dispatch('room:state', room.getStateForPlayer(this.id));
   }
 
   _leaveCurrentRoom() {
     const room = this._getRoom();
     if (!room) return;
-    const code = this.currentRoomCode;
+    this.rooms.delete(this.currentRoomCode);
     this.currentRoomCode = null;
-    const isEmpty = room.removePlayer(this.id);
-    if (isEmpty) {
-      room.clearTimers?.();
-      this.rooms.delete(code);
-    }
+    if (!room.removePlayer(this.id)) room.destroy();
   }
 
-  _dispatchRoomEvent(room, evName, evData) {
-    if (
-      TABLE_SCOPED_EVENTS.has(evName) &&
-      evData &&
-      typeof evData.tableIndex === 'number' &&
-      room.tables.length > 1
-    ) {
-      const me = room.players.find((p) => p.id === this.id);
-      const viewing = room.spectateMap.has(this.id)
-        ? room.spectateMap.get(this.id)
-        : (me?.tableIndex ?? 0);
-      if (viewing !== evData.tableIndex) return;
+  _openRoom(data, solo) {
+    const d = isPlainObject(data) ? data : {};
+    this._leaveCurrentRoom();
+    const code = generateRoomCode(this.rooms);
+    const seats = solo
+      ? Math.max(2, Math.min(MAX_PLAYERS, Number(d.maxPlayers) || 1 + (Number(d.botCount) || 3)))
+      : d.maxPlayers || 4;
+    const room = new GameRoom(
+      code, this.id, cleanText(d.playerName, 18), d.characterId, d.devilMode,
+      () => this._broadcastState(room),
+      (name, payload) => {
+        if (canSeeEvent(room, this.id, name, payload)) this._dispatch(name, payload);
+      },
+      d.gameMode || GAME_MODES.DECK,
+      {
+        maxPlayers: seats,
+        tableLayout: d.tableLayout || TABLE_LAYOUTS.SINGLE,
+        rules: normalizeRules({ turnSeconds: 0, ...(isPlainObject(d.rules) ? d.rules : {}) })
+      }
+    );
+    this.rooms.set(code, room);
+    this.currentRoomCode = code;
+    if (solo) {
+      room.fillWithBots(seats);
+      room.startMatch(this.id);
+    } else {
+      room.addBot(this.id);
+      this._broadcastState(room);
     }
-    this._dispatch(evName, evData);
+    return { ok: true, code };
   }
 
-  emit(event, payload, maybeAck) {
-    let data = payload;
-    let ack = maybeAck;
-    if (typeof payload === 'function') {
-      ack = payload;
-      data = undefined;
-    }
-
+  _handle(event, data) {
+    const room = this._getRoom();
     switch (event) {
-      case 'room:create': {
-        const { playerName, characterId, devilMode, gameMode, maxPlayers, tableLayout } = isPlainObject(data) ? data : {};
-        this._leaveCurrentRoom();
-        const code = generateRoomCode(this.rooms);
-        const room = new GameRoom(
-          code,
-          this.id,
-          playerName,
-          characterId,
-          devilMode,
-          () => this._broadcastState(room),
-          (evName, evData) => this._dispatchRoomEvent(room, evName, evData),
-          gameMode || GAME_MODES.DECK,
-          { maxPlayers: maxPlayers || 4, tableLayout: tableLayout || TABLE_LAYOUTS.SINGLE }
-        );
-        // Pre-fill 1 bot in GitHub Pages custom room so the player can tweak or start quickly
-        room.addBot(this.id);
-        this.rooms.set(code, room);
-        this.currentRoomCode = code;
-        this._broadcastState(room);
-        ack?.({ ok: true, code });
-        return this;
-      }
-
-      case 'room:createSolo': {
-        const {
-          playerName,
-          characterId,
-          devilMode,
-          gameMode,
-          botCount = 3,
-          maxPlayers,
-          tableLayout = TABLE_LAYOUTS.SINGLE
-        } = isPlainObject(data) ? data : {};
-        this._leaveCurrentRoom();
-        const code = generateRoomCode(this.rooms);
-        const totalSeats = Math.max(2, Math.min(MAX_PLAYERS, Number(maxPlayers) || (1 + Number(botCount || 3))));
-        const room = new GameRoom(
-          code,
-          this.id,
-          playerName,
-          characterId,
-          devilMode,
-          () => this._broadcastState(room),
-          (evName, evData) => this._dispatchRoomEvent(room, evName, evData),
-          gameMode || GAME_MODES.DECK,
-          { maxPlayers: totalSeats, tableLayout }
-        );
-        room.fillWithBots(totalSeats);
-        this.rooms.set(code, room);
-        this.currentRoomCode = code;
-        room.startMatch(this.id);
-        ack?.({ ok: true, code });
-        return this;
-      }
-
-      case 'room:setMaxPlayers': {
-        const room = this._getRoom();
-        if (!room || !isPlainObject(data)) return ack?.({ ok: false, error: 'Dati non validi.' }), this;
-        const res = room.setMaxPlayers(this.id, data.maxPlayers);
+      case 'room:create': return this._openRoom(data, false);
+      case 'room:createSolo': return this._openRoom(data, true);
+      case 'room:leave': this._leaveCurrentRoom(); return { ok: true };
+      case 'rooms:list': return { ok: true, rooms: [] };
+      case 'room:join':
+      case 'room:quickMatch':
+        return { ok: false, error: 'Questa versione gira nel tuo browser, senza server: puoi giocare solo contro i bot.' };
+      case 'room:kick': {
+        if (!room) return { ok: false, error: 'Non sei a nessun tavolo.' };
+        const res = room.kickPlayer(this.id, data?.playerId);
         if (res.ok) this._broadcastState(room);
-        ack?.(res);
-        return this;
+        return { ok: res.ok, error: res.error };
       }
-
-      case 'room:setTableLayout': {
-        const room = this._getRoom();
-        if (!room || !isPlainObject(data)) return ack?.({ ok: false, error: 'Dati non validi.' }), this;
-        const res = room.setTableLayout(this.id, data.tableLayout);
-        if (res.ok) this._broadcastState(room);
-        ack?.(res);
-        return this;
-      }
-
-      case 'room:moveTable': {
-        const room = this._getRoom();
-        if (!room || !isPlainObject(data)) return ack?.({ ok: false, error: 'Dati non validi.' }), this;
-        const res = room.movePlayerToTable(this.id, data.playerId, data.tableIndex);
-        if (res.ok) this._broadcastState(room);
-        ack?.(res);
-        return this;
-      }
-
-      case 'room:spectateTable': {
-        const room = this._getRoom();
-        if (!room || !isPlainObject(data)) return ack?.({ ok: false, error: 'Dati non validi.' }), this;
-        const res = room.setSpectateTable(this.id, data.tableIndex);
-        if (res.ok) this._broadcastState(room);
-        ack?.(res);
-        return this;
-      }
-
-      case 'room:fillBots': {
-        const room = this._getRoom();
-        if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' }), this;
-        room.fillWithBots(data?.targetCount || room.maxPlayers);
-        this._broadcastState(room);
-        ack?.({ ok: true });
-        return this;
-      }
-
-      case 'room:join': {
-        ack?.({
-          ok: false,
-          error: 'Su GitHub Pages il gioco gira direttamente nel browser in modalità Solo / Bot. Clicca "GIOCA VS 3 BOT" o "CREA STANZA"!'
-        });
-        return this;
-      }
-
-      case 'room:leave': {
-        this._leaveCurrentRoom();
-        return this;
-      }
-
-      case 'room:addBot': {
-        const room = this._getRoom();
-        if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' }), this;
-        const res = room.addBot(this.id);
-        if (res.ok) this._broadcastState(room);
-        ack?.(res);
-        return this;
-      }
-
-      case 'room:removeBot': {
-        const room = this._getRoom();
-        if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' }), this;
-        const res = room.removeBot(this.id);
-        if (res.ok) this._broadcastState(room);
-        ack?.(res);
-        return this;
-      }
-
-      case 'room:setGameMode': {
-        const room = this._getRoom();
-        if (!room || !isPlainObject(data)) return ack?.({ ok: false, error: 'Dati non validi.' }), this;
-        const res = room.setGameMode(this.id, data.gameMode);
-        if (res.ok) this._broadcastState(room);
-        ack?.(res);
-        return this;
-      }
-
-      case 'room:selectCharacter': {
-        const room = this._getRoom();
-        if (!room || !isPlainObject(data)) return ack?.({ ok: false, error: 'Dati non validi.' }), this;
-        const res = room.selectCharacter(this.id, data.characterId);
-        if (res.ok) this._broadcastState(room);
-        ack?.(res);
-        return this;
-      }
-
-      case 'room:toggleDevilMode': {
-        const room = this._getRoom();
-        if (!room || !isPlainObject(data)) return ack?.({ ok: false, error: 'Dati non validi.' }), this;
-        const res = room.setDevilMode(this.id, data.devilMode);
-        if (res.ok) this._broadcastState(room);
-        ack?.(res);
-        return this;
-      }
-
-      case 'room:start': {
-        const room = this._getRoom();
-        if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' }), this;
-        ack?.(room.startMatch(this.id));
-        return this;
-      }
-
-      case 'room:rematch': {
-        const room = this._getRoom();
-        if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' }), this;
-        ack?.(room.startMatch(this.id, { rematch: true }));
-        return this;
-      }
-
-      case 'room:returnLobby': {
-        const room = this._getRoom();
-        if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' }), this;
-        ack?.(room.returnToLobby(this.id));
-        return this;
-      }
-
-      case 'game:playCards': {
-        const room = this._getRoom();
-        if (!room || !isPlainObject(data)) return ack?.({ ok: false, error: 'Dati non validi.' }), this;
-        ack?.(room.playCards(this.id, data.cardIds));
-        return this;
-      }
-
-      case 'game:placeBid': {
-        const room = this._getRoom();
-        if (!room || !isPlainObject(data)) return ack?.({ ok: false, error: 'Dati non validi.' }), this;
-        ack?.(room.placeBid(this.id, data.quantity, data.face));
-        return this;
-      }
-
-      case 'game:callLiar':
-      case 'game:challenge': {
-        const room = this._getRoom();
-        if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' }), this;
-        ack?.(room.callLiar(this.id));
-        return this;
-      }
-
-      case 'game:callSpotOn': {
-        const room = this._getRoom();
-        if (!room) return ack?.({ ok: false, error: 'Non sei in nessuna stanza.' }), this;
-        ack?.(room.callSpotOn(this.id));
-        return this;
-      }
-
       case 'player:emote': {
-        const room = this._getRoom();
-        if (!room || !isPlainObject(data) || !EMOTES[data.emote]) return this;
-        const player = room.players.find((p) => p.id === this.id);
-        if (!player || !player.alive) return this;
-        this._dispatch('player:emote', {
-          playerId: this.id,
-          playerName: player.name,
-          emote: data.emote
-        });
-        return this;
+        const payload = buildEmote(room, this.id, data);
+        if (payload) this._dispatch('player:emote', payload);
+        return { ok: Boolean(payload) };
       }
-
       case 'chat:send': {
-        const room = this._getRoom();
-        if (!room || !isPlainObject(data)) return this;
-        const player = room.players.find((p) => p.id === this.id);
-        if (!player) return this;
-        const clean = String(data.text || '').trim().slice(0, 140);
-        if (!clean) return this;
-        this._dispatch('chat:message', {
-          playerId: player.id,
-          name: player.name,
-          text: clean,
-          ts: Date.now()
-        });
-        return this;
+        const payload = buildChat(room, this.id, data);
+        if (payload) this._dispatch('chat:message', payload);
+        return { ok: Boolean(payload) };
       }
-
-      case 'rtc:mute': {
-        const room = this._getRoom();
-        if (!room || !isPlainObject(data)) return this;
-        const player = room.players.find((p) => p.id === this.id);
-        if (player) {
-          player.muted = Boolean(data.muted);
-          this._broadcastState(room);
-        }
-        return this;
+      default: {
+        if (!COMMAND_NAMES.includes(event)) return { ok: true };
+        const { silent, ...res } = runCommand(room, this.id, event, data);
+        if (res.ok && !silent) this._broadcastState(room);
+        return res;
       }
-
-      default:
-        return this;
     }
+  }
+
+  emit(event, ...args) {
+    const ack = typeof args.at(-1) === 'function' ? args.pop() : null;
+    const res = this._handle(event, args[0]);
+    ack?.(res);
+    return this;
   }
 }
 
@@ -389,5 +162,13 @@ export function createGameSocket() {
   }
   const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const customServer = params?.get('server');
-  return customServer ? io(customServer) : io();
+  if (customServer) {
+    try {
+      const url = new URL(/^https?:\/\//i.test(customServer) ? customServer : `https://${customServer}`);
+      return io(url.origin);
+    } catch {
+      return new LocalSocketClient();
+    }
+  }
+  return io();
 }
