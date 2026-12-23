@@ -1,5 +1,5 @@
 import QRCode from 'qrcode';
-import { APP_VERSION_LABEL, CHARACTERS, GAME_PHASES, TABLE_LAYOUTS, splitTables } from '../../shared/constants.js';
+import { APP_VERSION_LABEL, CHARACTERS, GAME_MODES, GAME_PHASES, TABLE_LAYOUTS, splitTables } from '../../shared/constants.js';
 import { FELT_STYLES, BACK_STYLES, getBackPreview } from './decoTextures.js';
 import { ACHIEVEMENTS, isUnlocked } from './profile.js';
 import { h, icon, iconButton, isPhone, portrait, choice, toggle, field } from './dom.js';
@@ -122,8 +122,17 @@ export function openRules(app) {
     )
   ], {
     wide: true,
-    footer: h('button', { type: 'button', class: 'btn btn-brass', onClick: (e) => { e.target.closest('dialog').close(); app.startTutorial(); } }, t('Prova con la partita guidata'))
+    footer: h('button', { type: 'button', class: 'btn btn-brass', onClick: (e) => { e.target.closest('dialog').close(); openTutorial(app); } }, t('Prova con la partita guidata'))
   });
+}
+
+/** La partita guidata esiste per tutti e due i giochi. */
+export function openTutorial(app) {
+  const pick = (gameMode, art, label, hint) => h('button', { type: 'button', class: 'table-option', onClick: (e) => { e.target.closest('dialog').close(); app.startTutorial(gameMode); } },
+    h('span', { class: `mode-art ${art}`, 'aria-hidden': 'true' }), h('strong', {}, label), h('small', {}, hint));
+  openModal(t('Partita guidata'), h('div', { class: 'table-options' },
+    pick(GAME_MODES.DECK, 'mode-deck', t('Carte e revolver'), t('Posa carte coperte e menti bene.')),
+    pick(GAME_MODES.DICE, 'mode-dice', t('Dadi e veleno'), t('Punta sui dadi di tutto il tavolo.'))));
 }
 
 /* ---------- Profilo ---------- */

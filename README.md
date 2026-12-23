@@ -9,7 +9,7 @@ Gioco di bluff in 3D ambientato in un locale clandestino del 1924. Si gioca nel 
 - **Carte e revolver.** Il tavolo chiede assi, re o regine. Posi da 1 a 3 carte coperte e giuri che sono quelle giuste. Chi non ti crede grida «Dubito!»: chi perde il confronto preme il grilletto. Con la Carta del Diavolo c'è una trappola nel mazzo.
 - **Dadi e veleno.** Ognuno ha 5 dadi sotto il bicchiere. Si punta su quanti dadi uguali ci sono in tutto il tavolo; l'uno vale come jolly. Chi sbaglia beve. Con «Esatto!» fai bere tutti gli altri.
 
-La voce **Impara giocando** apre una partita guidata; le regole complete sono in **Regole**.
+La voce **Impara giocando** apre una partita guidata, a carte o a dadi; le regole complete sono in **Regole**.
 
 ## Avvio
 

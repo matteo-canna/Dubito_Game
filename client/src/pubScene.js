@@ -2524,6 +2524,11 @@ export class PubScene {
     this.life.after(delay, () => this.avatars.get(playerId)?.avatar.react(name));
   }
 
+  /** Barman, pianista, cliente e palco reagiscono a 'shot', 'liar' o 'win'. */
+  reactRoom(event) {
+    if (!this.fastMode) this.life.react(event);
+  }
+
   /** Inizio giro: il mazzo distribuisce le carte, oppure tutti scuotono i dadi. */
   startRound() {
     // un attimo dopo: lo stato con i nuovi posti deve essere già arrivato
@@ -2774,6 +2779,7 @@ export class PubScene {
         this.cameraShake = mine ? 0.55 : 0.45;
         this.chromaticBurst = mine ? 1.6 : 1.4;
         this.life.gunshot();
+        this.reactRoom('shot');
         const head = entry?.avatar.getHeadWorldPosition(new THREE.Vector3());
         if (head) {
           this.muzzleLight.position.copy(head).setY(head.y + 0.1);

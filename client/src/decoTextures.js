@@ -10,7 +10,7 @@ export const FELT_STYLES = {
   petrolio: { label: 'Ottanio', inner: '#146266', mid: '#0d464a', edge: '#062225', gold: '234,198,124' },
   prugna: { label: 'Prugna reale', inner: '#56265c', mid: '#3a1840', edge: '#1b091f', gold: '232,196,132' },
   ambra: { label: 'Ambra antica', inner: '#7a4b1a', mid: '#56320f', edge: '#2a1606', gold: '246,214,142' },
-  avorio_sala: { label: 'Perla art déco', inner: '#b8a88a', mid: '#8e7e63', edge: '#4d4334', gold: '250,224,158' }
+  avorio_sala: { label: 'Perla art déco', inner: '#756a55', mid: '#554b3a', edge: '#2a241a', gold: '252,234,184' }
 };
 
 export const BACK_STYLES = {

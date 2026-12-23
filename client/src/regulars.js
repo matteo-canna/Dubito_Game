@@ -114,7 +114,8 @@ export class Regular {
     // Avanzamento reazione senza allocazioni
     if (this._eventLeft > 0) {
       this._eventLeft = Math.max(0, this._eventLeft - dt);
-      if (this._eventLeft === 0) this._event = null;
+    } else if (this._eventBlend < 0.01) {
+      this._event = null; // solo quando la posa è rientrata, o le braccia scattano
     }
     const evProgress = this._event ? 1 - this._eventLeft / this._eventDur : 0;
     const targetBlend = this._event
@@ -209,7 +210,7 @@ export class Regular {
     } else if (this.pose === 'barman') {
       // Routine naturale: asciuga il bicchiere, lo controlla alla luce, poi guarda il tavolo
       const cycle = (t * 0.14) % 1;
-      const polish = cycle < 0.52 ? 1 : 0;
+      const polish = Math.max(0, Math.min(1, cycle / 0.04, (0.52 - cycle) / 0.04));
       const inspect = cycle >= 0.52 && cycle < 0.76 ? Math.sin(((cycle - 0.52) / 0.24) * Math.PI) : 0;
       bodyRx = 0.04 + Math.sin(t * 0.55) * 0.025;
       bodyRy = Math.sin(t * 0.35) * 0.07;

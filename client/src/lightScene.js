@@ -79,5 +79,5 @@ export class LightScene {
 for (const name of [
   'setQuality', 'setLookSensitivity', 'setCosmetics', 'setCloseup', 'setViewShift', 'setMode', 'setVialCount', 'setTensionMode',
   'syncPlayers', 'syncMyDice', 'setPeekingDice', 'clearHand', 'setCanSelectCards', 'setExternalHoverCardId', 'recenterCamera', 'startRound',
-  'react', 'triggerPlayerEmote', 'triggerPlayerAccuse', 'setRemoteLook', 'setPlayerSpeakingLevel', 'animateCardsPlayed'
+  'react', 'reactRoom', 'triggerPlayerEmote', 'triggerPlayerAccuse', 'setRemoteLook', 'setPlayerSpeakingLevel', 'animateCardsPlayed'
 ]) LightScene.prototype[name] = nothing;

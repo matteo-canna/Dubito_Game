@@ -328,6 +328,7 @@ class App {
     this.hud.reset();
     this.scene.setFastMode(false);
     this.scene.setTensionMode(false);
+    this.sound.setMusicMood('calm');
     $('vignette').className = '';
     this.render();
   }
@@ -396,6 +397,9 @@ class App {
     } else scene.syncHand(state.yourHand, me.seatIndex);
     const tense = [GAME_PHASES.ROULETTE, GAME_PHASES.POISON, GAME_PHASES.REVEALING].includes(state.phase) && state.speed === 1;
     scene.setTensionMode(tense);
+    // la musica si fa cupa quando si rischia e per tutto il duello finale
+    const duel = state.players.length > 2 && state.players.filter((p) => p.alive).length <= 2;
+    this.sound.setMusicMood(tense || (duel && state.phase !== GAME_PHASES.MATCH_OVER) ? 'tense' : 'calm');
     $('vignette').classList.toggle('is-tense', tense);
     const seats = getSeatPositions(slots);
     for (const p of state.players) {
@@ -439,11 +443,11 @@ class App {
     return this.enter('room:createSolo', { gameMode: mode, maxPlayers: seats, tableLayout: seats > 4 ? layout : TABLE_LAYOUTS.SINGLE, devilMode: devil && mode === GAME_MODES.DECK, rules });
   }
 
-  startTutorial() {
+  startTutorial(gameMode = GAME_MODES.DECK) {
     if (this.state) this.leave();
     this.net.goLocal();
     this.tutorial = new Tutorial(this);
-    return this.enter('room:createSolo', { gameMode: GAME_MODES.DECK, maxPlayers: 3, devilMode: false, rules: { ...DEFAULT_RULES, botLevel: 'EASY' } });
+    return this.enter('room:createSolo', { gameMode, maxPlayers: 3, devilMode: false, rules: { ...DEFAULT_RULES, botLevel: 'EASY' } });
   }
 
   finishTutorial() {
@@ -637,6 +641,7 @@ class App {
     on('game:liarCalled', ({ challengerId, accusedId, cards, outcome }) => {
       sound.playLiarCall();
       this.scene.triggerPlayerAccuse(challengerId, accusedId);
+      this.scene.reactRoom('liar');
       this.hud.bubble(challengerId, t('Dubito!'), 'is-red');
       this.hud.banner(isMe(challengerId) ? t('Hai dubitato!') : t('{name} dubita!', { name: this.nameOf(challengerId) }), t('Si scoprono le carte di {name}', { name: this.nameOf(accusedId) }), 'is-red', 1800);
       this.scene.animateRevealCards(cards, () => sound.playCardFlip());
@@ -669,6 +674,7 @@ class App {
         this.hud.banner(t('Esatto!'), `${real} ${t('Bevono tutti tranne {name}.', { name: challenger })}`, 'is-red', 3200);
       } else {
         sound.playLiarCall();
+        this.scene.reactRoom('liar');
         const loser = outcome === 'LIED' ? bidder : challenger;
         this.scene.react(outcome === 'LIED' ? bidderId : challengerId, 'caught', 2.4);
         this.hud.banner(spot ? t('Non era esatto') : outcome === 'LIED' ? t('Era una bugia') : t('Era la verità'), `${real} ${t('Beve {name}.', { name: loser })}`, 'is-red', 3200);
@@ -712,7 +718,10 @@ class App {
     });
 
     net.on('game:matchOver', ({ tableIndex, winnerId, winnerName }) => {
-      if (this.state && (this.state.tableCount <= 1 || tableIndex === this.state.viewingTableIndex)) this.scene.react(winnerId, 'cheers', 0.9);
+      if (this.state && (this.state.tableCount <= 1 || tableIndex === this.state.viewingTableIndex)) {
+        this.scene.react(winnerId, 'cheers', 0.9);
+        this.scene.reactRoom('win');
+      }
       if (this.state?.tableCount > 1 && tableIndex !== this.state.viewingTableIndex) this.toast(t('Tavolo {n}: vince {name}.', { n: tableIndex + 1, name: winnerName }));
     });
   }

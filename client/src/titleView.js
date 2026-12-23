@@ -1,7 +1,7 @@
 import { BOT_LEVELS, CHARACTERS, GAME_MODES, RULE_LIMITS, TABLE_LAYOUTS } from '../../shared/constants.js';
 import { h, icon, portrait, choice, toggle, field } from './dom.js';
 import { t, tServer } from './i18n.js';
-import { openProfile, openRules, openSettings } from './panels.js';
+import { openProfile, openRules, openSettings, openTutorial } from './panels.js';
 
 export const modeName = (mode) => (mode === GAME_MODES.DICE ? t('Dadi e veleno') : t('Carte e revolver'));
 
@@ -94,7 +94,7 @@ function home(app, prefs) {
       h('button', { type: 'button', class: `btn btn-big ${app.invite ? '' : 'btn-red'}`, onClick: () => app.goTitle('solo') }, t('Gioca contro i bot')),
       h('button', { type: 'button', class: 'btn btn-big', onClick: () => app.goTitle('friends') }, t('Gioca con gli amici'))),
     h('nav', { class: 'menu-small' },
-      h('button', { type: 'button', class: 'link', onClick: () => app.startTutorial() }, icon('book'), app.profile.tutorialDone ? t('Partita guidata') : t('Impara giocando')),
+      h('button', { type: 'button', class: 'link', onClick: () => openTutorial(app) }, icon('book'), app.profile.tutorialDone ? t('Partita guidata') : t('Impara giocando')),
       h('button', { type: 'button', class: 'link', onClick: () => openRules(app) }, icon('eye'), t('Regole')),
       h('button', { type: 'button', class: 'link', onClick: () => openProfile(app) }, icon('person'), t('Profilo')),
       h('button', { type: 'button', class: 'link', onClick: () => openSettings(app) }, icon('gear'), t('Impostazioni')))

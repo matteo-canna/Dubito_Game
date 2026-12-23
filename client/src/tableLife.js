@@ -123,6 +123,7 @@ export class TableLife {
 
     // Respiro discreto del palco esistente (alone e sipario) senza nuove luci né mesh
     this._stageClock += dt;
+    let sway = 0.0025;
     if (this._stageLeft > 0) {
       this._stageLeft = Math.max(0, this._stageLeft - dt);
       if (this._stageLeft === 0) this._stageEvent = null;
@@ -133,14 +134,16 @@ export class TableLife {
       if (this._stageEvent) {
         const p = 1 - this._stageLeft / this._stageDur;
         const env = Math.sin(p * Math.PI);
-        if (this._stageEvent === 'shot') op -= env * 0.09 + Math.sin(p * 34) * 0.025 * (1 - p);
+        if (this._stageEvent === 'shot') {
+          op -= env * 0.09 + Math.sin(p * 34) * 0.025 * (1 - p);
+          sway += env * 0.006;
+        }
         else if (this._stageEvent === 'liar') op -= env * 0.065;
         else if (this._stageEvent === 'win') op += env * 0.1;
       }
       stage.glow.material.opacity = Math.max(0.08, Math.min(0.36, op));
     }
     if (stage?.curtain) {
-      const sway = this._stageEvent === 'shot' ? 0.008 : 0.0025;
       stage.curtain.rotation.z = Math.sin(this._stageClock * 0.9) * sway;
     }
 
