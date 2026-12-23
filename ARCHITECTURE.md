@@ -45,6 +45,11 @@ Ogni evento passa da un unico punto che applica i limiti di frequenza, risponde 
 - [voiceChat.js](client/src/voiceChat.js): WebRTC da persona a persona, con la voce che arriva dal posto a sedere.
 - [client/public/sw.js](client/public/sw.js): il gioco si installa e funziona senza rete contro i bot.
 
+## App per macOS e nuove versioni
+
+- [main.cjs](electron/main.cjs) apre la finestra e il server interno; [updater.cjs](electron/updater.cjs) cerca l'ultima release, la scarica, ne controlla l'impronta e la installa alla chiusura o quando si preme l'avviso.
+- Per pubblicare una versione cambia il numero in `package.json`, `package-lock.json`, `shared/constants.js` e `client/public/version.json`: un test fallisce se non coincidono. All'unione in `main`, [mac.yml](.github/workflows/mac.yml) crea l'app universale, la prova su un Mac Apple e uno Intel con [mac-update.mjs](test/mac/mac-update.mjs) e pubblica la release.
+
 ## Scena 3D
 
 - [pubScene.js](client/src/pubScene.js) gestisce visuale, carte, dadi ed effetti; [stage.js](client/src/stage.js) il locale e [regulars.js](client/src/regulars.js) i clienti sullo sfondo.

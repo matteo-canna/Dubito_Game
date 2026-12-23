@@ -1,6 +1,6 @@
 {
   "name": "liars-bar-demo",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
@@ -32,6 +32,8 @@
     "mac": {
       "category": "public.app-category.games",
       "target": "dir",
+      "identity": "-",
+      "hardenedRuntime": false,
       "icon": "build/icon.png",
       "extendInfo": {
         "NSSupportsAutomaticGraphicsSwitching": false,

@@ -126,11 +126,15 @@ class App {
     const desktop = window.dubitoDesktop;
     if (desktop?.isDesktop) {
       const res = await desktop.checkForUpdates().catch(() => null);
-      if (res?.updateAvailable) this.offerUpdate(res.latestDisplay, async () => {
-        this.toast(t('Scarico l’aggiornamento: l’app si riavvia da sola.'));
+      if (!res?.updateAvailable) return;
+      // si scarica mentre si gioca: se nessuno preme l'avviso, entra in funzione alla prossima apertura
+      const { ready } = await desktop.prepareUpdate();
+      const text = ready ? 'La versione {v} è pronta: riavvia adesso' : 'È uscita la versione {v}: aggiorna adesso';
+      this.offerUpdate(res.latestDisplay, async () => {
+        if (!ready) this.toast(t('Scarico l’aggiornamento: l’app si riavvia da sola.'));
         const done = await desktop.performAutoUpdate();
-        if (!done?.restarting) this.toast(t('Aggiornamento non riuscito. Riprova più tardi.'));
-      });
+        if (!done?.restarting) this.toast(t(done?.openedBrowser ? 'Non riesco ad aggiornarmi da sola: scarica la nuova versione dalla pagina che si è aperta.' : 'Aggiornamento non riuscito. Riprova più tardi.'));
+      }, text);
       return;
     }
     try {
@@ -139,8 +143,8 @@ class App {
     } catch { /* senza rete resta la versione che c'è */ }
   }
 
-  offerUpdate(version, run) {
-    this.update = { text: t('È uscita la versione {v}: aggiorna adesso', { v: version }), run };
+  offerUpdate(version, run, text = 'È uscita la versione {v}: aggiorna adesso') {
+    this.update = { text: t(text, { v: version }), run };
     if (!this.state) this.render();
   }
 

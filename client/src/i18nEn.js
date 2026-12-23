@@ -137,6 +137,8 @@ export const EN = {
   'Il tavolo non esiste più: il server è ripartito o sei rimasto fuori troppo a lungo.': 'That table is gone: the server restarted, or you were away too long.',
   'Scarico l’aggiornamento: l’app si riavvia da sola.': 'Downloading the update: the app will restart on its own.',
   'Aggiornamento non riuscito. Riprova più tardi.': 'The update failed. Try again later.',
+  'La versione {v} è pronta: riavvia adesso': 'Version {v} is ready: restart now',
+  'Non riesco ad aggiornarmi da sola: scarica la nuova versione dalla pagina che si è aperta.': 'The app could not update itself: download the new version from the page that just opened.',
   'È uscita la versione {v}: aggiorna adesso': 'Version {v} is out: update now',
   'Ospite': 'Guest',
   'Guarda la partita': 'Watch the game',

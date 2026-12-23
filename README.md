@@ -51,6 +51,12 @@ Chi apre il tavolo può scegliere le regole, renderlo pubblico, silenziare o all
 
 ## App per macOS
 
+Scarica il file `.zip` dalla [pagina delle versioni](https://github.com/matteo-canna/liars-bar-3d-demo/releases/latest), aprilo e sposta l'app in Applicazioni. Va bene per i Mac Intel e Apple, da macOS 13. L'app non è firmata con un certificato Apple: la prima volta macOS può bloccarla, e si autorizza da Impostazioni di Sistema, Privacy e sicurezza, «Apri comunque».
+
+Poi si aggiorna da sola: scarica la nuova versione mentre giochi e la usa dalla volta dopo, oppure subito se premi l'avviso nella schermata iniziale.
+
+Per provarla dal codice:
+
 ```bash
 npm run electron:dev
 ```

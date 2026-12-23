@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { APP_VERSION, APP_VERSION_LABEL } from '../shared/constants.js';
+
+const { createUpdater, compareVersions, displayVersion } = createRequire(import.meta.url)('../electron/updater.cjs');
+const json = (file) => JSON.parse(fs.readFileSync(new URL(`../${file}`, import.meta.url)));
+const REPO = 'https://github.com/matteo-canna/liars-bar-3d-demo';
+
+test('Every file announces the same version', () => {
+  const lock = json('package-lock.json');
+  const site = json('client/public/version.json');
+  assert.deepEqual([json('package.json').version, lock.version, lock.packages[''].version, site.version], Array(4).fill(APP_VERSION));
+  assert.deepEqual([site.displayVersion, displayVersion(APP_VERSION)], [APP_VERSION_LABEL, APP_VERSION_LABEL]);
+  assert.equal(compareVersions('v2.10.0', '2.9.9'), 1);
+  assert.equal(compareVersions('2.1', '2.1.0'), 0);
+});
+
+/** Una finta app installata, una finta release e un finto Mac. */
+function setup(t, { asset = {}, assets, system = '15.0', body = 'pacchetto', broken = false } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dubito-test-'));
+  const bundle = path.join(dir, 'Dubito.app');
+  const write = (root, text) => {
+    fs.mkdirSync(path.join(root, 'Contents', 'MacOS'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'Contents', 'MacOS', 'Dubito'), text);
+  };
+  write(bundle, 'vecchia');
+  const url = `${REPO}/releases/download/v9.0.0/Dubito-9.0.0-mac.zip`;
+  const digest = `sha256:${createHash('sha256').update('pacchetto').digest('hex')}`;
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (address) => {
+    calls.push(String(address));
+    return address === url ? new Response(body) : Response.json({ tag_name: 'v9.0.0', html_url: REPO, assets: assets || [{ name: 'Dubito-9.0.0-mac.zip', browser_download_url: url, digest, ...asset }] });
+  });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const opened = [];
+  const relaunched = [];
+  const updater = createUpdater({
+    version: '2.0.0',
+    exePath: path.join(bundle, 'Contents', 'MacOS', 'Dubito'),
+    rootDir: dir,
+    openPage: (page) => opened.push(page),
+    relaunch: () => relaunched.push(true),
+    tools: {
+      extract: async (_zip, out) => { if (!broken) write(path.join(out, 'Dubito.app'), 'nuova'); },
+      minimumSystem: async () => '13.0',
+      system: () => system
+    }
+  });
+  return { updater, calls, opened, relaunched, url, dir, installed: () => fs.readFileSync(path.join(bundle, 'Contents', 'MacOS', 'Dubito'), 'utf8') };
+}
+
+test('The Mac app downloads in the background and changes only when it quits', async (t) => {
+  const s = setup(t);
+  assert.deepEqual(await s.updater.check(), { updateAvailable: true, latestDisplay: 'v 9.0' });
+  const [first, second] = await Promise.all([s.updater.prepare(), s.updater.prepare()]);
+  assert.ok(first.ready && second.ready);
+  assert.equal(s.calls.filter((c) => c === s.url).length, 1, 'one download even when asked twice');
+  assert.equal(s.installed(), 'vecchia');
+  assert.equal(s.updater.installOnQuit(), true);
+  assert.equal(s.installed(), 'nuova');
+  assert.deepEqual(fs.readdirSync(s.dir), ['Dubito.app']);
+  assert.equal(s.updater.installOnQuit(), false);
+});
+
+test('Pressing the notice installs and restarts at once', async (t) => {
+  const s = setup(t);
+  assert.deepEqual(await s.updater.perform(), { ok: true, restarting: true });
+  assert.equal(s.installed(), 'nuova');
+  await new Promise((done) => setTimeout(done, 500));
+  assert.equal(s.relaunched.length, 1);
+});
+
+test('A bad package never replaces the app in use', async (t) => {
+  for (const [why, options] of Object.entries({
+    'damaged download': { body: 'altro' },
+    'macOS too old': { system: '12.7' },
+    'no app inside': { broken: true },
+    'package from elsewhere': { asset: { browser_download_url: 'https://example.com/Dubito-mac.zip' } },
+    'release without a package': { assets: [] }
+  })) {
+    await t.test(why, async (sub) => {
+      const s = setup(sub, options);
+      assert.equal((await s.updater.prepare()).ready, false);
+      assert.equal((await s.updater.perform()).ok, false);
+      assert.equal(s.updater.installOnQuit(), false);
+      assert.equal(s.installed(), 'vecchia');
+    });
+  }
+});
