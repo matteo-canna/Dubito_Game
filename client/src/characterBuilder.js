@@ -1072,7 +1072,7 @@ export class CharacterAvatar {
   }
 
   resetActions() {
-    this.motion.clip = null;
+    this.motion.cut();
     this.motion.idle = null;
     this.stow();
   }

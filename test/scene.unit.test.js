@@ -109,6 +109,25 @@ test('Every gesture ends, keeps the skeleton finite and puts the props back', ()
   }
 });
 
+test('A gesture that interrupts another leaves the cards where they belong', () => {
+  const avatar = new CharacterAvatar('velvet', 'Test');
+  avatar.setGameMode?.('DECK');
+  avatar.setCardCount(5);
+  avatar.triggerDeal(1);
+  play(avatar, 0.5);
+  let thrown = 0;
+  avatar.setCardCount(3);
+  avatar.triggerCardThrow(2, () => thrown++);
+  play(avatar, 0.05);
+  assert.equal(avatar.cardFan.children.length, 1, 'the hand stays visible when the deal is cut short');
+  avatar.act('accuse', { dir: [0, 0, 1] });
+  assert.equal(thrown, 1, 'cards of an interrupted throw still reach the pile');
+  play(avatar, 3);
+  assert.equal(avatar.fanCount, 3);
+  assert.equal(thrown, 1);
+  avatar.dispose();
+});
+
 test('A shot is heard only when the revolver is at the head', () => {
   const avatar = new CharacterAvatar('bristle', 'Test');
   let at = null;
