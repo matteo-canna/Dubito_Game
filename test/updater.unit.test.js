@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { verdict } from './mac/ready.mjs';
 import { APP_VERSION, APP_VERSION_LABEL } from '../shared/constants.js';
 
 const { createUpdater, compareVersions, displayVersion } = createRequire(import.meta.url)('../electron/updater.cjs');
@@ -91,4 +92,16 @@ test('A bad package never replaces the app in use', async (t) => {
       assert.equal(s.installed(), 'vecchia');
     });
   }
+});
+
+test('A Mac release needs the Intel check and tolerates only an Apple check that never started', () => {
+  const job = (os, conclusion, ran = true) => ({ name: `update (${os})`, conclusion, runner_name: ran ? 'runner' : '', steps: ran ? [{}] : [] });
+  const ok = (intel, apple) => verdict([intel && job('macos-15-intel', ...intel), apple && job('macos-latest', ...apple)].filter(Boolean)).ok;
+  assert.equal(ok(['success'], ['success']), true);
+  assert.equal(ok(['success'], ['cancelled', false]), true);
+  assert.equal(ok(['success'], ['failure']), false);
+  assert.equal(ok(['success'], ['cancelled']), false, 'stopped half way is not a missing Mac');
+  assert.equal(ok(['success'], null), false);
+  assert.equal(ok(['cancelled', false], ['success']), false);
+  assert.equal(ok(['failure'], ['success']), false);
 });
