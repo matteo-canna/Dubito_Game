@@ -31,9 +31,16 @@ export class Tutorial {
   }
 
   onState(state) {
-    if (state.gameMode !== GAME_MODES.DECK) return;
     const me = state.players.find((p) => p.id === state.yourId);
     if (!me) return;
+    if (state.gameMode === GAME_MODES.DECK) {
+      this.onDeckState(state, me);
+    } else if (state.gameMode === GAME_MODES.DICE) {
+      this.onDiceState(state, me);
+    }
+  }
+
+  onDeckState(state, me) {
     if (state.phase === GAME_PHASES.PLAYING) {
       this.once('table', t('In alto leggi la carta del giro: {cards}. Tutti giurano di giocare solo quella. Il jolly vale sempre.', { cards: cardPlural(state.tableCard) }));
       const mine = state.currentTurnId === state.yourId;
@@ -49,6 +56,31 @@ export class Tutorial {
       this.once('roulette', t('Chi perde il confronto preme il grilletto. I pallini accanto al ritratto contano i colpi già tentati: più ne vedi, più il prossimo è pericoloso.'));
     } else if (state.phase === GAME_PHASES.MATCH_OVER) {
       this.once('end', t('Partita finita. Ora sai tutto: prova un tavolo vero, oppure i dadi.'));
+      this.app.finishTutorial();
+    }
+    if (!me.alive) this.once('dead', t('Sei fuori, capita. Premi «Avanti veloce» per vedere subito chi vince.'));
+  }
+
+  onDiceState(state, me) {
+    if (state.phase === GAME_PHASES.PLAYING) {
+      this.once('dice_own', t('Ognuno ha 5 dadi nascosti sotto il bicchiere. In basso vedi i tuoi: l’occhio ti fa coprire o sbirciare i dadi.'));
+      this.once('dice_wild', t('L’uno vale come jolly e conta per qualsiasi faccia, tranne quando si punta proprio sugli uno.'));
+      const mine = state.currentTurnId === state.yourId;
+      if (mine) {
+        if (!state.currentBid) {
+          this.once('dice_open', t('Tocca a te aprire il giro. Scegli quantità e faccia pensando a tutti i dadi del tavolo, poi premi il pulsante dorato.'));
+        } else {
+          this.once('dice_raise', t('Tocca a te. Per alzare la puntata aumenta la quantità, oppure scegli una faccia più alta con la stessa quantità.'));
+          if (state.currentBid.playerId !== state.yourId) {
+            this.once('dice_doubt', t('Se pensi che al tavolo ci siano meno dadi di quelli puntati, premi «Dubito!». Si alzano i bicchieri e chi ha torto beve.'));
+            this.once('dice_spoton', t('Se credi che il numero al tavolo sia identico alla puntata, premi «Esatto!». Se indovini, bevono tutti gli altri.'));
+          }
+        }
+      }
+    } else if (state.phase === GAME_PHASES.POISON) {
+      this.once('dice_poison', t('Chi perde il confronto beve una fiala di veleno. Le fiale accanto al ritratto indicano quante vite restano.'));
+    } else if (state.phase === GAME_PHASES.MATCH_OVER) {
+      this.once('dice_end', t('Partita finita. Ora conosci anche i dadi: prova un tavolo vero, oppure le carte.'));
       this.app.finishTutorial();
     }
     if (!me.alive) this.once('dead', t('Sei fuori, capita. Premi «Avanti veloce» per vedere subito chi vince.'));
