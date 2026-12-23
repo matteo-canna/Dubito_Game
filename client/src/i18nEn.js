@@ -527,5 +527,15 @@ export const EN = {
   'Il server non risponde. Controlla la connessione.': 'The server isn’t responding. Check your connection.',
   'Nessun microfono trovato.': 'No microphone found.',
   'Microfono bloccato: consenti l’accesso dalle impostazioni del browser.': 'Microphone blocked: allow access in your browser settings.',
-  'Il browser concede il microfono solo su indirizzi https:// o su localhost. Apri il gioco da un indirizzo sicuro per parlare.': 'Browsers only allow the microphone on https:// addresses or localhost. Open the game from a secure address to talk.'
+  'Il browser concede il microfono solo su indirizzi https:// o su localhost. Apri il gioco da un indirizzo sicuro per parlare.': 'Browsers only allow the microphone on https:// addresses or localhost. Open the game from a secure address to talk.',
+
+  // Contenuti
+  'Ognuno ha 5 dadi nascosti sotto il bicchiere. In basso vedi i tuoi: l’occhio ti fa coprire o sbirciare i dadi.': 'Everyone has 5 dice hidden under their cup. You see yours at the bottom: the eye button hides or reveals them.',
+  'L’uno vale come jolly e conta per qualsiasi faccia, tranne quando si punta proprio sugli uno.': 'Ones are wild and count as any face, except when the bid is on ones.',
+  'Tocca a te aprire il giro. Scegli quantità e faccia pensando a tutti i dadi del tavolo, poi premi il pulsante dorato.': 'You open the round. Pick a quantity and face across every die at the table, then press the gold button.',
+  'Tocca a te. Per alzare la puntata aumenta la quantità, oppure scegli una faccia più alta con la stessa quantità.': 'Your turn. To raise the bid, increase the quantity, or pick a higher face at the same quantity.',
+  'Se pensi che al tavolo ci siano meno dadi di quelli puntati, premi «Dubito!». Si alzano i bicchieri e chi ha torto beve.': 'If you think there are fewer matching dice on the table, press “Liar!”. Cups lift and whoever is wrong drinks.',
+  'Se credi che il numero al tavolo sia identico alla puntata, premi «Esatto!». Se indovini, bevono tutti gli altri.': 'If you think the count on the table matches the bid exactly, press “Spot on!”. Guess right and everyone else drinks.',
+  'Chi perde il confronto beve una fiala di veleno. Le fiale accanto al ritratto indicano quante vite restano.': 'Whoever loses the call drinks a vial of poison. The vials next to your portrait show how many lives are left.',
+  'Partita finita. Ora conosci anche i dadi: prova un tavolo vero, oppure le carte.': 'Match over. Now you know dice too: try a real table, or play cards.'
 };
