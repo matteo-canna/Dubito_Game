@@ -1,46 +1,10 @@
 {
   "name": "liars-bar-demo",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
   "description": "Dubito! 3D: gioco di bluff per 2-12 persone o contro i bot (Three.js, Socket.IO, WebRTC, app macOS con Electron)",
-  "scripts": {
-    "dev": "concurrently -k \"npm run dev:server\" \"npm run dev:client\"",
-    "dev:server": "node server/index.js",
-    "dev:client": "vite",
-    "build": "vite build",
-    "start": "node server/index.js",
-    "test": "node --test test/*.test.js",
-    "electron:dev": "npm run build && electron .",
-    "build:mac": "npm run build && electron-builder --mac dir"
-  },
-  "build": {
-    "appId": "com.matteocanna.liarsbar",
-    "productName": "Liar's Bar",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "dist/**/*",
-      "server/**/*",
-      "shared/**/*",
-      "electron/**/*",
-      "package.json",
-      "!server/test_engine.js"
-    ],
-    "mac": {
-      "category": "public.app-category.games",
-      "target": "dir",
-      "identity": "-",
-      "hardenedRuntime": false,
-      "icon": "build/icon.png",
-      "extendInfo": {
-        "NSSupportsAutomaticGraphicsSwitching": false,
-        "NSMicrophoneUsageDescription": "Liar's Bar utilizza il microfono per la chat vocale spaziale 3D al tavolo."
-      }
-    }
-  },
   "dependencies": {
     "@fontsource-variable/jost": "^5.3.1",
     "@fontsource/limelight": "^5.3.1",
@@ -50,11 +14,5 @@
     "socket.io": "^4.8.1",
     "socket.io-client": "^4.8.1",
     "three": "^0.172.0"
-  },
-  "devDependencies": {
-    "concurrently": "^9.1.2",
-    "electron": "^45.8.2",
-    "electron-builder": "^26.18.1",
-    "vite": "^6.0.7"
   }
 }
