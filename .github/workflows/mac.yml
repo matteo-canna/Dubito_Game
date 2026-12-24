@@ -67,7 +67,7 @@ jobs:
           compression-level: 0
           retention-days: 5
 
-  # Dalla 2.0 premendo l'avviso, e con il nuovo aggiornamento in entrambi i modi
+  # Dalla 2.0 premendo l'avviso, dalla 2.3 alla chiusura, e con il nuovo aggiornamento in entrambi i modi
   update:
     needs: [version, build]
     strategy:
@@ -97,14 +97,18 @@ jobs:
           npx electron-builder --mac dir --publish never -c.extraMetadata.version=0.0.1 -c.directories.output=old
           mkdir apps
           ditto old/mac*/*.app apps/perform.app
-          ditto old/mac*/*.app "apps/Liar's Bar.app"
-          git worktree add v2 d0458d9
-          cd v2
-          npm ci --include=dev
-          npm run build:mac -- --publish never
-          ditto release/mac*/*.app ../apps/v2.app
+          ditto old/mac*/*.app apps/quit.app
+          build_old() {
+            git worktree add "$1" "$2"
+            (cd "$1" && npm ci --include=dev && npm run build:mac -- --publish never)
+            ditto "$1"/release/mac*/*.app "$3"
+          }
+          build_old v2 d0458d9 apps/v2.app
+          build_old v23 0f64ea0 "apps/Liar's Bar.app"
       - run: node test/mac/mac-update.mjs apps/v2.app "Dubito-$VERSION-mac.zip" "$VERSION" perform
       - run: node test/mac/mac-update.mjs apps/perform.app "Dubito-$VERSION-mac.zip" "$VERSION" perform
+      - run: node test/mac/mac-update.mjs apps/quit.app "Dubito-$VERSION-mac.zip" "$VERSION" quit
+      # Dalla 2.3, col nome di prima: si aggiorna alla chiusura e alla chiusura dopo diventa «Dubito!»
       - run: node test/mac/mac-update.mjs "apps/Liar's Bar.app" "Dubito-$VERSION-mac.zip" "$VERSION" quit
 
   # Intel deve riuscire. Apple non può fallire, ma può mancare: GitHub annulla il lavoro
