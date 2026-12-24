@@ -31,9 +31,11 @@ import {
 } from './cardTextures.js';
 import {
   CharacterAvatar,
+  createDiceCupMesh,
   cloneBlenderProp,
   preloadBlenderProps
 } from './characterBuilder.js';
+import { TERRACE_LIGHT, buildTerrace } from './terrace.js';
 import { createDecoFelt, createDecoRug, createDecoWallpaper, createDrapeGeometry, getCardBackTexture, setCardBackStyle } from './decoTextures.js';
 import { buildBarRegulars, buildStage, createVelvet } from './stage.js';
 import { removeMeshTree, share } from './meshResources.js';
@@ -304,6 +306,10 @@ function buildDarkPubEnvMap(renderer) {
 
 export class PubScene {
   constructor(canvas, callbacks = {}) {
+    this.timeScale = 1;
+    this.shot = null; // inquadratura del replay
+    this.cupHolder = null;
+    this.cupFlight = null;
     this.canvas = canvas;
     this.callbacks = callbacks;
 
@@ -461,7 +467,11 @@ export class PubScene {
     this.neonLight = null;
 
     this.life = new TableLife(this);
+    this.venue = 'PUB';
+    this.terrace = null;
+    this.pubRoot = new THREE.Group();
     this.buildPubEnvironment();
+    this.gatherPub();
     this.bindInputEvents();
 
     // Load all 38 Blender 4.5 .glb assets with real-time progress reporting for the Boot Screen!
@@ -471,6 +481,8 @@ export class PubScene {
       this.populateTableProps();
       this.populateEnvironmentProps();
       this.mountBlenderCageLamp();
+      this.assetsReady = true;
+      this.applyVenue();
       for (const entry of this.avatars.values()) {
         entry.avatar.refreshBlenderAssets();
       }
@@ -498,9 +510,64 @@ export class PubScene {
     material.normalMap = maps.normalMap;
   }
 
-  // Con la grafica al minimo le comparse restano a casa.
+  // Con la grafica al minimo le comparse restano a casa; il coccodrillo al bancone sparisce se è seduto al tavolo.
   applyExtras() {
-    for (const regular of this.regulars) regular.root.visible = this.qualityKey !== 'turbo';
+    const seated = new Set([...this.avatars.values()].map((e) => e.avatar.characterId));
+    for (const regular of this.regulars) regular.root.visible = this.qualityKey !== 'turbo' && !(regular.pose === 'cliente' && seated.has('nilo'));
+  }
+
+  // Tutto ciò che è solo del bar finisce in un gruppo: tavolo, lampada e luci restano per ogni locale.
+  gatherPub() {
+    const shared = new Set([
+      this.camera, this.hemi, this.muzzleLight, this.handGroup, this.pileGroup, this.tablePropsGroup, this.pokerTableSlot, this.lampPivot,
+      this.neonLight, this.wallRakeLeft, this.wallRakeRight, this.feltTop, this.tableContactShadow, this.pileShadow, this.activeTurnHalo,
+      this.dustPoints, ...this.rugParts, ...this.smokeSprites.map((s) => s.sprite)
+    ]);
+    for (const child of [...this.scene.children]) if (!shared.has(child)) this.pubRoot.add(child);
+    this.scene.add(this.pubRoot);
+    const { hemi, neonLight, wallRakeLeft: left, wallRakeRight: right } = this;
+    const spot = (l) => l.position.toArray();
+    this.pubLight = {
+      hemi: [hemi.color.getHex(), hemi.groundColor.getHex(), hemi.intensity],
+      neon: [neonLight.color.getHex(), spot(neonLight), 6.2],
+      left: [left.color.getHex(), spot(left), 7.2, 3.0],
+      right: [right.color.getHex(), spot(right), 6.4, 2.6],
+      fog: this.scene.fog.color.getHex(),
+      background: this.scene.background.getHex()
+    };
+    this.venueLight = this.pubLight;
+  }
+
+  /** Il locale scelto nelle regole: «PUB» o «ROOF». La terrazza si costruisce la prima volta che serve. */
+  setVenue(id) {
+    const next = id === 'ROOF' ? 'ROOF' : 'PUB';
+    if (next === this.venue) return;
+    this.venue = next;
+    this.applyVenue();
+  }
+
+  applyVenue() {
+    if (!this.assetsReady) return;
+    const roof = this.venue === 'ROOF';
+    if (roof && !this.terrace) {
+      this.terrace = buildTerrace(this.glowTexture);
+      this.scene.add(this.terrace.root);
+    }
+    this.pubRoot.visible = !roof;
+    if (this.terrace) this.terrace.root.visible = roof;
+    this.regulars = roof ? this.terrace.regulars : this.pubRegulars;
+    const light = this.venueLight = roof ? TERRACE_LIGHT : this.pubLight;
+    this.hemi.color.setHex(light.hemi[0]);
+    this.hemi.groundColor.setHex(light.hemi[1]);
+    this.hemi.intensity = light.hemi[2];
+    for (const [lamp, [color, pos]] of [[this.neonLight, light.neon], [this.wallRakeLeft, light.left], [this.wallRakeRight, light.right]]) {
+      lamp.color.setHex(color);
+      lamp.position.fromArray(pos);
+    }
+    this.scene.fog.color.setHex(light.fog);
+    this.scene.background.setHex(light.background);
+    this.applyExtras();
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   /** Quante fiale di veleno prevede la partita (regola della stanza). */
@@ -1198,11 +1265,11 @@ export class PubScene {
 
     if (this.stage) removeMeshTree(this.stage.root);
     this.stage = buildStage(this.glowTexture);
-    this.scene.add(this.stage.root);
-    for (const regular of this.regulars) removeMeshTree(regular.root);
+    this.pubRoot.add(this.stage.root);
+    for (const regular of this.pubRegulars || []) removeMeshTree(regular.root);
     const barRegulars = buildBarRegulars();
-    for (const regular of barRegulars) this.scene.add(regular.root);
-    this.regulars = [...this.stage.regulars, ...barRegulars];
+    for (const regular of barRegulars) this.pubRoot.add(regular.root);
+    this.regulars = this.pubRegulars = [...this.stage.regulars, ...barRegulars];
     this.applyExtras();
 
     // Batch all static repeated Blender environment props by shared material (slashes ~120+ draw calls for 45–60 FPS!)
@@ -1229,7 +1296,7 @@ export class PubScene {
     const rainyWinTex = createRainyWindowTexture();
 
     // 1. DRAMATIC CHIAROSCURO SPEAKEASY LIGHTING (1 shadow caster + 3 warm raking bounce lights so 1024px brick & hardwood normal maps pop!)
-    const hemi = new THREE.HemisphereLight(0x6f93a8, 0x2c1a12, 0.92);
+    const hemi = this.hemi = new THREE.HemisphereLight(0x6f93a8, 0x2c1a12, 0.92);
     this.scene.add(hemi);
 
     // Swaying Industrial Wire-Cage Pendant Lamp
@@ -1349,6 +1416,7 @@ export class PubScene {
     rug.position.y = 0.009;
     rug.receiveShadow = true;
     this.scene.add(rug);
+    this.rugParts = [rugDropShadow, rug];
 
     // Authentic cream hand-knotted linen fringe strips along left & right edges of the Persian rug + entrance runner!
     const fringeTex = createRugFringeTexture();
@@ -2303,7 +2371,8 @@ export class PubScene {
     this.setTableSeatCount(tableSeatCount);
     const modeChanged = this.mode !== mode || this.mySeatIndex !== mySeatIndex;
     this.mode = mode;
-    this.gameMode = gameMode === 'DICE' ? 'DICE' : 'DECK';
+    this.gameMode = gameMode;
+    if (gameMode !== 'CUP') this.cupHolder = null;
     this.mySeatIndex = mySeatIndex;
     const seat = this.getSeatPos(mySeatIndex);
     this.camBaseYaw = Math.atan2(seat.x, seat.z);
@@ -2397,6 +2466,8 @@ export class PubScene {
       entry.avatar.setCardCount(this.mode !== 'LOBBY' && this.gameMode === 'DECK' ? p.cardCount : 0);
     }
 
+    this.applyExtras();
+
     // Smoothly glide the gilded active-turn felt halo toward whichever OPPONENT currently holds the turn!
     const turnPlayer = currentTurnId && currentTurnId !== yourId ? players.find((pl) => pl.id === currentTurnId) : null;
     if (turnPlayer && this.mode !== 'LOBBY') {
@@ -2448,6 +2519,89 @@ export class PubScene {
       lookAt: new THREE.Vector3(0, 0.80, 0),
       until: performance.now() + 3400
     };
+  }
+
+  /**
+   * Un bicchiere per tutto il tavolo: scivola sul panno fino a chi deve decidere.
+   * dice: i dadi che si possono vedere; lifted null lascia il bicchiere com'è (si sta scoprendo).
+   */
+  syncCup(holderId, dice, lifted) {
+    if (holderId !== this.cupHolder) {
+      const from = this.avatars.get(this.cupHolder)?.avatar;
+      const to = this.avatars.get(holderId)?.avatar;
+      this.cupHolder = holderId;
+      const start = from?.cup.getWorldPosition(new THREE.Vector3());
+      this.dropCupFlight();
+      for (const [id, { avatar }] of this.avatars) if (id !== holderId) avatar.setCup(false);
+      if (from && to && !this.fastMode) {
+        const mesh = createDiceCupMesh();
+        mesh.scale.setScalar(from.root.scale.x);
+        mesh.position.copy(start);
+        this.scene.add(mesh);
+        const end = to.root.localToWorld(new THREE.Vector3(0, to.tableY, to.cupZ));
+        this.cupFlight = { mesh, from: start, to: end, t: 0, scale: [from.root.scale.x, to.root.scale.x], avatar: to };
+      } else to?.setCup(true);
+    }
+    this.cupView = { dice: dice || [], lifted };
+    this.showCup();
+  }
+
+  dropCupFlight() {
+    if (!this.cupFlight) return;
+    removeMeshTree(this.cupFlight.mesh);
+    this.cupFlight = null;
+  }
+
+  showCup() {
+    const avatar = !this.cupFlight && this.avatars.get(this.cupHolder)?.avatar;
+    if (!avatar) return;
+    avatar.setCup(true);
+    avatar.showDice(this.cupView.dice);
+    if (this.cupView.lifted !== null) avatar.cupWanted = this.cupView.lifted;
+  }
+
+  updateCupFlight(dt) {
+    const f = this.cupFlight;
+    if (!f) return;
+    f.t = Math.min(1, f.t + dt / 0.55);
+    const k = f.t * f.t * (3 - 2 * f.t);
+    f.mesh.position.lerpVectors(f.from, f.to, k);
+    f.mesh.position.y += Math.sin(k * Math.PI) * 0.02;
+    f.mesh.scale.setScalar(THREE.MathUtils.lerp(...f.scale, k));
+    f.mesh.rotation.z = Math.sin(k * Math.PI) * 0.1;
+    if (f.t < 1) return;
+    this.dropCupFlight();
+    this.showCup();
+  }
+
+  shakeCup(playerId) {
+    const avatar = this.avatars.get(playerId)?.avatar;
+    if (!avatar) return;
+    avatar.cupWanted = avatar.cupLifted = false;
+    if (!this.fastMode) avatar.act('shake');
+  }
+
+  /** Chi ha dubitato alza il bicchiere che ha davanti. */
+  animateCupReveal(holderId, dice) {
+    this.dropCupFlight();
+    this.cupHolder = holderId;
+    this.cupView = { dice, lifted: null };
+    this.showCup();
+    const entry = this.avatars.get(holderId);
+    if (!entry) return;
+    const { avatar } = entry;
+    const lift = () => {
+      avatar.cupWanted = avatar.cupLifted = true;
+      if (!this.fastMode) avatar.motion.play('unveil', { cover: false });
+    };
+    if (this.fastMode) { lift(); return; }
+    this.life.after(0.85, lift);
+    const at = avatar.root.localToWorld(new THREE.Vector3(0, avatar.tableY, avatar.cupZ));
+    const mySeat = this.getSeatPos(this.mySeatIndex);
+    this.dragYawOffset = this.dragPitchOffset = 0;
+    if (avatar.self) return;
+    this.targetFov = 42;
+    this.focusOverride = { targetPos: new THREE.Vector3(mySeat.x * 0.7, 1.7, mySeat.z * 0.7), lookAt: at, until: performance.now() + 3000 };
   }
 
   animatePoison(targetId, seatIndex, fatal, onDrink) {
@@ -2540,8 +2694,8 @@ export class PubScene {
     let order = 0;
     for (const { avatar, seatIndex } of this.avatars.values()) {
       if (!avatar.alive) continue;
-      if (this.gameMode === 'DICE') {
-        avatar.act('shake');
+      if (this.gameMode !== 'DECK') {
+        if (avatar.hasCup) avatar.act('shake');
         continue;
       }
       if (avatar.self) continue;
@@ -2860,10 +3014,94 @@ export class PubScene {
     }
   }
 
+  /* ---------- Il momento decisivo, rifatto al rallentatore ---------- */
+
+  startReplay({ players, gameMode, seats, challengerId, accusedId, payload }) {
+    this.setFastMode(false);
+    this.cameraShake = 0;
+    this.selfFall = null;
+    this.setMode('SPECTATE', 0, null, gameMode, seats);
+    this.clearPile();
+    this.clearRevealedDice();
+    this.syncPlayers(players.map((p) => ({ ...p, cardCount: Math.max(1, p.cardCount) })), null, seats);
+    for (const { avatar } of this.avatars.values()) avatar.root.visible = true;
+    if (gameMode === 'CUP') { this.cupHolder = null; this.syncCup(challengerId, null, false); }
+    this.setTensionMode(true);
+    this.faceShot(accusedId, 0.95, 0.4);
+    if (payload.cards) this.life.after(0.15, () => this.animateCardsPlayed(accusedId, this.avatars.get(accusedId)?.seatIndex ?? 0, payload.cards.length));
+    this.life.after(0.85, () => this.faceShot(challengerId, 1.05, -0.45));
+  }
+
+  replayReveal({ payload, gameMode, challengerId }, onFlip) {
+    this.timeScale = 0.8;
+    if (gameMode === 'DICE') {
+      this.animateDiceReveal(payload.allDice, payload.face, null);
+      this.shot = { pos: new THREE.Vector3(0.5, 2.5, 1.5 * (this.tableMetrics?.tableScale || 1)), look: new THREE.Vector3(0, 0.78, 0), push: 0.05, fov: 46, cut: true };
+      return;
+    }
+    if (gameMode === 'CUP') {
+      this.timeScale = 1;
+      this.animateCupReveal(challengerId, payload.dice);
+      const { avatar } = this.avatars.get(challengerId) || {};
+      const at = avatar.root.localToWorld(new THREE.Vector3(0, avatar.tableY, avatar.cupZ));
+      this.shot = { pos: at.clone().multiplyScalar(0.25).setY(1.45), look: at, push: 0.12, fov: 38, cut: true };
+      return;
+    }
+    // le carte si aprono verso il posto 0: la camera ci sta sopra
+    this.animateRevealCards(payload.cards, onFlip);
+    const seat = this.getSeatPos(this.mySeatIndex);
+    const dir = new THREE.Vector3(seat.x, 0, seat.z).normalize();
+    this.shot = { pos: dir.multiplyScalar(0.62).setY(1.42), look: new THREE.Vector3(0, 0.79, 0), push: 0.1, fov: 46, cut: true };
+  }
+
+  replayRisk({ kind, targetId, seatIndex }, onEnd) {
+    this.timeScale = 0.72;
+    if (this.gameMode === 'DECK') this.clearPile();
+    this.faceShot(targetId, 1.1, 0.5, 0.1);
+    const end = () => {
+      this.timeScale = 0.32;
+      onEnd();
+      // chi cade si accascia verso la camera: si stacca e lo si guarda da lontano
+      this.life.after(0.16, () => {
+        if (!this.shot) return;
+        this.timeScale = 0.7;
+        const seat = this.getSeatPos(seatIndex);
+        const out = new THREE.Vector3(seat.x, 0, seat.z);
+        const pos = out.clone().multiplyScalar(-0.75).add(new THREE.Vector3(out.z, 0, -out.x).multiplyScalar(0.55)).setY(2.05);
+        this.shot = { pos, look: out.multiplyScalar(0.72).setY(0.95), push: 0.05, fov: 44, cut: true };
+      });
+    };
+    if (kind === 'shot') this.animateRoulette(targetId, seatIndex, true, end);
+    else this.animatePoison(targetId, seatIndex, true, end);
+  }
+
+  /** Primo piano: la camera sta dalla parte del tavolo, di sbieco, e si avvicina piano. */
+  faceShot(playerId, distance, side, push = 0.06) {
+    const head = this.avatars.get(playerId)?.avatar.getHeadWorldPosition(new THREE.Vector3());
+    if (!head) return;
+    const back = new THREE.Vector3(-head.x, 0, -head.z).normalize();
+    const pos = head.clone().addScaledVector(back, distance).add(new THREE.Vector3(back.z, 0, -back.x).multiplyScalar(side)).setY(head.y + 0.06);
+    this.shot = { pos, look: head.clone().setY(head.y - 0.08), push, fov: 40, cut: true };
+  }
+
+  stopReplay() {
+    this.shot = null;
+    this.timeScale = 1;
+    this.targetFov = this.baseFov;
+    this.focusOverride = null;
+    this.setTensionMode(false);
+    this.clearPile();
+    this.clearRevealedDice();
+    this.cupHolder = null;
+    this.dropCupFlight();
+    for (const { avatar } of this.avatars.values()) { avatar.setCup(false); avatar.resetActions(); }
+  }
+
   animate(onFrame) {
     const loop = () => {
       requestAnimationFrame(loop);
-      const dt = Math.min(this.clock.getDelta(), 0.15);
+      const real = Math.min(this.clock.getDelta(), 0.15);
+      const dt = real * this.timeScale;
       const elapsed = this.clock.elapsedTime;
       const now = performance.now();
 
@@ -2915,23 +3153,24 @@ export class PubScene {
         this.lampLight.angle = THREE.MathUtils.lerp(baseAngle, Math.max(0.56, baseAngle - 0.20), this.tensionLevel);
       }
       if (this.wallRakeLeft) {
-        this.wallRakeLeft.intensity = THREE.MathUtils.lerp(7.2, 3.0, this.tensionLevel);
+        this.wallRakeLeft.intensity = THREE.MathUtils.lerp(this.venueLight.left[2], this.venueLight.left[3], this.tensionLevel);
       }
       if (this.wallRakeRight) {
-        this.wallRakeRight.intensity = THREE.MathUtils.lerp(6.4, 2.6, this.tensionLevel);
+        this.wallRakeRight.intensity = THREE.MathUtils.lerp(this.venueLight.right[2], this.venueLight.right[3], this.tensionLevel);
       }
       if (this.volumetricCone) {
         this.volumetricCone.mat.uniforms.uTime.value = elapsed;
       }
       if (this.neonLight) {
-        const buzz = Math.sin(elapsed * 31.0) > 0.985 ? 0.6 : 1.0;
-        this.neonLight.intensity = 6.2 * buzz;
+        const buzz = this.venue === 'ROOF' && this.terrace ? this.terrace.update(elapsed, this.camera.position) : Math.sin(elapsed * 31.0) > 0.985 ? 0.6 : 1.0;
+        this.neonLight.intensity = this.venueLight.neon[2] * buzz;
       }
       if (this.ceilingFan) {
         this.ceilingFan.rotation.y += dt * 0.75;
       }
 
       this.life.update(dt);
+      this.updateCupFlight(dt);
       this.muzzleLight.intensity = Math.max(0, this.muzzleLight.intensity - dt * 190);
 
       // Soft smoke clouds & ashtray wisps
@@ -3096,8 +3335,18 @@ export class PubScene {
         }
       }
 
-      // Camera & subtle first-person chest breathing
-      if (this.mode === 'LOBBY' || this.mode === 'SPECTATE') {
+      if (this.shot) {
+        const { shot } = this;
+        if (shot.cut) {
+          shot.cut = false;
+          this.camera.position.copy(shot.pos);
+          this.camera.fov = shot.fov;
+          this.camera.updateProjectionMatrix();
+        }
+        this.targetFov = shot.fov;
+        this.camera.position.lerp(shot.look, Math.min(1, real * shot.push));
+        this.camera.lookAt(shot.look);
+      } else if (this.mode === 'LOBBY' || this.mode === 'SPECTATE') {
         // In lobby la camera ondeggia davanti al bancone; da spettatore gira piano intorno al tavolo.
         const watching = this.mode === 'SPECTATE';
         const far = this.tableMetrics?.cameraDistFactor || 1.0;

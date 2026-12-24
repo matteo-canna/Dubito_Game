@@ -162,7 +162,10 @@ ipcMain.handle('app:checkForUpdates', () => updater.check());
 ipcMain.handle('app:prepareUpdate', () => updater.prepare());
 ipcMain.handle('app:performAutoUpdate', () => updater.perform());
 ipcMain.handle('tunnel:open', () => tunnel.open(serverInstance.port));
-app.on('will-quit', () => updater.installOnQuit());
+app.on('will-quit', () => {
+  updater.installOnQuit();
+  updater.renameOnQuit();
+});
 
 app.whenReady().then(async () => {
   setupAppMenu();

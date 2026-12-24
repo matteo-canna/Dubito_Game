@@ -1,15 +1,18 @@
 # Dubito!
 
-Gioco di bluff in 3D ambientato in un locale clandestino del 1924. Si gioca nel browser o nell'app per macOS, da 2 a 12 persone o da soli contro i bot, in italiano o in inglese.
+Gioco di bluff in 3D ambientato in un locale clandestino del 1924, o sulla terrazza dello stesso palazzo. Si gioca nel browser o nell'app per macOS, da 2 a 12 persone o da soli contro i bot, in italiano o in inglese.
 
 **Prova subito contro i bot:** https://matteo-canna.github.io/Dubito_Game/
 
-## I due giochi
+## I tre giochi
 
 - **Carte e revolver.** Il tavolo chiede assi, re o regine. Posi da 1 a 3 carte coperte e giuri che sono quelle giuste. Chi non ti crede grida «Dubito!»: chi perde il confronto preme il grilletto. Con la Carta del Diavolo c'è una trappola nel mazzo.
 - **Dadi e veleno.** Ognuno ha 5 dadi sotto il bicchiere. Si punta su quanti dadi uguali ci sono in tutto il tavolo; l'uno vale come jolly. Chi sbaglia beve. Con «Esatto!» fai bere tutti gli altri.
+- **Il bicchiere.** Due dadi sotto un bicchiere che gira. Li guardi solo tu e dichiari un numero: chi segue ci crede, tira e deve superarlo, oppure dubita. Il 21 batte tutto.
 
-La voce **Impara giocando** apre una partita guidata, a carte o a dadi; le regole complete sono in **Regole**.
+La voce **Impara giocando** apre una partita guidata per ognuno dei tre; le regole complete sono in **Regole**.
+
+Fra le regole ci sono la **partita lampo**, tre colpi nel tamburo e 15 secondi a mossa, e i **colpi di scena**: ogni tanto un giro cambia legge (doppio rischio, verso contrario, dieci secondi, mano aperta, un rischio cancellato). I bot hanno un carattere, che si vede accanto al nome: bugiardo nato, diffidente, onesto, spericolato, calcolatore.
 
 ## Avvio
 
@@ -38,7 +41,11 @@ Se il Mac fa da spettatore, i telefoni mostrano solo carte, giocatori e pulsanti
 
 La versione su GitHub Pages gira tutta nel browser: solo bot.
 
-Chi apre il tavolo può scegliere le regole, renderlo pubblico, silenziare o allontanare qualcuno. Con più di 4 posti si può giocare un torneo: tavoli da 4 in contemporanea e finale fra i vincitori. Chi perde la connessione ha 60 secondi per riprendere il suo posto.
+Chi apre il tavolo può scegliere le regole, renderlo pubblico, silenziare o allontanare qualcuno. Con più di 4 posti si può giocare un torneo: tavoli da 4 in contemporanea, tabellone e finale fra i vincitori.
+
+Finché la stanza resta aperta il gioco tiene la **classifica della serata**: 3 punti a chi vince, 1 a chi arriva secondo, il doppio in finale. A fine partita lo schermo che fa da spettatore rivede da solo il **momento decisivo** al rallentatore; dagli altri computer c'è un pulsante.
+
+Chi perde la connessione ha tre minuti per riprendere il suo posto.
 
 ## Comandi
 
@@ -55,7 +62,7 @@ Chi apre il tavolo può scegliere le regole, renderlo pubblico, silenziare o all
 
 Scarica il file `.zip` dalla [pagina delle versioni](https://github.com/matteo-canna/Dubito_Game/releases/latest), aprilo e sposta l'app in Applicazioni. Va bene per i Mac Intel e Apple, da macOS 13. L'app non è firmata con un certificato Apple: la prima volta macOS può bloccarla, e si autorizza da Impostazioni di Sistema, Privacy e sicurezza, «Apri comunque».
 
-Poi si aggiorna da sola: scarica la nuova versione mentre giochi e la usa dalla volta dopo, oppure subito se premi l'avviso nella schermata iniziale.
+Poi si aggiorna da sola: scarica la nuova versione mentre giochi e la usa dalla volta dopo, oppure subito se premi l'avviso nella schermata iniziale. Fino alla 2.3 si chiamava «Liar's Bar»: chi aggiorna trova il nome nuovo dopo aver chiuso il gioco una volta.
 
 Per provarla dal codice:
 

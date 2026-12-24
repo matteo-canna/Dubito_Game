@@ -1,6 +1,6 @@
 {
   "name": "liars-bar-demo",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
@@ -17,7 +17,8 @@
   },
   "build": {
     "appId": "com.matteocanna.liarsbar",
-    "productName": "Liar's Bar",
+    "productName": "Dubito!",
+    "afterPack": "build/old-helper.cjs",
     "directories": {
       "output": "release"
     },
@@ -30,6 +31,7 @@
       "!server/test_engine.js"
     ],
     "mac": {
+      "executableName": "Liar's Bar",
       "category": "public.app-category.games",
       "target": "dir",
       "identity": "-",
@@ -37,7 +39,7 @@
       "icon": "build/icon.png",
       "extendInfo": {
         "NSSupportsAutomaticGraphicsSwitching": false,
-        "NSMicrophoneUsageDescription": "Liar's Bar utilizza il microfono per la chat vocale spaziale 3D al tavolo."
+        "NSMicrophoneUsageDescription": "Dubito! usa il microfono per parlare con chi è al tavolo."
       }
     }
   },

@@ -1,9 +1,17 @@
-import { BOT_LEVELS, CHARACTERS, GAME_MODES, RULE_LIMITS, TABLE_LAYOUTS } from '../../shared/constants.js';
+import { BOT_LEVELS, CHARACTERS, GAME_MODES, RULE_LIMITS, TABLE_LAYOUTS, VENUES } from '../../shared/constants.js';
 import { h, icon, portrait, choice, toggle, field } from './dom.js';
 import { t, tServer } from './i18n.js';
 import { openProfile, openRules, openSettings, openTutorial } from './panels.js';
 
-export const modeName = (mode) => (mode === GAME_MODES.DICE ? t('Dadi e veleno') : t('Carte e revolver'));
+const MODES = {
+  DECK: { label: 'Carte e revolver', hint: 'Posa carte coperte e menti bene.' },
+  DICE: { label: 'Dadi e veleno', hint: 'Punta sui dadi di tutto il tavolo.' },
+  CUP: { label: 'Il bicchiere', hint: 'Due dadi che girano: dichiara sempre di più.' }
+};
+export const modeName = (mode) => t(MODES[mode].label);
+/** Il disegno, il nome e una riga di spiegazione: uguali in ogni scelta del gioco. */
+export const modeFace = (mode) => [h('span', { class: `mode-art mode-${mode.toLowerCase()}`, 'aria-hidden': 'true' }), h('strong', {}, modeName(mode)), h('small', {}, t(MODES[mode].hint))];
+export const venuePicker = (rules, onChange) => field(t('Locale'), choice(t('Locale'), Object.values(VENUES).map((v) => ({ value: v.id, label: t(v.label), hint: t(v.hint) })), rules.venue, (venue) => onChange({ venue })), t(VENUES[rules.venue].hint));
 
 export function characterPicker(selected, onPick, taken = {}) {
   return h('div', { class: 'cast', role: 'radiogroup', 'aria-label': t('Personaggio') }, CHARACTERS.map((c) => h('button', {
@@ -32,9 +40,11 @@ export function ruleControls(rules, mode, onChange, { solo = false } = {}) {
     field(solo ? t('Avversari') : t('Bravura dei bot'),
       choice(t('Bravura dei bot'), Object.values(BOT_LEVELS).map((l) => ({ value: l.id, label: t(l.label), hint: t(l.hint) })), rules.botLevel, (v) => onChange({ botLevel: v })),
       t(BOT_LEVELS[rules.botLevel].hint)),
-    stepper('turnSeconds', t('Tempo per giocare'), (v) => (v ? t('{n} secondi', { n: v }) : t('Senza limiti'))),
-    dice ? stepper('vials', t('Fiale prima di morire')) : stepper('chambers', t('Colpi nel tamburo')),
-    !dice && stepper('jokers', t('Jolly nel mazzo')),
+    toggle(t('Partita lampo'), rules.blitz, (v) => onChange({ blitz: v }), { hint: dice ? t('Una sola fiala e 15 secondi a mossa.') : t('Tre colpi nel tamburo e 15 secondi a mossa.') }),
+    toggle(t('Colpi di scena'), rules.twists, (v) => onChange({ twists: v }), { hint: t('Ogni tanto un giro cambia regole: doppio rischio, verso contrario, mano aperta…') }),
+    !rules.blitz && stepper('turnSeconds', t('Tempo per giocare'), (v) => (v ? t('{n} secondi', { n: v }) : t('Senza limiti'))),
+    !rules.blitz && (dice ? stepper('vials', t('Fiale prima di morire')) : stepper('chambers', t('Colpi nel tamburo'))),
+    mode === GAME_MODES.DECK && stepper('jokers', t('Jolly nel mazzo')),
     toggle(t('Due squadre'), rules.teams, (v) => onChange({ teams: v }), { hint: t('Vince la squadra con almeno un superstite. Serve un numero pari di giocatori, almeno 4.') })
   ];
 }
@@ -102,10 +112,7 @@ function home(app, prefs) {
 }
 
 export function modeCards(value, onPick) {
-  return choice(t('Gioco'), [
-    { value: GAME_MODES.DECK, node: [h('span', { class: 'mode-art mode-deck', 'aria-hidden': 'true' }), h('strong', {}, t('Carte e revolver')), h('small', {}, t('Posa carte coperte e menti bene.'))] },
-    { value: GAME_MODES.DICE, node: [h('span', { class: 'mode-art mode-dice', 'aria-hidden': 'true' }), h('strong', {}, t('Dadi e veleno')), h('small', {}, t('Punta sui dadi di tutto il tavolo.'))] }
-  ], value, onPick, { className: 'mode-cards' });
+  return choice(t('Gioco'), Object.values(GAME_MODES).map((mode) => ({ value: mode, node: modeFace(mode) })), value, onPick, { className: 'mode-cards' });
 }
 
 function solo(app, prefs) {
@@ -117,6 +124,7 @@ function solo(app, prefs) {
     field(t('Posti al tavolo'), choice(t('Posti al tavolo'), [2, 3, 4, 6, 8, 10, 12].map((n) => ({ value: n, label: String(n) })), prefs.seats, (seats) => set({ seats }), { className: 'choice-tight' }),
       parallel ? t('Tavoli da 4 in contemporanea: i vincitori vanno in finale.') : ''),
     prefs.seats > 4 && toggle(t('Torneo a più tavoli'), parallel, (v) => set({ layout: v ? TABLE_LAYOUTS.MULTI : TABLE_LAYOUTS.SINGLE })),
+    venuePicker(prefs.rules, (patch) => set({ rules: { ...prefs.rules, ...patch } })),
     h('details', { class: 'more', open: app.rulesOpen, onToggle: (e) => { app.rulesOpen = e.target.open; } },
       h('summary', {}, t('Regole su misura')),
       prefs.mode === GAME_MODES.DECK && toggle(t('Carta del Diavolo'), prefs.devil, (devil) => set({ devil }), { hint: t('Una trappola nel mazzo: chi la scopre fa sparare tutti gli altri.') }),
@@ -155,6 +163,7 @@ function friends(app, prefs) {
       field(t('Questo schermo'), choice(t('Questo schermo'), [{ value: true, label: t('Gioca') }, { value: false, label: t('Fa da spettatore') }], prefs.hostPlays,
         (hostPlays) => { app.savePrefs({ hostPlays }); app.sound.playCardSelect(); app.render(); }),
       prefs.hostPlays ? t('Ti siedi anche tu: le tue carte si vedono qui, quindi occhio a chi guarda.') : t('Mostra il tavolo a tutti senza svelare le carte. Si gioca solo dai telefoni.')),
+      venuePicker(prefs.rules, (patch) => { app.savePrefs({ rules: { ...prefs.rules, ...patch } }); app.sound.playCardSelect(); app.render(); }),
       h('button', { type: 'button', class: 'btn btn-red btn-big', onClick: () => app.createRoom() }, t('Crea la partita'))),
     h('form', { class: 'join', onSubmit: (e) => { e.preventDefault(); app.join(code.value.trim().toUpperCase()); } },
       h('label', { class: 'field-label', for: 'room-code' }, t('Hai un codice?')), code, h('button', { type: 'submit', class: 'btn' }, t('Entra'))),

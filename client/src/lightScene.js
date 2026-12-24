@@ -61,6 +61,7 @@ export class LightScene {
     cards.forEach((_, i) => this.after(450 + i * 450, () => onFlip?.()));
   }
 
+  animateCupReveal(holderId, dice) { this.after(900, () => this.callbacks.onReveal?.({ cup: dice })); }
   animateDiceReveal(dice, face) { this.callbacks.onReveal?.({ dice, face }); }
 
   // stessi tempi della scena 3D: chi guarda lo schermo e chi guarda il telefono lo scoprono insieme
@@ -79,5 +80,5 @@ export class LightScene {
 for (const name of [
   'setQuality', 'setLookSensitivity', 'setCosmetics', 'setCloseup', 'setViewShift', 'setMode', 'setVialCount', 'setTensionMode',
   'syncPlayers', 'syncMyDice', 'setPeekingDice', 'clearHand', 'setCanSelectCards', 'setExternalHoverCardId', 'recenterCamera', 'startRound',
-  'react', 'reactRoom', 'triggerPlayerEmote', 'triggerPlayerAccuse', 'setRemoteLook', 'setPlayerSpeakingLevel', 'animateCardsPlayed'
+  'react', 'reactRoom', 'triggerPlayerEmote', 'triggerPlayerAccuse', 'setVenue', 'syncCup', 'shakeCup', 'setRemoteLook', 'setPlayerSpeakingLevel', 'animateCardsPlayed'
 ]) LightScene.prototype[name] = nothing;

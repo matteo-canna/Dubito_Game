@@ -1,9 +1,9 @@
 {
-  "version": "2.3.0",
-  "displayVersion": "v 2.3",
+  "version": "2.4.0",
+  "displayVersion": "v 2.4",
   "channel": "stable",
-  "releaseDate": "2026-12-23",
-  "notes": "Telefoni più leggeri, Mac che fa da TV, posto salvo se cade il collegamento. Nuova musica, nuovi suoni, premi e guida ai dadi.",
+  "releaseDate": "2026-12-24",
+  "notes": "La serata in salotto: classifica che resta, torneo con tabellone e finale, replay del momento decisivo. Un gioco nuovo, Il bicchiere, i colpi di scena, la terrazza, Nilo e Presto. Sul Mac l’app ora si chiama Dubito!",
   "repoUrl": "https://github.com/matteo-canna/Dubito_Game",
   "pagesUrl": "https://matteo-canna.github.io/Dubito_Game/"
 }

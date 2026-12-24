@@ -137,7 +137,9 @@ const TEMPER = {
   bristle: { idles: ['smoke', 'wipe', 'drink', 'neck', 'hat'], pace: 1.1, breath: 1.35 },
   toar: { idles: ['snort', 'neck', 'knuckles', 'drink', 'drum'], pace: 1.25, breath: 1.4 },
   corvo: { idles: ['cock', 'cock', 'chin', 'drum', 'drink'], pace: 0.6, breath: 0.9 },
-  velvet: { idles: ['nails', 'chin', 'drink', 'neck', 'drum'], pace: 0.9, breath: 0.85 }
+  velvet: { idles: ['nails', 'chin', 'drink', 'neck', 'drum'], pace: 0.9, breath: 0.85 },
+  nilo: { idles: ['smoke', 'knuckles', 'drum', 'drink', 'hat'], pace: 0.7, breath: 1.25 },
+  presto: { idles: ['hat', 'chin', 'drum', 'drink', 'nails'], pace: 1.3, breath: 0.95 }
 };
 
 export const LENGTH = {
@@ -241,7 +243,7 @@ export class Motion {
         this.act.set({ ...grip, resolved: null });
       } else {
         this.act.set(hand(0.2, T + 0.046, 0.86, [-0.32, -0.1, 1], DOWN, RELAX));
-        if (a.gameMode === 'DICE') this.hold.set(hand((a.cupLifted ? a.cupAside : 0) + 0.075, T + 0.1, a.cupZ - 0.05, [-0.75, -0.1, 0.8], [-0.75, -0.25, 0.5], GLASS));
+        if (a.hasCup) this.hold.set(hand((a.cupLifted ? a.cupAside : 0) + 0.075, T + 0.1, a.cupZ - 0.05, [-0.75, -0.1, 0.8], [-0.75, -0.25, 0.5], GLASS));
         else this.hold.set(hand(0.2, T + 0.046, 0.86, [-0.32, -0.1, 1]));
       }
       return;
@@ -249,7 +251,7 @@ export class Motion {
     if (a.gameMode === 'DECK' && a.opponentCardCount > 0) {
       const up = Math.max(think, P.peek);
       this.hold.set(hand(0.115 - up * 0.03, T + 0.2 + up * 0.075 + breath * 0.004, 0.46 - up * 0.06, [-0.62, 0.7, 0.3], [-0.2, 0.25, -1], FAN));
-    } else if (a.gameMode === 'DICE' && !a.cupLifted) {
+    } else if (a.hasCup && !a.cupLifted) {
       this.hold.set(hand(0.075, T + 0.1, a.cupZ - 0.03, [-0.75, -0.15, 0.7], [-0.75, -0.25, 0.5], GLASS));
     } else {
       this.hold.set(hand(0.19, T + 0.046, 0.5, [-0.55, -0.1, 1]));

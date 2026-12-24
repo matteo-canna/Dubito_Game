@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { BOT_LEVELS, CARD_LABELS, CHARACTERS } from '../shared/constants.js';
+import { BOT_LEVELS, BOT_TEMPERS, CARD_LABELS, CHARACTERS, TWISTS, VENUES } from '../shared/constants.js';
 import { EN } from '../client/src/i18nEn.js';
 import { setLang, t as translate, tServer } from '../client/src/i18n.js';
 import { ACHIEVEMENTS, applyMatch, isUnlocked, sanitizeProfile } from '../client/src/profile.js';
@@ -16,7 +16,8 @@ test('Ogni testo dell’interfaccia e del server ha la traduzione inglese', () =
     if (!file.startsWith('i18n')) all(read(`client/src/${file}`), /\bt\(\s*'((?:[^'\\]|\\.)*)'/g);
   }
   for (const c of CHARACTERS) texts.add(c.species).add(c.bio);
-  for (const l of Object.values(BOT_LEVELS)) texts.add(l.label).add(l.hint);
+  for (const group of [BOT_LEVELS, BOT_TEMPERS, TWISTS, VENUES]) for (const l of Object.values(group)) texts.add(l.label).add(l.hint);
+  for (const file of ['titleView', 'eveningView']) all(read(`client/src/${file}.js`), /\{ label: '([^']*)', (?:hint|text): '([^']*)' \}/g);
   for (const l of Object.values(CARD_LABELS)) texts.add(l.singular);
   all(read('client/src/profile.js'), /(?:title|text): '([^']*)'/g);
   all(read('client/src/decoTextures.js'), /label: '([^']*)'/g);
@@ -26,7 +27,7 @@ test('Ogni testo dell’interfaccia e del server ha la traduzione inglese', () =
     all(read(file), /(?:error|text): (?:'([^']+)'|`([^`]+)`)/g);
     all(read(file), /`(\$\{[a-z.]*name\} [^`]*)`/g);
   }
-  for (const m of read('server/botAI.js').matchAll(/lines: \[(.*?)\]/g)) all(m[1], /'([^']*)'/g);
+  for (const m of read('server/botAI.js').matchAll(/(?:lines:|const TAUNTS_\w+ =) \[([^\]]*)\]/g)) all(m[1], /'([^']*)'/g);
 
   const known = new Set(Object.keys(EN).map(shape));
   const missing = [...texts].filter((x) => /[a-zà-ù]/i.test(x) && !known.has(shape(x)));
@@ -76,4 +77,13 @@ test('Un profilo salvato e manomesso non rompe il gioco e non regala premi', () 
   assert.ok(isUnlocked(p, 'felt', p.felt) && isUnlocked(p, 'back', p.back));
   assert.deepEqual(Object.keys(p.rivals), ['Eva']);
   assert.equal(new Set(ACHIEVEMENTS.map((a) => a.id)).size, ACHIEVEMENTS.length);
+});
+
+test('Le vittorie al bicchiere contano da sole e sbloccano il loro obiettivo', () => {
+  let profile = sanitizeProfile(null);
+  const me = { id: 'me', name: 'Io', characterId: 'nilo', alive: true, place: 1, plays: 3, bluffs: 1, caught: 0, goodCalls: 1, badCalls: 0, risks: 0 };
+  const other = { ...me, id: 'bot', name: 'Bot', characterId: 'presto', alive: false, place: 2, isBot: true };
+  for (let i = 0; i < 3; i += 1) applyMatch(profile, { recap: [me, other], yourId: 'me', gameMode: 'CUP', rules: { vials: 3, chambers: 6, botLevel: 'NORMAL' } });
+  assert.deepEqual([profile.cupWins, profile.deckWins, profile.diceWins], [3, 0, 0]);
+  assert.ok(profile.unlocked.includes('cup_pro'));
 });

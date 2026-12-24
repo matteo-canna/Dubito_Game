@@ -3,6 +3,7 @@ import sys, time, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy, math
 from cast import *
+import nuovi
 
 
 def sculpt_piece(pc):

@@ -5,7 +5,7 @@ import { CHARACTERS } from '../../shared/constants.js';
 const KEY = 'dubito_profile_v1';
 const EMPTY = {
   matches: 0, wins: 0, streak: 0, bestStreak: 0, plays: 0, bluffs: 0, caught: 0, goodCalls: 0, badCalls: 0,
-  risks: 0, spotOns: 0, deckWins: 0, diceWins: 0, bigWins: 0, expertWins: 0, lastChance: 0, finals: 0,
+  risks: 0, spotOns: 0, deckWins: 0, diceWins: 0, cupWins: 0, bigWins: 0, expertWins: 0, lastChance: 0, finals: 0,
   byCharacter: {}, unlocked: [], rivals: {}, felt: 'verde', back: 'cremisi', tutorialDone: false
 };
 
@@ -49,6 +49,7 @@ export const ACHIEVEMENTS = [
   { id: 'veteran', title: 'Cliente fisso', text: 'Gioca 10 partite.', done: (p) => p.matches >= 10, gift: { felt: 'petrolio' } },
   { id: 'deck_ace', title: 'Mano pesante', text: 'Vinci 5 partite a carte.', done: (p) => p.deckWins >= 5, gift: { back: 'ossidiana' } },
   { id: 'dice_pro', title: 'Occhio ai dadi', text: 'Vinci 5 partite a dadi.', done: (p) => p.diceWins >= 5, gift: { felt: 'prugna' } },
+  { id: 'cup_pro', title: 'Mano ferma', text: 'Vinci 3 partite al bicchiere.', done: (p) => p.cupWins >= 3 },
   { id: 'daredevil', title: 'Sangue freddo', text: 'Affronta 20 rischi tra colpi e veleno.', done: (p) => p.risks >= 20, gift: { back: 'ametista' } },
   { id: 'sharp_eye', title: 'Sguardo d’acciaio', text: 'Smaschera 30 bugie.', done: (p) => p.goodCalls >= 30, gift: { felt: 'ambra' } },
   { id: 'master_bluff', title: 'Attore nato', text: 'Bluffa 60 volte.', done: (p) => p.bluffs >= 60, gift: { back: 'smeraldo' } },
@@ -76,7 +77,7 @@ export function applyMatch(profile, { recap, yourId, gameMode, rules, spotOns = 
     profile.wins += 1;
     profile.streak += 1;
     profile.bestStreak = Math.max(profile.bestStreak, profile.streak);
-    profile[dice ? 'diceWins' : 'deckWins'] += 1;
+    profile[{ DICE: 'diceWins', CUP: 'cupWins' }[gameMode] || 'deckWins'] += 1;
     profile.byCharacter[me.characterId] = (profile.byCharacter[me.characterId] || 0) + 1;
     const lives = dice ? rules.vials : rules.chambers;
     if (me.alive && lives > 1 && me.risks >= lives - 1) profile.lastChance += 1;

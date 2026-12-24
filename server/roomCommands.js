@@ -25,6 +25,8 @@ const COMMANDS = {
   'room:setRules': [true, (r, id, d) => r.setRules(id, d)],
   'room:selectCharacter': [true, (r, id, d) => r.selectCharacter(id, d.characterId)],
   'room:addBot': [false, (r, id) => r.addBot(id)],
+  'room:botTemper': [true, (r, id, d) => r.setBotTemper(id, d.botId, d.temper)],
+  'room:resetEvening': [false, (r, id) => r.resetEvening(id)],
   'room:removeBot': [false, (r, id) => r.removeBot(id)],
   'room:fillBots': [false, (r, id, d) => {
     if (r.hostId !== id) return { ok: false, error: 'Solo chi ha aperto il tavolo può aggiungere bot.' };
@@ -42,6 +44,8 @@ const COMMANDS = {
   'game:callLiar': [false, (r, id) => r.callLiar(id), true],
   'game:challenge': [false, (r, id) => r.callLiar(id), true],
   'game:callSpotOn': [false, (r, id) => r.callSpotOn(id), true],
+  'game:declareCup': [true, (r, id, d) => r.declareCup(id, d.value), true],
+  'game:believeCup': [false, (r, id) => r.believeCup(id), true],
   'rtc:mute': [true, (r, id, d) => {
     const p = r.players.find((x) => x.id === id);
     if (!p) return NO_ROOM;
@@ -95,12 +99,16 @@ export function buildLook(room, playerId, data) {
 export const TABLE_SCOPED_EVENTS = new Set([
   'game:roundStart', 'game:cardsPlayed', 'game:liarCalled', 'game:challenged', 'game:roulette',
   'game:bidPlaced', 'game:diceReveal', 'game:poison', 'game:matchOver', 'game:autoPlayed',
-  'player:look', 'player:emote'
+  'game:cupDeclared', 'game:cupRolled', 'game:cupReveal', 'player:look', 'player:emote'
 ]);
+
+// Lo schermo di tutti li annota da ogni tavolo: la partita può decidersi mentre ne mostra un altro, e il replay parte da qui
+const DECISIVE_EVENTS = new Set(['game:liarCalled', 'game:diceReveal', 'game:cupReveal', 'game:roulette', 'game:poison']);
 
 /** Un evento di tavolo arriva solo a chi sta guardando quel tavolo. */
 export function canSeeEvent(room, viewerId, eventName, payload) {
   if (room.tables.length < 2 || typeof payload?.tableIndex !== 'number') return true;
   const scoped = TABLE_SCOPED_EVENTS.has(eventName) || eventName === 'chat:message' || eventName === 'system:notice';
-  return !scoped || room.getViewingTable(viewerId) === payload.tableIndex;
+  return !scoped || room.getViewingTable(viewerId) === payload.tableIndex
+    || (DECISIVE_EVENTS.has(eventName) && room.spectators.some((s) => s.id === viewerId && s.screen));
 }

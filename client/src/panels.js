@@ -1,9 +1,10 @@
 import QRCode from 'qrcode';
-import { APP_VERSION_LABEL, CHARACTERS, GAME_MODES, GAME_PHASES, TABLE_LAYOUTS, splitTables } from '../../shared/constants.js';
+import { APP_VERSION_LABEL, BOT_TEMPERS, CHARACTERS, GAME_MODES, GAME_PHASES, TABLE_LAYOUTS, TWISTS, splitTables } from '../../shared/constants.js';
 import { FELT_STYLES, BACK_STYLES, getBackPreview } from './decoTextures.js';
 import { ACHIEVEMENTS, isUnlocked } from './profile.js';
 import { h, icon, iconButton, isPhone, portrait, choice, toggle, field } from './dom.js';
 import { t, tServer, getLang, LANGUAGES } from './i18n.js';
+import { modeFace } from './titleView.js';
 
 export const QUALITIES = { high: 'Alta', balanced: 'Equilibrata', turbo: 'Leggera' };
 
@@ -113,6 +114,18 @@ export function openRules(app) {
         h('li', {}, t('All’ultima fiala si muore. Vince chi resta.'))
       )
     ),
+    h('section', {}, h('h3', {}, t('Il bicchiere')),
+      h('ol', { class: 'rules' },
+        h('li', {}, t('Un solo bicchiere con due dadi passa di mano in mano: chi lo ha guarda sotto e dichiara un numero, vero o falso.')),
+        h('li', {}, t('Il dado più alto fa le decine: 5 e 3 si legge 53. Poi vengono i doppi, da 11 a 66, e in cima a tutto il 21.')),
+        h('li', {}, t('Chi lo riceve ci crede, tira e dichiara di più, oppure grida «Dubito!» e lo alza.')),
+        h('li', {}, t('Se sotto c’è almeno il numero dichiarato spara chi ha dubitato, altrimenti chi ha mentito.'))
+      )
+    ),
+    h('section', {}, h('h3', {}, t('Colpi di scena')),
+      h('p', {}, t('Se li accendi nelle regole, ogni tanto un giro comincia con una sorpresa che vale fino alla fine del giro.')),
+      h('ul', { class: 'rules' }, Object.values(TWISTS).map((x) => h('li', {}, h('strong', {}, `${t(x.label)}.`), ' ', t(x.hint))))
+    ),
     h('section', {}, h('h3', {}, t('Tre consigli')),
       h('ul', { class: 'rules' },
         h('li', {}, t('Conta: ci sono 6 carte giuste per tipo ogni 4 giocatori, più i jolly.')),
@@ -126,13 +139,11 @@ export function openRules(app) {
   });
 }
 
-/** La partita guidata esiste per tutti e due i giochi. */
+/** La partita guidata esiste per tutti i giochi. */
 export function openTutorial(app) {
-  const pick = (gameMode, art, label, hint) => h('button', { type: 'button', class: 'table-option', onClick: (e) => { e.target.closest('dialog').close(); app.startTutorial(gameMode); } },
-    h('span', { class: `mode-art ${art}`, 'aria-hidden': 'true' }), h('strong', {}, label), h('small', {}, hint));
-  openModal(t('Partita guidata'), h('div', { class: 'table-options' },
-    pick(GAME_MODES.DECK, 'mode-deck', t('Carte e revolver'), t('Posa carte coperte e menti bene.')),
-    pick(GAME_MODES.DICE, 'mode-dice', t('Dadi e veleno'), t('Punta sui dadi di tutto il tavolo.'))));
+  const pick = (gameMode) => h('button', { type: 'button', class: 'table-option', onClick: (e) => { e.target.closest('dialog').close(); app.startTutorial(gameMode); } },
+    modeFace(gameMode));
+  openModal(t('Partita guidata'), h('div', { class: 'table-options is-three' }, Object.values(GAME_MODES).map(pick)));
 }
 
 /* ---------- Profilo ---------- */
@@ -306,6 +317,7 @@ export function openPlayerCard(app, player) {
   const { state } = app;
   const ch = CHARACTERS.find((c) => c.id === player.characterId);
   const isHost = state.hostId === state.yourId;
+  const temper = BOT_TEMPERS[player.temper];
   const human = !player.isBot && player.id !== state.yourId;
   const ask = async (event, payload) => {
     const res = await app.net.ask(event, payload);
@@ -317,6 +329,9 @@ export function openPlayerCard(app, player) {
     h('div', { class: 'profile-top' },
       ch && portrait(ch.id),
       h('div', {}, ch && h('p', { class: 'profile-name' }, ch.name), ch && h('p', {}, t(ch.bio)))),
+    temper && (isHost && state.phase === GAME_PHASES.LOBBY
+      ? field(t('Come gioca'), choice(t('Come gioca'), Object.values(BOT_TEMPERS).map((x) => ({ value: x.id, label: t(x.label), hint: t(x.hint) })), temper.id, (id) => ask('room:botTemper', { botId: player.id, temper: id }), { className: 'choice-wrap' }), t(temper.hint))
+      : h('p', {}, h('strong', {}, `${t(temper.label)}.`), ' ', t(temper.hint))),
     (human || (isHost && player.id !== state.yourId)) && h('div', { class: 'actions' },
       human && h('button', { type: 'button', class: 'btn', onClick: () => { app.voice.setLocalMute(player.id, !hushed); document.querySelector('dialog.modal')?.close(); } }, hushed ? t('Riattiva la sua voce per me') : t('Silenzia la sua voce per me')),
       isHost && human && h('button', { type: 'button', class: 'btn', onClick: () => ask('room:silence', { playerId: player.id }) }, player.silenced ? t('Ridagli voce e chat') : t('Togli voce e chat a tutti')),
