@@ -883,6 +883,29 @@ export class SoundEngine {
     }
   }
 
+  /** Colpo di scena: tre rintocchi storti che salgono, come un campanello d'ottone. */
+  playTwist() {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    const dest = this.getSfxDest();
+    const t = ctx.currentTime;
+    [233.08, 329.63, 466.16].forEach((f, i) => {
+      const start = t + i * 0.13;
+      for (const [ratio, level] of [[1, 0.11], [2.76, 0.04], [5.4, 0.015]]) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.setValueAtTime(this._jitter(f, 0.006) * ratio, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(level, start + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 1.1 / Math.sqrt(ratio));
+        osc.connect(gain);
+        gain.connect(dest);
+        osc.start(start);
+        osc.stop(start + 1.2);
+      }
+    });
+  }
+
   playSpotOn() {
     if (!this.enabled) return;
     const ctx = this.ensureContext();

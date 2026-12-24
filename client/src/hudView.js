@@ -1,6 +1,7 @@
-import { CARD_LABELS, CHARACTER_VARIANTS, EMOTES, GAME_MODES, GAME_PHASES } from '../../shared/constants.js';
+import { CARD_LABELS, CHARACTER_VARIANTS, CUP_VALUES, EMOTES, GAME_MODES, GAME_PHASES, TWISTS, cupRank, cupValue } from '../../shared/constants.js';
 import { h, icon, iconButton, portrait, setText, show } from './dom.js';
 import { t, tServer } from './i18n.js';
+import { bracketView, eveningBoard, hasEvening } from './eveningView.js';
 import { isModalOpen, miniInvite, openInvite, openPlayerCard, openSettings, confirmModal } from './panels.js';
 
 const SYMBOL = { ACE: 'A', KING: 'K', QUEEN: 'Q', JOKER: '★', DEVIL: 'Ψ' };
@@ -26,8 +27,11 @@ export function diceText(n, face) {
   return n === 1 ? t('1 dado da {face}', { face }) : t('{n} dadi da {face}', { n, face });
 }
 
-export function dieFace(value, small = false) {
-  return h('span', { class: `die ${value === 1 ? 'die-wild' : ''} ${small ? 'die-small' : ''}`, role: 'img', 'aria-label': value === 1 ? t('uno, jolly') : String(value) },
+/** «64», «doppio 3», «21»: come si legge un tiro sotto il bicchiere. */
+export const cupText = (value) => (value % 11 ? String(value) : t('doppio {n}', { n: value / 11 }));
+
+export function dieFace(value, small = false, plain = false) {
+  return h('span', { class: `die ${value === 1 && !plain ? 'die-wild' : ''} ${small ? 'die-small' : ''}`, role: 'img', 'aria-label': value === 1 && !plain ? t('uno, jolly') : String(value) },
     PIPS[value].map((cell) => h('i', { style: { '--c': String(((cell - 1) % 3) + 1), '--r': String(Math.floor((cell - 1) / 3) + 1) } })));
 }
 
@@ -53,6 +57,8 @@ export class Hud {
     this.turnEndsAt = 0;
     this.turnTotal = 0;
     this.hiddenOver = false;
+    this.overTab = 'match';
+    this.cupPick = 0;
     this.build();
   }
 
@@ -62,7 +68,8 @@ export class Hud {
     this.plaqueTitle = h('strong', {});
     this.plaqueSub = h('span', { 'aria-live': 'polite' });
     this.turnBar = h('span', { class: 'turn-bar', 'aria-hidden': 'true' });
-    this.plaque = h('div', { class: 'plaque' }, this.plaqueSymbol, h('div', { class: 'plaque-text' }, this.plaqueTitle, this.plaqueSub), this.turnBar);
+    this.twist = h('p', { class: 'twist', hidden: true });
+    this.plaque = h('div', { class: 'plaque' }, this.plaqueSymbol, h('div', { class: 'plaque-text' }, this.plaqueTitle, this.plaqueSub), this.turnBar, this.twist);
 
     this.micBtn = iconButton('micOff', t('Accendi il microfono'), () => app.toggleMic());
     this.chatBadge = h('span', { class: 'badge', hidden: true });
@@ -100,8 +107,14 @@ export class Hud {
           h('button', { type: 'button', 'aria-label': t('Più dadi'), onClick: () => this.stepQty(1) }, icon('add'))),
         this.faces),
       this.bidBtn, this.spotBtn);
+
+    this.ladder = h('div', { class: 'ladder', role: 'radiogroup', 'aria-label': t('Numeri dal più debole al più forte') }, CUP_VALUES.map((v) =>
+      h('button', { type: 'button', role: 'radio', 'aria-label': cupText(v), onClick: () => { this.cupPick = v; this.refreshActions(); } }, String(v))));
+    this.declareBtn = h('button', { type: 'button', class: 'btn btn-brass btn-act btn-declare', onClick: () => this.declare() });
+    this.believeBtn = h('button', { type: 'button', class: 'btn btn-brass btn-act', onClick: () => this.believe() }, t('Ci credo, tiro io'));
+    this.cupDock = h('div', { class: 'dock-row dock-cup' }, this.ladder, this.declareBtn, this.believeBtn);
     this.fastBtn = h('button', { type: 'button', class: 'btn btn-act', hidden: true, onClick: () => app.net.ask('room:fastForward') }, icon('forward'), t('Avanti veloce'));
-    this.dock = h('section', { class: 'dock', 'aria-label': t('Le tue mosse') }, this.hint, this.diceOwn, h('div', { class: 'dock-main' }, this.deckDock, this.diceDock, this.liarBtn, this.fastBtn));
+    this.dock = h('section', { class: 'dock', 'aria-label': t('Le tue mosse') }, this.hint, this.diceOwn, h('div', { class: 'dock-main' }, this.deckDock, this.diceDock, this.cupDock, this.liarBtn, this.fastBtn));
 
     this.emotes = h('div', { class: 'emotes', role: 'group', 'aria-label': t('Gesti') }, Object.keys(EMOTES).map((id) =>
       iconButton(EMOTE_ICON[id], `${t(EMOTE_TEXT[id])} (${EMOTES[id].key})`, () => app.net.emit('player:emote', { emote: id }))));
@@ -117,6 +130,7 @@ export class Hud {
     this.bannerNode = h('div', { class: 'banner', role: 'status', hidden: true });
     this.labelLayer = h('div', { class: 'labels' });
     this.over = h('div', { class: 'over', hidden: true });
+    this.finale = h('div', { class: 'finale', role: 'status', hidden: true });
     this.coach = h('div', { class: 'coach', hidden: true, role: 'status' });
 
     this.root = h('div', { class: 'hud', hidden: true },
@@ -125,7 +139,7 @@ export class Hud {
         h('div', { class: 'topbar-left' }, iconButton('back', t('Lascia la partita'), () => this.askLeave()), this.round, this.fps),
         this.plaque,
         h('div', { class: 'topbar-right' }, this.micBtn, this.chatBtn, this.inviteBtn, this.musicBtn, iconButton('gear', t('Impostazioni'), () => openSettings(app)))),
-      this.tables, this.watchBar, this.roster, this.tray, this.corner, this.bannerNode, this.emotes, this.coach, this.dock, this.chat, this.over);
+      this.tables, this.watchBar, this.roster, this.tray, this.corner, this.bannerNode, this.emotes, this.coach, this.dock, this.chat, this.finale, this.over);
   }
 
   askLeave() {
@@ -141,12 +155,15 @@ export class Hud {
   update(state) {
     this.root.hidden = false;
     const dice = state.gameMode === GAME_MODES.DICE;
+    const cup = state.gameMode === GAME_MODES.CUP;
     const watching = state.isSpectatingOtherTable;
     const me = state.players.find((p) => p.id === state.yourId);
     this.turnTotal = state.turnMsLeft === null ? 0 : state.turnTotalMs;
     this.turnEndsAt = performance.now() + (state.turnMsLeft || 0);
 
-    this.renderPlaque(state, dice);
+    this.renderPlaque(state);
+    show(this.twist, Boolean(state.twist) && state.phase !== GAME_PHASES.MATCH_OVER);
+    if (state.twist) { setText(this.twist, t(TWISTS[state.twist].label)); this.twist.title = t(TWISTS[state.twist].hint); }
     setText(this.round, state.isFinal ? t('Finale, giro {n}', { n: state.roundNumber }) : t('Giro {n}', { n: state.roundNumber }));
     show(this.inviteBtn, !this.app.net.isLocal);
     show(this.micBtn, !this.app.net.isLocal);
@@ -155,10 +172,12 @@ export class Hud {
     this.renderTables(state);
 
     const alive = Boolean(me?.alive) && !watching;
-    show(this.deckDock, alive && !dice);
+    const declaring = cup && this.isMyTurn(state) && state.cup?.stage === 'DECLARE';
+    show(this.deckDock, alive && !dice && !cup);
     show(this.diceDock, alive && dice);
-    show(this.diceOwn, alive && dice);
-    show(this.liarBtn, alive);
+    show(this.diceOwn, alive && (dice || Boolean(cup && state.yourCup && state.phase === GAME_PHASES.PLAYING)));
+    show(this.cupDock, alive && cup && this.isMyTurn(state));
+    show(this.liarBtn, alive && !declaring);
     show(this.emotes, alive);
     show(this.fastBtn, state.canFastForward && state.phase !== GAME_PHASES.MATCH_OVER);
     this.fastBtn.disabled = state.speed > 1;
@@ -174,6 +193,15 @@ export class Hud {
         else if (b.face < 6) this.bid = { quantity: b.quantity, face: b.face + 1 };
         else this.bid = { quantity: Math.min(total, b.quantity + 1), face: 2 };
       }
+    } else if (cup && alive) {
+      this.renderMyDice(state);
+      const key = `${state.roundNumber}:${state.cup?.stage}:${state.cup?.claim}:${state.yourCup}`;
+      if (declaring && key !== this.lastCupKey) {
+        this.lastCupKey = key;
+        // di partenza il numero vero, se basta; altrimenti la bugia più piccola
+        const floor = cupRank(state.cup.claim) + 1;
+        this.cupPick = CUP_VALUES[Math.max(floor, cupRank(cupValue(state.yourCup)))];
+      }
     } else if (alive) {
       const ids = new Set(state.yourHand.map((c) => c.id));
       this.selected = this.selected.filter((id) => ids.has(id));
@@ -187,43 +215,50 @@ export class Hud {
     return Boolean(state) && !state.isSpectatingOtherTable && state.phase === GAME_PHASES.PLAYING && state.currentTurnId === state.yourId;
   }
 
-  renderPlaque(state, dice) {
+  renderPlaque(state) {
+    const mode = state.gameMode;
     const turn = state.players.find((p) => p.id === state.currentTurnId);
     const mine = this.isMyTurn(state);
     this.plaque.classList.toggle('is-mine', mine);
-    const last = state.lastPlay && state.players.find((p) => p.id === state.lastPlay.playerId);
-    const bid = state.currentBid;
-    if (dice) {
+    let claim = '';
+    this.plaqueSymbol.classList.toggle('is-pair', mode === GAME_MODES.CUP);
+    if (mode === GAME_MODES.DICE) {
+      const bid = state.currentBid;
       this.plaqueSymbol.replaceChildren(bid ? dieFace(bid.face) : dieFace(1));
       setText(this.plaqueTitle, bid ? diceText(bid.quantity, bid.face) : t('Nessuna puntata'));
+      claim = bid && t('Puntata di {name}', { name: bid.playerName });
+    } else if (mode === GAME_MODES.CUP) {
+      const { claim: value = null, claimerId, shown } = state.cup || {};
+      this.plaqueSymbol.replaceChildren(...(value ? [Math.floor(value / 10), value % 10] : [2, 1]).map((d) => dieFace(d, true, true)));
+      setText(this.plaqueTitle, value ? cupText(value) : t('Il bicchiere'));
+      claim = [value && t('Dichiarato da {name}', { name: state.players.find((p) => p.id === claimerId)?.name || '…' }), shown && t('sotto c’è un {n}', { n: shown })].filter(Boolean).join(', ');
     } else {
+      const last = state.lastPlay && state.players.find((p) => p.id === state.lastPlay.playerId);
       setText(this.plaqueSymbol, SYMBOL[state.tableCard] || '');
       setText(this.plaqueTitle, t(TABLE_NAME[state.tableCard] || 'Si danno le carte'));
+      claim = last && t('{name} dice: {cards}', { name: last.name, cards: cardsText(state.lastPlay.count, state.tableCard) });
     }
-    const claim = dice
-      ? bid && t('Puntata di {name}', { name: bid.playerName })
-      : last && t('{name} dice: {cards}', { name: last.name, cards: cardsText(state.lastPlay.count, state.tableCard) });
     let sub = '';
-    if (state.phase === GAME_PHASES.PLAYING) sub = mine ? (claim ? `${claim}. ${t('Tocca a te')}` : t('Tocca a te')) : (claim ? `${claim}. ${t('Tocca a {name}', { name: turn?.name || '…' })}` : t('Tocca a {name}', { name: turn?.name || '…' }));
-    else if (state.phase === GAME_PHASES.REVEALING) sub = dice ? t('Si alzano i bicchieri') : t('Si scoprono le carte');
+    if (state.phase === GAME_PHASES.PLAYING) sub = [claim, mine ? t('Tocca a te') : t('Tocca a {name}', { name: turn?.name || '…' })].filter(Boolean).join('. ');
+    else if (state.phase === GAME_PHASES.REVEALING) sub = mode === GAME_MODES.DICE ? t('Si alzano i bicchieri') : mode === GAME_MODES.CUP ? t('Si alza il bicchiere') : t('Si scoprono le carte');
     else if (state.phase === GAME_PHASES.ROULETTE) sub = t('{name} ha il revolver', { name: state.currentRoulette?.targetName || '' });
     else if (state.phase === GAME_PHASES.POISON) sub = t('{name} beve', { name: state.currentPoison?.targetName || '' });
     setText(this.plaqueSub, sub);
   }
 
   renderRoster(state) {
-    const dice = state.gameMode === GAME_MODES.DICE;
+    const mode = state.gameMode;
     this.roster.classList.toggle('is-crowded', state.players.length > 6);
     this.roster.replaceChildren(...state.players.map((p) => {
       const turn = state.phase === GAME_PHASES.PLAYING && p.id === state.currentTurnId;
-      const stat = !p.alive ? t('fuori') : !p.connected ? t('sta tornando…') : dice ? '' : t('{n} carte', { n: p.cardCount });
+      const stat = !p.alive ? t('fuori') : !p.connected ? t('sta tornando…') : mode === GAME_MODES.DECK ? t('{n} carte', { n: p.cardCount }) : mode === GAME_MODES.CUP && turn ? t('bicchiere') : '';
       const cls = [turn && 'is-turn', !p.alive && 'is-dead', !p.connected && 'is-away', p.team !== null && `team-${p.team}`].filter(Boolean).join(' ');
       return h('li', { class: cls, dataset: { id: p.id } },
         h('button', { type: 'button', onClick: () => openPlayerCard(this.app, p) },
           portrait(p.characterId, { variant: variantColor(p) }),
           h('span', { class: 'roster-text' },
             h('strong', {}, p.id === state.yourId ? t('{name} (tu)', { name: p.name }) : p.name),
-            h('small', {}, stat),
+            p.shown && p.alive ? h('small', { class: 'shown' }, stat, typeof p.shown === 'number' ? dieFace(p.shown, true) : h('b', { class: `card-${p.shown.toLowerCase()}`, 'aria-label': t('mostra {card}', { card: t(CARD_LABELS[p.shown].singular) }) }, SYMBOL[p.shown])) : h('small', {}, stat),
             lives(p, state))));
     }));
   }
@@ -251,10 +286,12 @@ export class Hud {
   }
 
   renderMyDice(state) {
-    const sig = `${this.peeking}:${state.yourDice.join()}`;
+    const cup = state.gameMode === GAME_MODES.CUP;
+    const dice = cup ? state.yourCup || [] : state.yourDice;
+    const sig = `${this.peeking}:${dice.join()}`;
     if (this.diceSig === sig) return;
     this.diceSig = sig;
-    this.myDice.replaceChildren(...(this.peeking ? state.yourDice.map((d) => dieFace(d)) : state.yourDice.map(() => h('span', { class: 'die die-covered', 'aria-hidden': 'true' }))));
+    this.myDice.replaceChildren(...(this.peeking ? dice.map((d) => dieFace(d, false, cup)) : dice.map(() => h('span', { class: 'die die-covered', 'aria-hidden': 'true' }))));
   }
 
   setPeek(on) {
@@ -264,7 +301,7 @@ export class Hud {
     this.peekBtn.replaceChildren(icon(on ? 'eyeOff' : 'eye'));
     this.peekBtn.setAttribute('aria-label', label);
     this.peekBtn.title = label;
-    if (this.app.state?.gameMode === GAME_MODES.DICE) this.renderMyDice(this.app.state);
+    if (this.app.state && this.app.state.gameMode !== GAME_MODES.DECK) this.renderMyDice(this.app.state);
   }
 
   stepQty(d) {
@@ -294,6 +331,8 @@ export class Hud {
       this.bidBtn.disabled = !mine || !higher;
       this.liarBtn.disabled = this.spotBtn.disabled = !mine || !cur || cur.playerId === state.yourId;
       if (!hint && mine) hint = !cur ? t('Apri tu: quanti dadi uguali ci sono in tutto il tavolo?') : higher ? t('Alza la puntata, dubita o chiama «Esatto!».') : t('La puntata deve superare {n} ×{face}.', { n: cur.quantity, face: cur.face });
+    } else if (state.gameMode === GAME_MODES.CUP) {
+      hint ||= this.refreshCup(state, mine);
     } else {
       const must = mine && state.mustCallLiar;
       const n = this.selected.length;
@@ -313,6 +352,34 @@ export class Hud {
     show(this.hint, Boolean(hint));
     this.liarBtn.classList.toggle('is-forced', mine && state.mustCallLiar);
     this.dock.classList.toggle('is-mine', mine);
+  }
+
+  /** Il bicchiere: chi lo riceve ci crede o dubita, chi ha tirato dichiara un numero più alto. */
+  refreshCup(state, mine) {
+    const { stage, claim = null, claimerId } = state.cup || {};
+    const declaring = mine && stage === 'DECLARE' && Boolean(state.yourCup);
+    const answering = mine && stage === 'ANSWER';
+    const floor = cupRank(claim);
+    const real = declaring ? cupValue(state.yourCup) : null;
+    show(this.declareBtn, declaring);
+    show(this.believeBtn, answering);
+    [...this.ladder.children].forEach((b, i) => {
+      b.disabled = !declaring || i <= floor;
+      b.className = CUP_VALUES[i] === real ? 'is-real' : CUP_VALUES[i] === claim ? 'is-claim' : '';
+      b.setAttribute('aria-checked', String(declaring && CUP_VALUES[i] === this.cupPick));
+    });
+    this.believeBtn.disabled = !answering || state.mustCallLiar;
+    this.liarBtn.disabled = !answering;
+    this.declareBtn.disabled = !declaring || cupRank(this.cupPick) <= floor;
+    if (declaring) {
+      const n = cupText(this.cupPick);
+      setText(this.declareBtn, cupRank(this.cupPick) > cupRank(real) ? t('Bluffa: {n}', { n }) : t('Dichiara {n}', { n }));
+      if (claim === null) return t('Hai {n}. Dichiara quello che vuoi: chi segue dovrà superarlo.', { n: cupText(real) });
+      return cupRank(real) > floor ? t('Hai {n} e batte {claim}: di’ la verità o alza ancora.', { n: cupText(real), claim: cupText(claim) }) : t('Hai solo {n} e devi superare {claim}: tocca mentire.', { n: cupText(real), claim: cupText(claim) });
+    }
+    if (!answering) return '';
+    if (state.mustCallLiar) return t('Il 21 è il numero più alto: puoi solo dubitare.');
+    return t('{name} dichiara {n}. Se ci credi tiri tu e devi superarlo.', { name: this.app.nameOf(claimerId), n: cupText(claim) });
   }
 
   renderHand(state, canPick) {
@@ -336,6 +403,10 @@ export class Hud {
     if (!what) return;
     const { state } = this.app;
     this.tray.classList.toggle('tray-dice', Boolean(what.dice));
+    if (what.cup) {
+      this.tray.replaceChildren(...what.cup.map((d) => dieFace(d, false, true)));
+      return;
+    }
     if (what.cards) {
       this.tray.replaceChildren(...what.cards.map((c, i) => h('div', { class: `card card-${c.type.toLowerCase()} ${c.type === state.tableCard || c.type === 'JOKER' ? 'is-good' : 'is-lie'}`, style: { '--i': String(i) } },
         h('b', {}, SYMBOL[c.type]), h('small', {}, t(CARD_LABELS[c.type].singular)))));
@@ -367,6 +438,8 @@ export class Hud {
 
   callLiar() { if (!this.liarBtn.disabled) this.act('game:callLiar'); }
   callSpot() { if (!this.spotBtn.disabled) this.act('game:callSpotOn'); }
+  declare() { if (!this.declareBtn.disabled && !this.declareBtn.hidden) this.act('game:declareCup', { value: this.cupPick }); }
+  believe() { if (!this.believeBtn.disabled && !this.believeBtn.hidden) this.act('game:believeCup'); }
   placeBid() { if (!this.bidBtn.disabled) this.act('game:placeBid', { ...this.bid }); }
 
   /* ---------- Chat, fumetti, annunci ---------- */
@@ -476,7 +549,7 @@ export class Hud {
   renderOver(state) {
     const done = state.phase === GAME_PHASES.MATCH_OVER;
     if (!done) this.hiddenOver = false;
-    const visible = done && !this.hiddenOver;
+    const visible = done && !this.hiddenOver && !this.app.replay.busy;
     show(this.over, visible);
     this.root.classList.toggle('is-over', visible);
     if (!visible) return;
@@ -487,26 +560,42 @@ export class Hud {
     const teamWon = state.teamsActive && state.winnerTeam !== null;
     const allDone = state.allTablesFinished;
     const mates = teamWon ? state.players.filter((p) => p.team === state.winnerTeam).map((p) => p.name).join(', ') : '';
-    const title = teamWon ? t('Vince la squadra di {names}', { names: mates }) : mine ? t('Sei l’ultimo in piedi') : winner ? t('{name} resta in piedi', { name: winner.name }) : t('Non resta nessuno');
+    const cupWon = state.isFinal && winner;
+    const heats = state.canStartFinal && state.bracket?.tables.map((tb) => tb.players.find((p) => p.id === tb.winnerId)?.name).filter(Boolean);
+    const title = heats?.length > 1 ? t('In finale: {names}', { names: heats.join(', ') }) : cupWon ? (mine ? t('Hai vinto il torneo') : t('{name} vince il torneo', { name: winner.name })) : teamWon ? t('Vince la squadra di {names}', { names: mates }) : mine ? t('Sei l’ultimo in piedi') : winner ? t('{name} resta in piedi', { name: winner.name }) : t('Non resta nessuno');
     const ask = (event) => () => this.act(event);
     const fresh = this.app.freshAchievements || [];
-    this.over.replaceChildren(h('section', { class: 'over-card', 'aria-label': t('Fine partita') },
+    const evening = hasEvening(state) && allDone;
+    const tab = (id, label) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(this.overTab === id), onClick: () => { this.overTab = id; this.renderOver(this.app.state); } }, label);
+    this.over.replaceChildren(h('section', { class: `over-card ${evening ? 'has-evening' : ''}`, dataset: { tab: this.overTab }, 'aria-label': t('Fine partita') },
       winner && h('div', { class: 'over-winner' }, portrait(winner.characterId, { variant: variantColor(winner) })),
       h('h1', {}, title),
       h('p', { class: 'muted' }, state.isFinal ? t('Finale conclusa. Giri giocati: {n}.', { n: state.roundNumber }) : state.tableCount > 1 && !allDone ? t('Gli altri tavoli giocano ancora.') : t('Giri giocati: {n}.', { n: state.roundNumber })),
       fresh.length > 0 && h('ul', { class: 'fresh' }, fresh.map((a) => h('li', {}, icon('check'), h('span', {}, h('strong', {}, t(a.title)), ' ', t(a.text), a.gift && ` ${t('Trovi il premio nel profilo.')}`)))),
-      state.recap && h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
+      state.bracket && bracketView(state),
+      evening && h('div', { class: 'tabs over-tabs', role: 'tablist' }, tab('match', t('Questa partita')), tab('evening', t('La serata'))),
+      state.recap && h('div', { class: 'table-wrap' }, evening && h('h2', {}, t('Questa partita')), h('table', { class: 'table' },
         h('thead', {}, h('tr', {}, h('th', {}, t('Giocatore')), h('th', {}, t('Bluff')), h('th', {}, t('Scoperti')), h('th', {}, t('Dubbi giusti')), h('th', {}, dice ? t('Fiale') : t('Colpi')), h('th', {}, t('Uscita')))),
         h('tbody', {}, state.recap.map((r) => h('tr', { class: r.id === state.yourId ? 'is-you' : '' },
           h('td', {}, r.name), h('td', {}, String(r.bluffs)), h('td', {}, String(r.caught)), h('td', {}, `${r.goodCalls}/${r.goodCalls + r.badCalls}`), h('td', {}, String(r.risks)),
           h('td', {}, r.alive ? t('in piedi') : t('giro {n}', { n: r.outRound ?? '–' }))))))),
+      evening && h('div', { class: 'evening-wrap' }, h('h2', {}, t('La serata')), eveningBoard(state)),
       h('div', { class: 'actions' },
         isHost && state.canStartFinal && h('button', { type: 'button', class: 'btn btn-red', onClick: ask('room:startFinal') }, t('Gioca la finale')),
         isHost && allDone && h('button', { type: 'button', class: `btn ${state.canStartFinal ? '' : 'btn-red'}`, onClick: () => this.app.deal('room:rematch') }, t('Rivincita')),
         isHost && allDone && h('button', { type: 'button', class: 'btn', onClick: ask('room:returnLobby') }, t('Cambia regole')),
         state.tableCount > 1 && !allDone && h('button', { type: 'button', class: 'btn', onClick: () => this.watchOther(state) }, t('Guarda gli altri tavoli')),
+        this.app.replay.ready && h('button', { type: 'button', class: 'btn', onClick: () => this.app.replay.play() }, icon('forward'), t('Rivedi il momento')),
         h('button', { type: 'button', class: 'btn', onClick: () => this.app.leave() }, t('Esci'))),
       !isHost && allDone && h('p', { class: 'waiting' }, t('Chi ha aperto il tavolo può far ripartire la partita.'))));
+  }
+
+  /** I vincitori dei tavoli si presentano prima della finale. */
+  announceFinal(players) {
+    this.finale.replaceChildren(h('strong', {}, t('La finale')), h('ul', {}, players.map((p) => h('li', {}, portrait(p.characterId, { variant: variantColor(p) }), h('span', {}, p.name)))));
+    show(this.finale, true);
+    clearTimeout(this.finaleTimer);
+    this.finaleTimer = setTimeout(() => show(this.finale, false), 3800);
   }
 
   watchOther(state) {
@@ -539,6 +628,7 @@ export class Hud {
     else if (key === 'l' || (e.key === ' ' && !onButton)) { e.preventDefault(); if (!this.root.classList.contains('is-over')) this.callLiar(); }
     else if (e.key === 'Enter' && !onButton) {
       if (this.app.state?.gameMode === GAME_MODES.DICE) this.placeBid();
+      else if (this.app.state?.gameMode === GAME_MODES.CUP) this.declareBtn.hidden ? this.believe() : this.declare();
       else this.playCards();
     }
   }
@@ -554,6 +644,9 @@ export class Hud {
     show(this.chat, false);
     show(this.coach, false);
     show(this.over, false);
+    show(this.finale, false);
+    clearTimeout(this.finaleTimer);
+    this.overTab = 'match';
     show(this.bannerNode, false);
     this.showTray(null);
   }

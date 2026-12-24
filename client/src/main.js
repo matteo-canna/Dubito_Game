@@ -3,7 +3,7 @@ import '@fontsource/limelight/latin-ext-400.css';
 import '@fontsource-variable/jost/wght.css';
 import '../style.css';
 import {
-  APP_VERSION, BOT_LEVELS, CHARACTERS, EMOTES, GAME_MODES, GAME_PHASES, MAX_PLAYERS, RULE_LIMITS, TABLE_LAYOUTS, getSeatPositions
+  APP_VERSION, BOT_LEVELS, CHARACTERS, EMOTES, GAME_MODES, GAME_PHASES, MAX_PLAYERS, RULE_LIMITS, TABLE_LAYOUTS, TWISTS, VENUES, getSeatPositions
 } from '../../shared/constants.js';
 import { Net } from './net.js';
 import { SoundEngine } from './soundEngine.js';
@@ -16,11 +16,12 @@ import { getLang, setLang, t, tServer } from './i18n.js';
 import { QUALITIES, isModalOpen, loadServerInfo, openProfile, openTableChoice, watchTunnel } from './panels.js';
 import { renderTitle } from './titleView.js';
 import { renderLobby } from './lobbyView.js';
-import { EMOTE_TEXT, Hud, TABLE_NAME, cardPlural, cardsText, diceText } from './hudView.js';
+import { EMOTE_TEXT, Hud, TABLE_NAME, cardPlural, cardsText, cupText, diceText } from './hudView.js';
+import { Replay } from './replay.js';
 import { Tutorial } from './tutorial.js';
 
 const DEFAULT_SETTINGS = { quality: 'balanced', showFps: false, sensitivity: 1, sfxEnabled: true, sfxVolume: 85, musicEnabled: true, musicVolume: 70, voiceVolume: 100, turnAlert: true, scene3d: null };
-const DEFAULT_RULES = { turnSeconds: 0, chambers: RULE_LIMITS.chambers.def, vials: RULE_LIMITS.vials.def, jokers: RULE_LIMITS.jokers.def, botLevel: 'NORMAL', teams: false };
+const DEFAULT_RULES = { turnSeconds: 0, chambers: RULE_LIMITS.chambers.def, vials: RULE_LIMITS.vials.def, jokers: RULE_LIMITS.jokers.def, botLevel: 'NORMAL', teams: false, twists: false, blitz: false, venue: 'PUB' };
 const DEFAULT_PREFS = { name: '', character: 'scubby', mode: GAME_MODES.DECK, seats: 4, layout: TABLE_LAYOUTS.SINGLE, devil: false, hostPlays: true, rules: DEFAULT_RULES };
 
 const read = (key) => {
@@ -38,6 +39,8 @@ function loadPrefs() {
   const p = { ...DEFAULT_PREFS, name: readText('liarsbar_name'), character: readText('liarsbar_char') || 'scubby', ...raw, rules: { ...DEFAULT_RULES, ...raw.rules } };
   if (!CHARACTERS.some((c) => c.id === p.character)) p.character = 'scubby';
   if (!Object.hasOwn(BOT_LEVELS, String(p.rules.botLevel))) p.rules.botLevel = 'NORMAL';
+  if (!Object.hasOwn(GAME_MODES, String(p.mode))) p.mode = GAME_MODES.DECK;
+  if (!Object.hasOwn(VENUES, String(p.rules.venue))) p.rules.venue = 'PUB';
   if (![2, 3, 4, 6, 8, 10, 12].includes(p.seats)) p.seats = 4;
   p.name = String(p.name).slice(0, 18);
   return p;
@@ -83,6 +86,7 @@ class App {
       onFpsUpdate: (fps) => setText(this.hud.fps, `${fps} fps`)
     };
     this.scene = new LightScene(this.sceneEvents);
+    this.replay = new Replay(this);
     document.body.dataset.scene = 'light';
     this.hud = new Hud(this);
     document.body.append(this.hud.root);
@@ -314,6 +318,8 @@ class App {
     clearTimeout(this.verdictTimer);
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.clear();
+    this.replay.stop();
+    this.replay.moments.clear();
     this.tutorial?.stop();
     this.tutorial = null;
     this.voice.disconnectAll();
@@ -355,6 +361,8 @@ class App {
 
   syncScene() {
     const { scene, state } = this;
+    if (this.replay.playing) return;
+    scene.setVenue((state || this.prefs).rules.venue);
     scene.setCloseup(!state);
     if (!state) {
       // Schermata iniziale: il personaggio scelto siede di fronte, col bancone alle spalle.
@@ -390,7 +398,14 @@ class App {
     scene.setFastMode(state.speed > 1);
     scene.setMode(watching ? 'SPECTATE' : 'SEATED', me?.seatIndex || 0, me?.characterId || 'scubby', state.gameMode, slots, me?.variantIndex || 0);
     scene.syncPlayers(state.players, state.yourId, slots, state.phase === GAME_PHASES.PLAYING ? state.currentTurnId : null);
-    if (watching) scene.clearHand();
+    if (state.gameMode === GAME_MODES.CUP) {
+      // il bicchiere sta davanti a chi deve decidere; scoperto lo vedono tutti, coperto solo chi ha tirato
+      const shown = state.cupRevealData;
+      const mine = !watching && state.cup?.stage === 'DECLARE' && state.currentTurnId === state.yourId;
+      const over = state.phase === GAME_PHASES.MATCH_OVER;
+      scene.syncCup(over ? null : shown ? shown.challengerId : state.currentTurnId, shown ? shown.dice : mine ? state.yourCup : null, Boolean(shown) || (mine && this.hud.peeking));
+    }
+    if (watching || state.gameMode === GAME_MODES.CUP) scene.clearHand();
     else if (state.gameMode === GAME_MODES.DICE) {
       scene.syncMyDice(state.yourDice, state.diceRevealData?.face ?? null);
       scene.setPeekingDice(this.hud.peeking);
@@ -447,7 +462,7 @@ class App {
     if (this.state) this.leave();
     this.net.goLocal();
     this.tutorial = new Tutorial(this);
-    return this.enter('room:createSolo', { gameMode, maxPlayers: 3, devilMode: false, rules: { ...DEFAULT_RULES, botLevel: 'EASY' } });
+    return this.enter('room:createSolo', { gameMode, maxPlayers: 3, devilMode: false, rules: { ...DEFAULT_RULES, botLevel: 'EASY', venue: this.prefs.rules.venue } });
   }
 
   finishTutorial() {
@@ -458,7 +473,7 @@ class App {
   /** Posti per tutti: come sedersi si decide alla partenza, quando si sa in quanti si è. */
   async createRoom() {
     this.lobbyTab = 'invite';
-    const res = await this.enter('room:create', { gameMode: this.prefs.mode, maxPlayers: MAX_PLAYERS, hostPlays: this.prefs.hostPlays, devilMode: false, rules: { botLevel: this.prefs.rules.botLevel } });
+    const res = await this.enter('room:create', { gameMode: this.prefs.mode, maxPlayers: MAX_PLAYERS, hostPlays: this.prefs.hostPlays, devilMode: false, rules: { botLevel: this.prefs.rules.botLevel, venue: this.prefs.rules.venue } });
     if (!res?.ok) this.lobbyTab = 'table';
   }
 
@@ -559,6 +574,7 @@ class App {
     const { net, sound } = this;
     const on = (event, fn) => net.on(event, (payload = {}) => {
       if (!this.state) return;
+      this.replay.note(event, payload);
       if (typeof payload.tableIndex === 'number' && this.state.tableCount > 1 && payload.tableIndex !== this.state.viewingTableIndex) return;
       fn(payload);
     });
@@ -571,7 +587,10 @@ class App {
       this.voice.setMyId(state.yourId);
       this.syncVoicePeople();
       this.countMatch(state);
+      this.replay.onState(state);
+      if (was && !was.allTablesFinished && state.allTablesFinished) this.replay.auto();
       this.render();
+      if (state.isFinal && !was?.isFinal) this.hud.announceFinal(state.players);
       this.tutorial?.onState(state);
       const mine = this.hud.isMyTurn(state) || state.myTableNeedsAction;
       if (this.settings.turnAlert && !net.isLocal) this.turnAlert.set(mine, t('Tocca a te'));
@@ -600,7 +619,7 @@ class App {
       if (emote !== 'SLAM') this.hud.bubble(playerId, t(EMOTE_TEXT[emote]), 'is-gesture');
     });
 
-    on('game:roundStart', ({ gameMode, roundNumber, tableCard }) => {
+    on('game:roundStart', ({ gameMode, roundNumber, tableCard, twist }) => {
       this.scene.clearPile();
       this.scene.clearRevealedDice();
       this.scene.recenterCamera(false);
@@ -610,9 +629,19 @@ class App {
         sound.playDiceShake();
         this.hud.setPeek(true);
         this.hud.banner(t('Giro {n}', { n: roundNumber }), t('Dadi sotto il bicchiere. L’uno vale come jolly.'));
+      } else if (gameMode === GAME_MODES.CUP) {
+        sound.playDiceShake();
+        this.hud.setPeek(true);
+        this.hud.banner(t('Giro {n}', { n: roundNumber }), t('Un bicchiere, due dadi: ogni numero deve superare il precedente.'));
       } else {
         sound.playCardDealRiffle(5);
         this.hud.banner(t(TABLE_NAME[tableCard]), t('Giro {n}: si giura solo su {cards}.', { n: roundNumber, cards: cardPlural(tableCard) }));
+      }
+      if (twist) {
+        sound.playTwist();
+        const { label, hint } = TWISTS[twist];
+        this.hud.banner(t(label), t(hint), 'is-twist', 3400);
+        this.hud.log(`${t(label)}. ${t(hint)}`);
       }
     });
 
@@ -632,13 +661,56 @@ class App {
       this.hud.log(t('{name} punta {bid}', { name: playerName, bid }));
     });
 
+    on('game:cupDeclared', ({ playerId, playerName, value }) => {
+      this.scene.react(playerId, 'bid');
+      sound.playCardThrow();
+      this.hud.bubble(playerId, `${cupText(value)}!`);
+      this.hud.log(t('{name} dichiara {n}', { name: playerName, n: cupText(value) }));
+    });
+
+    on('game:cupRolled', ({ playerId }) => {
+      sound.playDiceShake();
+      if (isMe(playerId)) this.hud.setPeek(true);
+      this.scene.shakeCup(playerId);
+      this.hud.bubble(playerId, t('Ci credo.'));
+      this.hud.log(t('{name} ci crede e tira.', { name: this.nameOf(playerId) }));
+    });
+
+    /** Boccata d'aria: chi aveva ragione si toglie un rischio. */
+    const relief = (id) => {
+      if (!id) return;
+      this.hud.bubble(id, t('Un rischio in meno!'), 'is-gesture');
+      this.hud.log(t('{name} aveva ragione e cancella un rischio.', { name: this.nameOf(id) }));
+    };
+
+    on('game:cupReveal', (data) => {
+      const { challengerId, accusedId, claim, dice, actual, outcome } = data;
+      sound.playLiarCall();
+      this.scene.triggerPlayerAccuse(challengerId, accusedId);
+      this.scene.reactRoom('liar');
+      this.hud.bubble(challengerId, t('Dubito!'), 'is-red');
+      this.hud.banner(isMe(challengerId) ? t('Hai dubitato!') : t('{name} dubita!', { name: this.nameOf(challengerId) }), t('{name} aveva dichiarato {n}', { name: this.nameOf(accusedId), n: cupText(claim) }), 'is-red', 1500);
+      this.scene.animateCupReveal(challengerId, dice);
+      this.later(1500, () => {
+        const lied = outcome === 'LIED';
+        const loser = this.nameOf(lied ? accusedId : challengerId);
+        sound.playCardFlip();
+        this.scene.react(lied ? accusedId : challengerId, 'caught');
+        this.scene.react(lied ? challengerId : accusedId, 'gloat', 0.25);
+        this.hud.banner(lied ? t('Era una bugia') : t('Era la verità'), `${t('Sotto c’era {n}.', { n: cupText(actual) })} ${t('Il revolver passa a {name}.', { name: loser })}`, lied ? 'is-red' : '', 2100);
+        this.hud.log(lied ? t('{name} ha mentito.', { name: this.nameOf(accusedId) }) : t('{name} diceva la verità.', { name: this.nameOf(accusedId) }));
+        relief(data.relief);
+      });
+    });
+
     on('game:autoPlayed', ({ playerId, playerName, away }) => {
       const text = isMe(playerId) ? t('Tempo scaduto: il banco ha giocato per te.') : away ? t('{name} è assente: gioca il banco.', { name: playerName }) : t('Tempo scaduto per {name}: gioca il banco.', { name: playerName });
       this.hud.log(text);
       if (isMe(playerId)) this.toast(text);
     });
 
-    on('game:liarCalled', ({ challengerId, accusedId, cards, outcome }) => {
+    on('game:liarCalled', (data) => {
+      const { challengerId, accusedId, cards, outcome } = data;
       sound.playLiarCall();
       this.scene.triggerPlayerAccuse(challengerId, accusedId);
       this.scene.reactRoom('liar');
@@ -657,10 +729,13 @@ class App {
         } else if (outcome === 'LIED') this.hud.banner(t('Era una bugia'), t('Il revolver passa a {name}.', { name: accused }), 'is-red', 2100);
         else this.hud.banner(t('Era la verità'), t('Il revolver passa a {name}.', { name: challenger }), '', 2100);
         this.hud.log(outcome === 'TRUE' || outcome === 'TRUTH' ? t('{name} diceva la verità.', { name: accused }) : t('{name} ha mentito.', { name: accused }));
+        relief(data.relief);
       });
     });
 
-    on('game:diceReveal', ({ challengerId, bidderId, quantity, face, actualCount, allDice, outcome }) => {
+    on('game:diceReveal', (data) => {
+      const { challengerId, bidderId, quantity, face, actualCount, allDice, outcome } = data;
+      this.later(2000, () => relief(data.relief));
       const challenger = this.nameOf(challengerId);
       const bidder = this.nameOf(bidderId);
       const spot = outcome.startsWith('SPOT_ON');

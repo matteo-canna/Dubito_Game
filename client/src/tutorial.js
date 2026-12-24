@@ -1,7 +1,7 @@
 import { GAME_MODES, GAME_PHASES } from '../../shared/constants.js';
 import { h, show } from './dom.js';
 import { t } from './i18n.js';
-import { cardPlural } from './hudView.js';
+import { cardPlural, cupText } from './hudView.js';
 
 /**
  * Partita guidata: una partita vera contro due bot facili, con un maestro di sala
@@ -37,7 +37,29 @@ export class Tutorial {
       this.onDeckState(state, me);
     } else if (state.gameMode === GAME_MODES.DICE) {
       this.onDiceState(state, me);
+    } else {
+      this.onCupState(state, me);
     }
+  }
+
+  onCupState(state, me) {
+    if (state.phase === GAME_PHASES.PLAYING && state.cup) {
+      this.once('cup_one', t('Al tavolo gira un solo bicchiere con due dadi. Chi lo ha guarda sotto, dichiara un numero e lo passa.'));
+      if (state.currentTurnId === state.yourId) {
+        if (state.cup.stage === 'DECLARE') {
+          this.once('cup_scale', t('In basso c’è la scala dei numeri, dal più debole al più forte: prima le coppie miste, poi i doppi, infine il 21. Il tuo è cerchiato.'));
+          this.once('cup_say', t('Tocca il numero da dichiarare e premi il pulsante dorato. Può essere vero o falso, ma deve superare quello di prima.'));
+        } else {
+          this.once('cup_answer', t('Ti hanno passato il bicchiere dicendo {n}. Se ci credi tiri tu e dovrai superarlo. Se non ci credi, premi «Dubito!» e lo alzi.', { n: cupText(state.cup.claim) }));
+        }
+      }
+    } else if (state.phase === GAME_PHASES.ROULETTE) {
+      this.once('roulette', t('Chi perde il confronto preme il grilletto. I pallini accanto al ritratto contano i colpi già tentati: più ne vedi, più il prossimo è pericoloso.'));
+    } else if (state.phase === GAME_PHASES.MATCH_OVER) {
+      this.once('cup_end', t('Partita finita. Il segreto del bicchiere è alzare solo quanto basta: prova un tavolo vero.'));
+      this.app.finishTutorial();
+    }
+    if (!me.alive) this.once('dead', t('Sei fuori, capita. Premi «Avanti veloce» per vedere subito chi vince.'));
   }
 
   onDeckState(state, me) {

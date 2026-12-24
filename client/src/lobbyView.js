@@ -1,18 +1,20 @@
-import { CHARACTERS, CHARACTER_VARIANTS, GAME_MODES, TABLE_LAYOUTS } from '../../shared/constants.js';
+import { BOT_TEMPERS, CHARACTERS, CHARACTER_VARIANTS, GAME_MODES, TABLE_LAYOUTS, VENUES } from '../../shared/constants.js';
 import { h, icon, iconButton, isPhone, portrait, choice, toggle, field } from './dom.js';
 import { t, tServer } from './i18n.js';
-import { characterPicker, modeCards, modeName, ruleControls } from './titleView.js';
+import { characterPicker, modeCards, modeName, ruleControls, venuePicker } from './titleView.js';
+import { askResetEvening, eveningBoard, hasEvening } from './eveningView.js';
 import { inviteContent, openPlayerCard, openSettings } from './panels.js';
 
 export function renderLobby(app) {
   const { state } = app;
   const isHost = state.hostId === state.yourId;
+  if (app.lobbyTab === 'evening' && !hasEvening(state)) app.lobbyTab = 'table';
   const tab = app.lobbyTab;
   const send = async (event, payload) => {
     const res = await app.net.ask(event, payload);
     if (!res.ok) app.toast(tServer(res.error));
   };
-  const tabs = [['table', t('Tavolo')], ['rules', t('Regole')], ...(app.net.isLocal ? [] : [['invite', t('Invita')]])];
+  const tabs = [['table', t('Tavolo')], ['rules', t('Regole')], ...(app.net.isLocal ? [] : [['invite', t('Invita')]]), ...(hasEvening(state) ? [['evening', t('Serata')]] : [])];
   const enough = state.allPlayers.length >= 2;
   const host = [...state.allPlayers, ...state.spectators].find((p) => p.id === state.hostId);
   return h('main', { class: 'sheet lobby-sheet' },
@@ -26,12 +28,17 @@ export function renderLobby(app) {
       type: 'button', role: 'tab', id: `tab-${id}`, 'aria-selected': String(id === tab), onClick: () => { app.lobbyTab = id; app.render(); }
     }, label))),
     h('div', { class: 'sheet-scroll', role: 'tabpanel', 'aria-labelledby': `tab-${tab}` },
-      tab === 'table' ? tablePane(app, state, isHost, send) : tab === 'rules' ? rulesPane(app, state, isHost, send) : invitePane(app, state)),
+      tab === 'table' ? tablePane(app, state, isHost, send) : tab === 'rules' ? rulesPane(app, state, isHost, send) : tab === 'evening' ? eveningPane(state, isHost, send) : invitePane(app, state)),
     h('div', { class: 'sheet-foot' }, isHost
       ? h('button', { type: 'button', class: 'btn btn-red btn-big', disabled: !enough, onClick: () => app.deal() },
         enough ? t('Dai le carte a {n} giocatori', { n: state.allPlayers.length }) : state.allPlayers.length ? t('Serve almeno un altro giocatore') : t('Aspetto i giocatori'))
       : h('p', { class: 'waiting' }, t('{name} decide quando iniziare.', { name: host?.name || '…' }))));
 }
+
+const eveningPane = (state, isHost, send) => [
+  eveningBoard(state),
+  isHost && h('button', { type: 'button', class: 'link', onClick: () => askResetEvening(send) }, t('Azzera classifica'))
+];
 
 function invitePane(app, state) {
   const n = state.allPlayers.length;
@@ -49,7 +56,7 @@ function playerRow(app, state, p) {
   const ch = CHARACTERS.find((c) => c.id === p.characterId);
   const variant = CHARACTER_VARIANTS[p.variantIndex % CHARACTER_VARIANTS.length];
   const tags = [
-    p.id === state.yourId && t('tu'), p.id === state.hostId && t('apre il tavolo'), p.isBot && t('bot'),
+    p.id === state.yourId && t('tu'), p.id === state.hostId && t('apre il tavolo'), p.isBot && t('bot'), p.temper && t(BOT_TEMPERS[p.temper].label).toLowerCase(),
     !p.connected && t('sta tornando…'), p.silenced && t('silenziato')
   ].filter(Boolean).join(', ');
   return h('li', { class: p.connected ? '' : 'is-away' },
@@ -92,12 +99,15 @@ function rulesPane(app, state, isHost, send) {
   if (!isHost) {
     const r = state.rules;
     const dice = state.gameMode === GAME_MODES.DICE;
+    const deck = state.gameMode === GAME_MODES.DECK;
     const rows = [
       [t('Gioco'), modeName(state.gameMode)],
       [t('Tempo per giocare'), r.turnSeconds ? t('{n} secondi', { n: r.turnSeconds }) : t('Senza limiti')],
       dice ? [t('Fiale prima di morire'), r.vials] : [t('Colpi nel tamburo'), r.chambers],
-      ...(dice ? [] : [[t('Jolly nel mazzo'), r.jokers], [t('Carta del Diavolo'), state.devilMode ? t('Sì') : t('No')]]),
-      [t('Due squadre'), r.teams ? t('Sì') : t('No')]
+      ...(!deck ? [] : [[t('Jolly nel mazzo'), r.jokers], [t('Carta del Diavolo'), state.devilMode ? t('Sì') : t('No')]]),
+      [t('Colpi di scena'), r.twists ? t('Sì') : t('No')],
+      [t('Due squadre'), r.teams ? t('Sì') : t('No')],
+      [t('Locale'), t(VENUES[r.venue].label)]
     ];
     return h('dl', { class: 'stats' }, rows.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, String(v)))));
   }
@@ -107,6 +117,7 @@ function rulesPane(app, state, isHost, send) {
     state.maxPlayers > 4 && toggle(t('Torneo a più tavoli'), state.tableLayout === TABLE_LAYOUTS.MULTI,
       (v) => send('room:setTableLayout', { tableLayout: v ? TABLE_LAYOUTS.MULTI : TABLE_LAYOUTS.SINGLE }), { hint: t('Tavoli da 4 in contemporanea: i vincitori vanno in finale.') }),
     state.gameMode === GAME_MODES.DECK && toggle(t('Carta del Diavolo'), state.devilMode, (devilMode) => send('room:toggleDevilMode', { devilMode }), { hint: t('Una trappola nel mazzo: chi la scopre fa sparare tutti gli altri.') }),
+    venuePicker(state.rules, (patch) => send('room:setRules', patch)),
     ruleControls(state.rules, state.gameMode, (patch) => send('room:setRules', patch)),
     !app.net.isLocal && toggle(t('Tavolo aperto a tutti'), state.isPublic, (isPublic) => send('room:setRules', { isPublic }), { hint: t('Compare nell’elenco dei tavoli: può sedersi chiunque.') })
   ];
