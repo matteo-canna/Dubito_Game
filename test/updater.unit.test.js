@@ -93,6 +93,25 @@ test('Closing turns the old name into the new one, unless someone chose it or to
   assert.equal(taken.installed(), 'vecchia');
 });
 
+test('The Mac package keeps the programs that older versions restart after updating', async (t) => {
+  const { build } = json('package.json');
+  assert.deepEqual([build.productName, build.mac.executableName, build.appId], ['Dubito!', 'Liar\'s Bar', 'com.matteocanna.liarsbar']);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dubito-pack-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const frameworks = path.join(dir, 'Liar\'s Bar.app', 'Contents', 'Frameworks');
+  const helper = (name) => path.join(frameworks, `${name}.app`, 'Contents');
+  fs.mkdirSync(path.join(helper('Dubito! Helper'), 'MacOS'), { recursive: true });
+  fs.writeFileSync(path.join(helper('Dubito! Helper'), 'MacOS', 'Dubito! Helper'), 'programma');
+  fs.writeFileSync(path.join(helper('Dubito! Helper'), 'Info.plist'), '<key>CFBundleExecutable</key>\n<string>Dubito! Helper</string>');
+  const { default: afterPack } = await import(new URL(`../${build.afterPack}`, import.meta.url));
+  const context = { appOutDir: dir, electronPlatformName: 'darwin', packager: { appInfo: { sanitizedProductName: 'Dubito!', productFilename: 'Liar\'s Bar' } } };
+  await afterPack(context);
+  await afterPack(context);
+  assert.equal(fs.readFileSync(path.join(helper('Liar\'s Bar Helper'), 'MacOS', 'Liar\'s Bar Helper'), 'utf8'), 'programma');
+  assert.match(fs.readFileSync(path.join(helper('Liar\'s Bar Helper'), 'Info.plist'), 'utf8'), /<string>Liar's Bar Helper</);
+  assert.ok(fs.existsSync(path.join(helper('Dubito! Helper'), 'MacOS', 'Dubito! Helper')));
+});
+
 test('Pressing the notice installs and restarts at once', async (t) => {
   const s = setup(t);
   assert.deepEqual(await s.updater.perform(), { ok: true, restarting: true });

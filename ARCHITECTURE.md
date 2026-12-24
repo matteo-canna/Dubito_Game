@@ -55,7 +55,7 @@ Ogni evento passa da un unico punto che applica i limiti di frequenza, risponde 
 ## App per macOS e nuove versioni
 
 - [main.cjs](electron/main.cjs) apre la finestra e il server interno; [updater.cjs](electron/updater.cjs) cerca l'ultima release, la scarica, ne controlla l'impronta e la installa alla chiusura o quando si preme l'avviso.
-- L'app si chiama Dubito!, ma il programma dentro il pacchetto resta `Liar's Bar` (`executableName`): è il nome che le versioni fino alla 2.3 riavviano dopo l'aggiornamento. Anche `name` e `appId` non si toccano, perché da lì dipendono i dati salvati. La cartella `Liar's Bar.app` diventa `Dubito!.app` alla prima chiusura.
+- L'app si chiama Dubito!, ma il programma dentro il pacchetto resta `Liar's Bar` (`executableName`): è il nome che le versioni fino alla 2.3 riavviano dopo l'aggiornamento. Per lo stesso motivo [old-helper.cjs](build/old-helper.cjs) aggiunge una copia del programma di supporto col nome vecchio. Anche `name` e `appId` non si toccano, perché da lì dipendono i dati salvati. La cartella `Liar's Bar.app` diventa `Dubito!.app` alla prima chiusura.
 - Per pubblicare una versione cambia il numero in `package.json`, `package-lock.json`, `shared/constants.js` e `client/public/version.json`: un test fallisce se non coincidono. All'unione in `main`, [mac.yml](.github/workflows/mac.yml) crea l'app universale, la prova su un Mac Apple e uno Intel con [mac-update.mjs](test/mac/mac-update.mjs) e pubblica la release. La prova su Intel è obbligatoria; quella su Apple può mancare solo se GitHub non ha Mac liberi ([ready.mjs](test/mac/ready.mjs)).
 
 ## Scena 3D

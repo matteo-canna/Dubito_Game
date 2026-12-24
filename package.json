@@ -18,6 +18,7 @@
   "build": {
     "appId": "com.matteocanna.liarsbar",
     "productName": "Dubito!",
+    "afterPack": "build/old-helper.cjs",
     "directories": {
       "output": "release"
     },
