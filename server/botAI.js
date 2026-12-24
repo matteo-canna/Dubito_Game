@@ -1,4 +1,4 @@
-import { CARD_TYPES, GAME_MODES } from '../shared/constants.js';
+import { CARD_TYPES, CUP_VALUES, GAME_MODES, cupRank, cupValue } from '../shared/constants.js';
 
 // bluff: quanto mente · nerve: quanto accusa · talk: quanto chiacchiera
 const BOT_PERSONALITIES = {
@@ -7,14 +7,30 @@ const BOT_PERSONALITIES = {
   bristle: { bluff: 0.26, nerve: 0.56, talk: 0.20, names: ['Bristle', 'Bruno', 'Gino'], lines: ['Taglio netto, gioco pulito.', 'Carne fresca sul tavolo.', 'Non farmi perdere tempo.', 'Meno chiacchiere, più fatti.', 'Ho le mani ferme, io.', 'Qui si pesa tutto al grammo.', 'Fatti avanti o fatti da parte.', 'Non mi fai né caldo né freddo.', 'Questo giro scotta parecchio.', 'Chi trema qui paga il conto.'] },
   toar: { bluff: 0.35, nerve: 0.60, talk: 0.26, names: ['Toar', 'Dante', 'Nadia'], lines: ['Fatti sotto se hai coraggio.', 'Io carico, tu scappi.', 'Vediamo chi suda per primo…', 'Il tavolo trema quando tocca a me.', 'Alza la posta, non fare il timido.', 'Io non mi tiro mai indietro.', 'Hai finito di pensarci su?', 'Qui vince chi ha la testa dura.', 'Provaci pure, sono pronto.', 'Avanti il prossimo, coraggio.'] },
   corvo: { bluff: 0.31, nerve: 0.52, talk: 0.18, names: ['Corvo', 'Edgar', 'Lenore'], lines: ['La casa vince sempre.', 'Interessante scelta, signori.', 'Ho fatto bene i miei conti.', 'I numeri non sbagliano mai.', 'Ogni mossa lascia una traccia.', 'La fortuna finisce, il calcolo no.', 'Osservo tutto da dietro il vetro.', 'Rischio calcolato al millesimo.', 'Nessun dettaglio mi sfugge.', 'Prego, la prossima mossa è tua.'] },
-  velvet: { bluff: 0.39, nerve: 0.48, talk: 0.32, names: ['Velvet', 'Josette', 'Lulù'], lines: ['Ne ho altre sei, di vite.', 'Fai le fusa o fai sul serio?', 'Che noia la verità, no?', 'Un graffio non fa male a nessuno.', 'Cado sempre in piedi, tesoro.', 'La serata si fa interessante.', 'Mi diverto troppo a questo tavolo.', 'Attento agli artigli, caro.', 'Stasera gira proprio bene.', 'Su, sorprendimi un po’.'] }
+  velvet: { bluff: 0.39, nerve: 0.48, talk: 0.32, names: ['Velvet', 'Josette', 'Lulù'], lines: ['Ne ho altre sei, di vite.', 'Fai le fusa o fai sul serio?', 'Che noia la verità, no?', 'Un graffio non fa male a nessuno.', 'Cado sempre in piedi, tesoro.', 'La serata si fa interessante.', 'Mi diverto troppo a questo tavolo.', 'Attento agli artigli, caro.', 'Stasera gira proprio bene.', 'Su, sorprendimi un po’.'] },
+  nilo: { bluff: 0.33, nerve: 0.58, talk: 0.22, names: ['Nilo', 'Amos', 'Zita'], lines: ['Lacrime? Solo di gioia.', 'Io sto fermo e aspetto.', 'Il fiume porta tutto a me.', 'Hai i denti per questo gioco?', 'Bella puntata. Peccato.', 'Mordo una volta sola.', 'La pazienza è il mio mestiere.', 'Chi si agita affonda.', 'Questo completo non si macchia.', 'Sorrido sempre così.'] },
+  presto: { bluff: 0.44, nerve: 0.44, talk: 0.36, names: ['Presto', 'Oreste', 'Mirabella'], lines: ['Niente nella manica. Quasi.', 'Guarda bene la mia mano.', 'Et voilà!', 'Pensa una carta: sbagliata.', 'Il trucco c’è, trovalo.', 'Sparisco sul più bello.', 'Un applauso, prego.', 'Sono in ritardo per vincere!', 'La realtà è un’opinione.', 'Dal cilindro esce di tutto.'] }
 };
+
+/**
+ * Il carattere si somma al personaggio. bluff: quanto mente in più · call: quanto accusa in più ·
+ * bold: quanto alza la posta · calm: quanto si fida dei conti · talk: quanto chiacchiera.
+ */
+const TEMPERS = {
+  LIAR: { bluff: 0.34, call: 0, bold: 0.2, calm: 0, talk: 1.2, lines: ['Giuro sul mio onore. Quale onore?', 'Questa volta è vera. Forse.', 'Io mentire? Ma quando mai.', 'Credetemi, sono sempre sincero.'] },
+  SKEPTIC: { bluff: -0.08, call: 0.17, bold: -0.1, calm: 0, talk: 1, lines: ['Non mi convinci per niente.', 'Ti tengo d’occhio.', 'Qui qualcuno racconta storie.', 'Sento puzza di bugia.'] },
+  HONEST: { bluff: -0.6, call: -0.05, bold: -0.2, calm: 0, talk: 0.8, lines: ['Io dico solo quello che ho.', 'La verità non ha fretta.', 'Potete controllare, se volete.', 'Niente trucchi da parte mia.'] },
+  RECKLESS: { bluff: 0.16, call: 0.08, bold: 0.7, calm: -0.3, talk: 1.5, lines: ['Chi si ferma è perduto!', 'Tutto dentro, come sempre.', 'La prudenza è per gli altri.', 'Più si rischia, più mi diverto.'] },
+  COLD: { bluff: 0, call: 0, bold: 0, calm: 1, talk: 0.15, lines: ['I conti tornano.', 'Probabilità a mio favore.', 'Prevedibile.', 'Come calcolato.'] }
+};
+const NO_TEMPER = { bluff: 0, call: 0, bold: 0, calm: 0, talk: 1, lines: [] };
+
 const DEFAULT_PERSONALITY = { bluff: 0.34, nerve: 0.5, talk: 0.2, names: ['Bot', 'Bot', 'Bot'], lines: ['Tocca a me.'] };
 
 const TAUNTS_LIAR = [
   'Stai mentendo spudoratamente! Dubito!',
   'Non ci crede nessuno. Dubito!',
-  'Scopri quelle carte. Dubito!',
+  'Vediamo un po’. Dubito!',
   'Ti trema la mano… Dubito!'
 ];
 const TAUNTS_DICE_BID = [
@@ -38,23 +54,30 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const jitter = (amount) => (Math.random() - 0.5) * 2 * amount;
 
-export function getBotProfile(characterId, variantIndex = 0) {
+export function getBotProfile(characterId, variantIndex = 0, temper = null) {
   const base = BOT_PERSONALITIES[characterId] || DEFAULT_PERSONALITY;
   const v = Math.max(0, Number(variantIndex) || 0);
   // Classico equilibrato, Cremisi più spavaldo, Smeraldo più prudente
   const lean = [0, 0.07, -0.07][v % 3];
+  const mood = TEMPERS[temper] || NO_TEMPER;
   return {
     name: base.names[v % base.names.length],
-    bluffChance: clamp(base.bluff + lean, 0.12, 0.6),
-    callAggression: clamp(base.nerve - lean * 0.5, 0.25, 0.8),
-    talk: base.talk,
-    lines: base.lines
+    bluffChance: clamp(base.bluff + lean + mood.bluff, temper === 'HONEST' ? 0 : 0.12, 0.8),
+    callAggression: clamp(base.nerve - lean * 0.5 + mood.call, 0.25, 0.95),
+    bold: mood.bold,
+    talk: base.talk * mood.talk,
+    // chi ha un carattere si riconosce anche da come parla
+    lines: mood.lines.length && Math.random() < 0.6 ? mood.lines : base.lines
   };
 }
 
 export function decideBotMove(table, bot) {
-  const level = LEVELS[(table.room || table).rules?.botLevel] || LEVELS.NORMAL;
-  const profile = getBotProfile(bot.characterId, bot.variantIndex);
+  const base = LEVELS[(table.room || table).rules?.botLevel] || LEVELS.NORMAL;
+  const calm = (TEMPERS[bot.temper] || NO_TEMPER).calm;
+  const level = { ...base, noise: base.noise * (1 - calm * 0.6), memory: clamp(base.memory + calm * 0.25, 0, 1) };
+  if (bot.temper === 'HONEST') level.bluff = Math.min(0, base.bluff);
+  const profile = getBotProfile(bot.characterId, bot.variantIndex, bot.temper);
+  if (table.gameMode === GAME_MODES.CUP) return decideCup(table, bot, profile, level);
   return table.gameMode === GAME_MODES.DICE
     ? decideDice(table, bot, profile, level)
     : decideDeck(table, bot, profile, level);
@@ -118,16 +141,51 @@ function decideDeck(table, bot, profile, level) {
 
   if (devil && (hand.length === 1 || Math.random() < 0.38)) return play([devil], 0.45);
 
-  const bluff = clamp(profile.bluffChance + level.bluff, 0.05, 0.7);
+  const bluff = clamp(profile.bluffChance + level.bluff, 0, 0.8);
+  const single = clamp(0.55 - profile.bold * 0.45, 0.15, 0.8);
   if (trueCards.length && (!falseCards.length || Math.random() > bluff)) {
     const max = Math.min(3, trueCards.length);
-    return play(trueCards.slice(0, Math.random() < 0.55 ? 1 : Math.min(2 + (Math.random() < 0.2), max)));
+    return play(trueCards.slice(0, Math.random() < single ? 1 : Math.min(2 + (Math.random() < 0.2 + profile.bold * 0.3), max)));
   }
   if (falseCards.length) {
-    const count = Math.min(falseCards.length, Math.random() < 0.72 ? 1 : 2);
+    const count = Math.min(falseCards.length, Math.random() < 0.72 - profile.bold * 0.35 ? 1 : 2);
     return play(falseCards.slice(0, count));
   }
   return play([trueCards[0] || hand[0]]);
+}
+
+/* ---------- Il bicchiere ---------- */
+
+const chanceOf = (rank) => (CUP_VALUES[rank] % 11 === 0 ? 1 : 2) / 36;
+const chanceAtLeast = (rank) => CUP_VALUES.reduce((sum, _, i) => sum + (i >= rank ? chanceOf(i) : 0), 0);
+const TAUNTS_CUP = ['Sotto c’è proprio quello.', 'Alza il bicchiere, se hai coraggio.', 'Non lo guardare troppo, il bicchiere.', 'Questa passa di sicuro.'];
+
+function decideCup(table, bot, profile, level) {
+  const { stage, claim, dice } = table.cup;
+  const last = claim === null ? -1 : cupRank(claim);
+  if (stage === 'ANSWER') {
+    if (table.mustCurrentPlayerCallLiar()) return { action: 'CALL_LIAR', taunt: pick(TAUNTS_LIAR) };
+    // chi dichiara poco sopra il minimo lo fa spesso perché costretto: più il numero è alto, più è raro averlo davvero
+    const floor = table.cup.floor ?? -1;
+    const forced = floor < 0 ? 0.12 : 1 - chanceAtLeast(floor + 1);
+    const pTrue = chanceAtLeast(last) / (chanceAtLeast(last) + (0.15 + forced) * 0.55);
+    const gut = clamp(1 - last / CUP_VALUES.length, 0.1, 0.9);
+    const honest = level.memory * pTrue + (1 - level.memory) * gut + jitter(level.noise);
+    const believeRisk = (1 - chanceAtLeast(last + 1)) * 0.62;
+    if (honest < believeRisk + (profile.callAggression - 0.5) * 0.5) {
+      return { action: 'CALL_LIAR', taunt: Math.random() < 0.6 ? pick(TAUNTS_LIAR) : null };
+    }
+    return { action: 'BELIEVE' };
+  }
+  const actual = cupRank(cupValue(dice));
+  const lowest = last + 1;
+  const top = CUP_VALUES.length - 1;
+  const taunt = Math.random() < profile.talk ? pick([...TAUNTS_CUP, ...profile.lines]) : null;
+  const stretch = 1 + Math.floor(Math.random() * (3 + Math.max(0, profile.bold) * 5));
+  let rank = actual;
+  if (actual < lowest) rank = Math.min(top, lowest + (Math.random() < 0.45 - profile.bold * 0.3 ? 0 : stretch));
+  else if (Math.random() < profile.bluffChance * 0.5) rank = Math.min(top, actual + stretch);
+  return { action: 'DECLARE', value: CUP_VALUES[rank], taunt };
 }
 
 const matches = (dice, face) => dice.filter((d) => d === face || (face !== 1 && d === 1)).length;
@@ -164,6 +222,7 @@ function decideDice(table, bot, profile, level) {
       const solid = matches(bot.dice, face) + Math.floor(unknown * (face === 1 ? 0.12 : 0.24));
       add(Math.max(1, solid), face);
       add(Math.max(1, solid - 1), face);
+      if (profile.bold > 0.5) add(solid + 1, face);
     } else {
       if (face > bid.face) add(bid.quantity, face);
       add(bid.quantity + 1, face);

@@ -1,10 +1,20 @@
-export const APP_VERSION = '2.3.0';
-export const APP_VERSION_LABEL = 'v 2.3';
+export const APP_VERSION = '2.4.0';
+export const APP_VERSION_LABEL = 'v 2.4';
 
 export const GAME_MODES = {
   DECK: 'DECK',
-  DICE: 'DICE'
+  DICE: 'DICE',
+  CUP: 'CUP'
 };
+
+/**
+ * Il bicchiere: due dadi letti come un numero, dal più debole al più forte.
+ * Prima le coppie miste (31…65), poi i doppi, in cima il 21.
+ */
+export const CUP_VALUES = [31, 32, 41, 42, 43, 51, 52, 53, 54, 61, 62, 63, 64, 65, 11, 22, 33, 44, 55, 66, 21];
+export const CUP_TOP = 21;
+export const cupValue = ([a, b]) => Math.max(a, b) * 10 + Math.min(a, b);
+export const cupRank = (value) => CUP_VALUES.indexOf(value);
 
 export const CARD_TYPES = {
   ACE: 'ACE',
@@ -107,6 +117,28 @@ export const CHARACTERS = [
     jacketColor: 0x0d5a40,
     accentColor: 0xeee4d2,
     eyeColor: 0x7ad94f
+  },
+  {
+    id: 'nilo',
+    name: 'Nilo',
+    species: 'Coccodrillo Gangster',
+    bio: 'Completo panna, borsalino e un dente d’oro: piange soltanto quando vince.',
+    furColor: 0x35572a,
+    snoutColor: 0xccbd80,
+    jacketColor: 0xdbcca8,
+    accentColor: 0x6b0d10,
+    eyeColor: 0xedb81f
+  },
+  {
+    id: 'presto',
+    name: 'Presto',
+    species: 'Coniglio Illusionista',
+    bio: 'Cilindro, guanti bianchi e un asso nel nastro: tu guardi una mano, lui usa l’altra.',
+    furColor: 0xdbd4c7,
+    snoutColor: 0xdb8a85,
+    jacketColor: 0x331f57,
+    accentColor: 0x800912,
+    eyeColor: 0x9e61db
   }
 ];
 
@@ -115,6 +147,32 @@ export const BOT_LEVELS = {
   NORMAL: { id: 'NORMAL', label: 'Normale', hint: 'Avversari equilibrati' },
   EXPERT: { id: 'EXPERT', label: 'Esperto', hint: 'Contano carte e probabilità' }
 };
+
+// Come gioca un bot, qualunque sia il personaggio: si vede in sala e durante la partita.
+export const BOT_TEMPERS = {
+  LIAR: { id: 'LIAR', label: 'Bugiardo nato', hint: 'Mente anche quando non serve' },
+  SKEPTIC: { id: 'SKEPTIC', label: 'Diffidente', hint: 'Dubita quasi di tutto' },
+  HONEST: { id: 'HONEST', label: 'Onesto', hint: 'Mente solo se è costretto' },
+  RECKLESS: { id: 'RECKLESS', label: 'Spericolato', hint: 'Alza sempre la posta' },
+  COLD: { id: 'COLD', label: 'Calcolatore', hint: 'Fa i conti e non parla' }
+};
+
+// I colpi di scena: ne può uscire uno all'inizio di un giro e vale fino alla fine del giro.
+export const TWISTS = {
+  DOUBLE: { id: 'DOUBLE', label: 'Doppio rischio', hint: 'Chi perde il giro rischia due volte.' },
+  REVERSE: { id: 'REVERSE', label: 'Al contrario', hint: 'Si gioca nel verso opposto.' },
+  HURRY: { id: 'HURRY', label: 'Di fretta', hint: 'Dieci secondi a mossa.' },
+  RELIEF: { id: 'RELIEF', label: 'Boccata d’aria', hint: 'Chi ha ragione cancella un rischio già corso.' },
+  OPEN: { id: 'OPEN', label: 'Mano aperta', hint: 'Tutti mostrano qualcosa di quello che hanno.' }
+};
+
+export const VENUES = {
+  PUB: { id: 'PUB', label: 'Speakeasy', hint: 'Mattoni, bancone e pianoforte' },
+  ROOF: { id: 'ROOF', label: 'Terrazza', hint: 'In cima al palazzo, sotto la luna' }
+};
+
+// La partita lampo fissa queste regole
+export const BLITZ = { turnSeconds: 15, chambers: 3, vials: 1 };
 
 // Regole che l'host può cambiare in lobby: min, max e valore predefinito.
 export const RULE_LIMITS = {
