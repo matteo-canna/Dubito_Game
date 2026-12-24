@@ -9,6 +9,7 @@ sys.path.insert(0, HERE)
 import bpy, bmesh
 from scipy.ndimage import distance_transform_edt
 from cast import *
+import nuovi
 from extras import EXTRAS
 from tavolo import TAVOLO
 from preview import sculpt_piece, occlusion, to_obj

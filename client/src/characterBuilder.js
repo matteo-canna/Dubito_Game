@@ -300,6 +300,18 @@ export const SPECIES_RIG = {
     eyeX: 0.055, eyeY: 0.018, eyeZ: 0.086, eyeRadius: 0.0285,
     jawY: -0.050, jawZ: 0.055, lidColor: 0x2c3040, scleraColor: 0xc9d8b4, cigarette: null,
     hand: 0.84, mouth: [-0.062, 0.12], headHalf: 0.125, templeY: 0.03
+  },
+  nilo: {
+    scale: 1.03, shoulderX: 0.215, shoulderY: 0.545, neckY: 0.645, headY: 0.165,
+    eyeX: 0.054, eyeY: 0.066, eyeZ: 0.05, eyeRadius: 0.0243,
+    jawY: -0.05, jawZ: 0.036, lidColor: 0x2b421f, scleraColor: 0xd8c98e, cigarette: [0.03, 0.006, 0.17],
+    hand: 1.21, mouth: [-0.04, 0.27], headHalf: 0.12, templeY: 0.03
+  },
+  presto: {
+    scale: 0.98, shoulderX: 0.17, shoulderY: 0.535, neckY: 0.645, headY: 0.158,
+    eyeX: 0.057, eyeY: 0.02, eyeZ: 0.08, eyeRadius: 0.0283,
+    jawY: -0.05, jawZ: 0.055, lidColor: 0xb5aca4, scleraColor: 0xece6da, cigarette: null,
+    hand: 0.96, mouth: [-0.066, 0.12], headHalf: 0.125, templeY: 0.03
   }
 };
 
@@ -359,7 +371,7 @@ export async function preloadBlenderProps(onProgress = null) {
   ]);
 
   const baseUrl = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || './';
-  const assetVersion = '20261223f';
+  const assetVersion = '20261224a';
   const total = files.length;
   let loadedCount = 0;
   onProgress?.(0, total, '');
@@ -552,6 +564,7 @@ export class CharacterAvatar {
     this.selfCards = 0;
     this.isActiveTurn = false;
     this.gameMode = 'DECK';
+    this.holdsCup = false; // nel gioco del bicchiere: è davanti a lui
     this.poisonDrunk = 0;
     this.opponentCardCount = 0;
     this.cupWanted = false;
@@ -857,13 +870,26 @@ export class CharacterAvatar {
   }
 
   showProps() {
-    const deck = this.gameMode === 'DECK';
-    this.revolver.group.visible = deck && this.armed !== false;
+    const dice = this.gameMode === 'DICE';
+    this.revolver.group.visible = !dice && this.armed !== false;
     this.glass.visible = this.coaster.visible = this.armed !== false;
-    this.rack.visible = deck && this.armed !== false;
-    this.cup.visible = !deck;
-    this.vialGroup.visible = !deck;
-    this.revealedDiceGroup.visible = !deck;
+    this.rack.visible = !dice && !this.hasCup && this.armed !== false;
+    this.cup.visible = this.hasCup;
+    this.vialGroup.visible = dice;
+    this.revealedDiceGroup.visible = this.hasCup;
+  }
+
+  /** Il bicchiere davanti: sempre coi dadi, a turno quando ne gira uno solo. */
+  get hasCup() { return this.gameMode === 'DICE' || (this.gameMode === 'CUP' && this.holdsCup); }
+
+  /** Il bicchiere arriva o se ne va: davanti a chi lo riceve torna sempre coperto. */
+  setCup(flag) {
+    if (this.holdsCup === flag) return;
+    this.holdsCup = flag;
+    this.cupWanted = this.cupLifted = false;
+    this.showDice([]);
+    this.placeCup();
+    this.showProps();
   }
 
   placeCup() {
@@ -947,9 +973,10 @@ export class CharacterAvatar {
   }
 
   setGameMode(mode, poisonDrunk = 0) {
-    this.gameMode = mode === 'DICE' ? 'DICE' : 'DECK';
+    this.gameMode = mode;
     this.poisonDrunk = Number(poisonDrunk) || 0;
-    if (this.gameMode === 'DICE') this.setCardCount(0);
+    if (mode !== 'DECK') this.setCardCount(0);
+    if (mode !== 'CUP') this.holdsCup = false;
     this.vials?.forEach((vial, i) => { vial.visible = i >= this.poisonDrunk; });
     const next = this.vials?.[Math.min(this.poisonDrunk, this.vialCount - 1)];
     if (next) this.vialHome.set(next.position.x, this.tableY, next.position.z);
@@ -984,6 +1011,7 @@ export class CharacterAvatar {
 
   /** Il bicchiere si alza (o torna giù) con la mano se è libera, altrimenti scivola di lato. */
   settleCup(step) {
+    if (!this.hasCup) return;
     const clip = this.motion.clip?.name;
     if (clip === 'shake' || clip === 'unveil') return;
     if (this.cupWanted !== this.cupLifted) {
@@ -1166,7 +1194,7 @@ export class CharacterAvatar {
     }
     this.motion.update(step, time);
     this.settleCup(step);
-    this.revealedDiceGroup.visible = this.gameMode === 'DICE' && this.motion.clip?.name !== 'shake';
+    this.revealedDiceGroup.visible = this.hasCup && this.motion.clip?.name !== 'shake';
 
     for (const item of this.held.values()) {
       const to = item.side ? item.grip : item.home;
