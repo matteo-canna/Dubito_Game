@@ -22,9 +22,9 @@ test('Every file announces the same version', () => {
 });
 
 /** Una finta app installata, una finta release e un finto Mac. */
-function setup(t, { asset = {}, assets, system = '15.0', body = 'pacchetto', broken = false, repo = REPO } = {}) {
+function setup(t, { asset = {}, assets, system = '15.0', body = 'pacchetto', broken = false, repo = REPO, name = 'Dubito.app' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dubito-test-'));
-  const bundle = path.join(dir, 'Dubito.app');
+  const bundle = path.join(dir, name);
   const write = (root, text) => {
     fs.mkdirSync(path.join(root, 'Contents', 'MacOS'), { recursive: true });
     fs.writeFileSync(path.join(root, 'Contents', 'MacOS', 'Dubito'), text);
@@ -72,6 +72,25 @@ test('Renaming the repo again does not stop the updates', async (t) => {
   const s = setup(t, { repo: 'https://github.com/matteo-canna/Nome-Nuovo' });
   assert.equal((await s.updater.check()).updateAvailable, true);
   assert.ok((await s.updater.prepare()).ready);
+});
+
+test('Closing turns the old name into the new one, unless someone chose it or took it', async (t) => {
+  const old = setup(t, { name: 'Liar\'s Bar.app' });
+  assert.ok((await old.updater.prepare()).ready);
+  old.updater.installOnQuit();
+  assert.equal(old.updater.renameOnQuit(), true);
+  assert.deepEqual(fs.readdirSync(old.dir), ['Dubito!.app']);
+  assert.equal(fs.readFileSync(path.join(old.dir, 'Dubito!.app', 'Contents', 'MacOS', 'Dubito'), 'utf8'), 'nuova');
+  assert.equal(old.updater.renameOnQuit(), false, 'nothing left to rename');
+
+  const chosen = setup(t, { name: 'Il mio gioco.app' });
+  assert.equal(chosen.updater.renameOnQuit(), false);
+  assert.deepEqual(fs.readdirSync(chosen.dir), ['Il mio gioco.app']);
+
+  const taken = setup(t, { name: 'Liar\'s Bar.app' });
+  fs.mkdirSync(path.join(taken.dir, 'Dubito!.app'));
+  assert.equal(taken.updater.renameOnQuit(), false);
+  assert.equal(taken.installed(), 'vecchia');
 });
 
 test('Pressing the notice installs and restarts at once', async (t) => {

@@ -71,6 +71,21 @@ function swap(next, current) {
   fs.rmSync(backup, { recursive: true, force: true });
 }
 
+/**
+ * Dalla 2.4 l'app si chiama Dubito!, ma l'aggiornamento tiene il nome della cartella che trova: chi arriva
+ * da prima la vede cambiare alla prima chiusura. Un nome scelto da chi gioca, o già preso, non si tocca.
+ */
+const OLD_NAME = 'Liar\'s Bar.app';
+const NEW_NAME = 'Dubito!.app';
+
+function settleName(bundle) {
+  if (!bundle || path.basename(bundle) !== OLD_NAME) return false;
+  const next = path.join(path.dirname(bundle), NEW_NAME);
+  if (fs.existsSync(next)) return false;
+  fs.renameSync(bundle, next);
+  return true;
+}
+
 const macTools = {
   extract: (zip, dir) => run('/usr/bin/ditto', ['-xk', zip, dir]),
   minimumSystem: async (bundle) => (await run('/usr/bin/plutil', ['-extract', 'LSMinimumSystemVersion', 'raw', path.join(bundle, 'Contents', 'Info.plist')])).trim(),
@@ -198,6 +213,14 @@ function createUpdater({ version, exePath, rootDir, openPage, relaunch, tools = 
     installOnQuit() {
       try {
         return install();
+      } catch {
+        return false;
+      }
+    },
+    /** Dopo l'eventuale aggiornamento, sempre alla chiusura: prima il riavvio cercherebbe il nome vecchio. */
+    renameOnQuit() {
+      try {
+        return settleName(bundle);
       } catch {
         return false;
       }

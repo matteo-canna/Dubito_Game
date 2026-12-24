@@ -9,9 +9,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const [bundle, zip, version, how] = process.argv.slice(2).map((arg, i) => (i < 2 ? path.resolve(arg) : arg));
 const REPO = 'https://github.com/matteo-canna/liars-bar-3d-demo';
 const PORT = 9333;
-const exeDir = path.join(bundle, 'Contents', 'MacOS');
-const exe = path.join(exeDir, readdirSync(exeDir)[0]);
-const bundleVersion = () => execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleShortVersionString', 'raw', path.join(bundle, 'Contents', 'Info.plist')]).toString().trim();
+const program = (app) => path.join(app, 'Contents', 'MacOS', readdirSync(path.join(app, 'Contents', 'MacOS'))[0]);
+const exe = program(bundle);
+const bundleVersion = (app = bundle) => execFileSync('/usr/bin/plutil', ['-extract', 'CFBundleShortVersionString', 'raw', path.join(app, 'Contents', 'Info.plist')]).toString().trim();
 
 async function until(what, probe, seconds = 60, every = 400) {
   const end = Date.now() + seconds * 1000;
@@ -86,7 +86,7 @@ if (how === 'quit') {
 // Il riavvio può perdere le opzioni del debugger: la versione nuova si riconosce da fuori,
 // dal processo, dalla sua finestra e da ciò che risponde il suo server.
 const sh = (cmd, ...args) => execFileSync(cmd, args).toString();
-async function running() {
+async function running(exe) {
   const processes = sh('/bin/ps', '-axo', 'pid=,ppid=,args=').split('\n').map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean);
   const main = processes.find(([, pid, , args]) => args.startsWith(exe) && Number(pid) !== before.pid);
   if (!main || !processes.some(([, , parent, args]) => parent === main[1] && args.includes('--type=renderer'))) return null;
@@ -95,12 +95,25 @@ async function running() {
   const site = await (await fetch(`http://localhost:${port}/version.json`)).json();
   return { pid: Number(main[1]), version: site.version };
 }
-const after = await until('avvio della versione nuova', running);
+const after = await until('avvio della versione nuova', () => running(exe));
 console.log('dopo', after, bundleVersion());
 if (after.version !== version || bundleVersion() !== version) throw new Error('La versione non è cambiata.');
 if (existsSync(`${bundle}.bak`)) throw new Error('È rimasta la copia della vecchia app.');
 execFileSync('/usr/bin/codesign', ['--verify', '--deep', bundle], { stdio: 'inherit' });
 process.kill(after.pid);
-await until('chiusura della versione nuova', async () => !(await running()));
+await until('chiusura della versione nuova', async () => !(await running(exe)));
+
+// Chi viene da «Liar's Bar» alla prima chiusura si ritrova l'app col nome nuovo, ancora firmata e che si apre
+if (path.basename(bundle) === 'Liar\'s Bar.app') {
+  const renamed = path.join(path.dirname(bundle), 'Dubito!.app');
+  await until('nome nuovo', () => existsSync(renamed) && !existsSync(bundle));
+  if (bundleVersion(renamed) !== version) throw new Error('L’app rinominata non è quella nuova.');
+  execFileSync('/usr/bin/codesign', ['--verify', '--deep', renamed], { stdio: 'inherit' });
+  spawn(program(renamed), [], { stdio: 'inherit', detached: true }).unref();
+  const again = await until('avvio col nome nuovo', () => running(program(renamed)));
+  process.kill(again.pid);
+  await until('chiusura col nome nuovo', async () => !(await running(program(renamed))));
+  console.log('ok: ora si chiama', path.basename(renamed));
+}
 console.log(`ok: ${before.version} → ${after.version} (${how}, ${before.arch})`);
 process.exit(0);
